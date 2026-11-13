@@ -66,7 +66,9 @@
     white-space: nowrap;
 }
 
-.vas-exf-body { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+/* 4 rows per page; smaller row text with a wider (>= 14px) gap between records (5-Nov sheet row 17). No inner scroller. */
+/* VAS163 2026-11-11: Row 8 3 records per page (was 4) so each record's details show in full. */
+.vas-exf-body { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); row-gap: max(14px, .9em); overflow: hidden; }
 .vas-exf-empty { grid-row: 1 / -1; display: flex; align-items: center; justify-content: center; color: #748494; font-size: .8125em; }
 
 .vas-exf-row {
@@ -75,7 +77,7 @@
     gap: .6em;
     width: 100%;
     text-align: left;
-    padding: .1em .3em;
+    padding: .35em .3em;
     border-bottom: 1px solid #EDF2F6;
     cursor: pointer;
     border-radius: 8px;
@@ -93,17 +95,24 @@
 }
 .vas-exf-fi svg { width: .85em; height: .85em; }
 
-.vas-exf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .05em; }
+.vas-exf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .25em; }
 
 .vas-exf-r1 { display: flex; align-items: baseline; gap: .5em; line-height: 1.08; }
-.vas-exf-no { font-size: .8em; font-weight: 700; color: #102C3F; white-space: nowrap; flex: 0 0 auto; }
-.vas-exf-cust { flex: 1; min-width: 0; font-size: .72em; color: #5F7283; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vas-exf-val { font-size: .8em; font-weight: 700; color: #0083DA; white-space: nowrap; flex: 0 0 auto; }
+.vas-exf-no { font-size: .72em; font-weight: 700; color: #102C3F; white-space: nowrap; flex: 0 0 auto; }
+.vas-exf-cust { flex: 1; min-width: 0; font-size: .66em; color: #5F7283; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vas-exf-val { font-size: .72em; font-weight: 700; color: #0083DA; white-space: nowrap; flex: 0 0 auto; }
 
 .vas-exf-r2 { display: flex; align-items: baseline; gap: .5em; line-height: 1.02; }
-.vas-exf-wh { font-size: .64em; color: #748494; white-space: nowrap; flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
-.vas-exf-addr { flex: 1; min-width: 0; font-size: .64em; color: #748494; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vas-exf-lc { font-size: .64em; color: #748494; white-space: nowrap; flex: 0 0 auto; }
+.vas-exf-wh { font-size: .6em; color: #748494; white-space: nowrap; flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.vas-exf-addr { flex: 1; min-width: 0; font-size: .6em; color: #748494; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vas-exf-lc { font-size: .6em; color: #748494; white-space: nowrap; flex: 0 0 auto; }
+
+/* VAS163 2026-11-11: Row 8 with 3 roomier rows the customer, warehouse and ship-to address wrap instead of
+   being cut with an ellipsis, so each record's details are fully visible. */
+.vas-exf-cust { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
+.vas-exf-r2 { flex-wrap: wrap; row-gap: .15em; line-height: 1.2; }
+.vas-exf-wh { white-space: normal; max-width: none; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.vas-exf-addr { flex: 1 1 10em; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 
 .vas-exf-foot {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
@@ -168,8 +177,8 @@ select.vas-exf-f {
     background-image: none !important;
     cursor: pointer;
     padding-right: 0.5em;
-    text-align: center;
-    text-align-last: center;
+    text-align: left;
+    text-align-last: left;
 }
 .vas-exf-f:hover, .vas-exf-f:focus { border-bottom-color: #0083DA; }
 
@@ -203,7 +212,7 @@ select.vas-exf-f {
     font-family: inherit; font-size: .78em; color: #102C3F; border: 1px solid #E4EDF4; border-radius: 0.5em;
     background: #fff; padding: 0.3em 0.5em; outline: none; max-width: 11em; cursor: pointer;
     appearance: none !important; -webkit-appearance: none !important; -moz-appearance: none !important; background-image: none !important;
-    text-align: center; text-align-last: center;
+    text-align: left; text-align-last: left;
 }
 .vas-exf-loc:hover, .vas-exf-loc:focus { border-color: #0083DA; }
 .vas-exf-loc:disabled { opacity: .5; cursor: default; }

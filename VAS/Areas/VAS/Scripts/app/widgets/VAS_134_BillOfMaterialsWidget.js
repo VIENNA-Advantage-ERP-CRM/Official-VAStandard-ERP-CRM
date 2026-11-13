@@ -29,7 +29,7 @@
  *  8 | BOM / BOMs (count prepended in code)                | VAS_134_BOM_BomCount / VAS_134_BOM_BomCountPlural
  *  9 | No active products are used as BOM components.      | VAS_134_BOM_ProductsEmpty
  * 10 | BOM Verification                                    | VAS_134_BOM_VerifyTitle
- * 11 | Verification status across active BOMs · not verified listed first. | VAS_134_BOM_VerifyIntro
+ * 11 | Verification status across active BOMs · not verified first, then verified · latest updated first. | VAS_134_BOM_VerifyIntro3
  * 12 | BOMs                                                | VAS_134_BOM_VerifySection
  * 13 | BOMs / not verified (counts prepended in code)      | VAS_134_BOM_VerifySummaryBoms / VAS_134_BOM_VerifySummaryNotVerified
  * 14 | Verified / Not verified                             | VAS_134_BOM_Verified / VAS_134_BOM_NotVerified
@@ -91,7 +91,9 @@
         };
 
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            var msg = VIS.Msg.getMsg(key);
+            if (!msg || msg === key || msg === '[' + key + ']') { return fallback; }
+            return msg;
         }
 
         function el(tag, className, text) {
@@ -116,13 +118,19 @@
             return date.toLocaleDateString(window.navigator.language, { day: 'numeric', month: 'long', year: 'numeric' });
         }
 
-        function formatRelativeTime(value) {
-            if (!value) { return ''; }
-            var iso = String(value).replace(' ', 'T');
-            var date = new Date(iso);
-            if (isNaN(date.getTime())) { return String(value); }
-            var diffMs = Date.now() - date.getTime();
-            var diffMin = Math.max(0, Math.floor(diffMs / 60000));
+        // ageMinutes (preferred) is measured on the database clock by the server, so it is correct whatever
+        // time zones the database, web server and browser are in; the Date.now() comparison is only a fallback.
+        function formatRelativeTime(value, ageMinutes) {
+            var diffMin;
+            if (typeof ageMinutes === 'number' && isFinite(ageMinutes)) {
+                diffMin = Math.max(0, Math.floor(ageMinutes));
+            } else {
+                if (!value) { return ''; }
+                var iso = String(value).replace(' ', 'T');
+                var date = new Date(iso);
+                if (isNaN(date.getTime())) { return String(value); }
+                diffMin = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+            }
             if (diffMin < 1) { return lbl('VAS_134_BOM_JustNow', 'Just now'); }
             if (diffMin < 60) { return diffMin + lbl('VAS_134_BOM_MinsAgo', 'm ago'); }
             var diffHour = Math.floor(diffMin / 60);
@@ -319,7 +327,7 @@
             },
             verify: {
                 endpoint: 'GetVerification',
-                introText: lbl('VAS_134_BOM_VerifyIntro', 'Verification status across active BOMs · not verified listed first.'),
+                introText: lbl('VAS_134_BOM_VerifyIntro3', 'Verification status across active BOMs · not verified first, then verified · latest updated first.'),
                 emptyText: lbl('VAS_134_BOM_VerifyEmpty', 'No active BOMs were found.'),
                 buildRow: buildVerifyRow,
                 summaryText: function (st) {
@@ -361,7 +369,7 @@
             var metaText = lbl('VAS_134_BOM_VerifyMetaRev', 'Rev') + ' ' + revision +
                 ' · ' + (row.componentCount || 0) + ' ' + lbl('VAS_134_BOM_VerifyMetaComponents', 'components') +
                 ' · ' + lbl('VAS_134_BOM_VerifyMetaUpdatedBy', 'updated by') + ' ' + updatedByName +
-                ' · ' + lbl('VAS_134_BOM_VerifyMetaUpdated', 'updated') + ' ' + formatRelativeTime(row.updatedAt);
+                ' · ' + lbl('VAS_134_BOM_VerifyMetaUpdated', 'updated') + ' ' + formatRelativeTime(row.updatedAt, row.updatedAgeMinutes);
             left.appendChild(el('div', 'MPC-bom-row-meta', metaText));
             rowEl.appendChild(left);
 

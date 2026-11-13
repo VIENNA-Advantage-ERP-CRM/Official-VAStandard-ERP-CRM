@@ -20,6 +20,7 @@
  * 11 | Consumed                               | VAS_183_Consumed
  * 12 | UoM                                    | VAS_183_UoM
  * 13 | Attributes                             | VAS_183_Attributes
+ *    | Value (unit cost, modal)               | VAS_183_Value
  * 14 | Each                                   | VAS_183_Each
  * 15 | Loading...                             | VAS_183_Loading
  * 16 | No items found                         | VAS_183_NoItemsFound
@@ -112,47 +113,19 @@
         }
 
 // ===== NEW CODE START — currency format (agent A05, 2026-08-19) =====
-        var currencyInfo = { iso: "INR", symbol: "₹" };
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        var currencyInfo = { iso: "", symbol: "" };
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatCurrency(value) {
             var val = Number(value || 0);
             var absVal = Math.abs(val);
             var sign = val < 0 ? "-" : "";
-            var symbol = currencyInfo.symbol || currencyInfo.iso || "₹";
-            var iso = (currencyInfo.iso || "INR").toUpperCase();
-            var indianIsos = ["INR", "PKR", "BDT", "NPR", "BTN", "LKR"];
+            var symbol = currencyInfo.symbol || currencyInfo.iso || "";
+            var iso = (currencyInfo.iso || "").toUpperCase();
 
-            function trimFixed(num, decimals) {
-                var str = num.toFixed(decimals);
-                return str.replace(/\.?0+$/, "");
-            }
-
-            var compact = "";
-            var exact = "";
-
-            if (indianIsos.indexOf(iso) !== -1) {
-                exact = sign + symbol + val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                if (absVal >= 10000000) {
-                    compact = sign + symbol + trimFixed(absVal / 10000000, 2) + 'Cr';
-                } else if (absVal >= 100000) {
-                    compact = sign + symbol + trimFixed(absVal / 100000, 2) + 'L';
-                } else if (absVal >= 1000) {
-                    compact = sign + symbol + trimFixed(absVal / 1000, 1) + 'K';
-                } else {
-                    compact = sign + symbol + absVal.toLocaleString('en-IN');
-                }
-            } else {
-                exact = sign + symbol + val.toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                if (absVal >= 1000000000) {
-                    compact = sign + symbol + trimFixed(absVal / 1000000000, 2) + 'B';
-                } else if (absVal >= 1000000) {
-                    compact = sign + symbol + trimFixed(absVal / 1000000, 2) + 'M';
-                } else if (absVal >= 1000) {
-                    compact = sign + symbol + trimFixed(absVal / 1000, 1) + 'K';
-                } else {
-                    compact = sign + symbol + absVal.toLocaleString(window.navigator.language);
-                }
-            }
+            var exact = sign + symbol + val.toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            var compact = sign + symbol + VIS.Util.formatCompactAmount(absVal, iso, 2);
 
             return { compact: compact, exact: exact };
         }
@@ -175,10 +148,10 @@
 */
 // ----- END OLD CODE -----
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatMonthLabel(m, y) {
-            var monthNames = label("VAS_183_Months", "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec").split(',');
-            var name = monthNames[Math.max(0, Math.min(11, m - 1))];
-            return name + ' ' + y;
+            var monthIndex = Math.max(0, Math.min(11, Number(m) - 1));
+            return new Date(Number(y), monthIndex, 1).toLocaleDateString(window.navigator.language, { month: 'short', year: 'numeric' });
         }
 
         function showBusy(show) {
@@ -304,13 +277,19 @@
         function positionMenu($menu, $btn) {
             if (!$btn || !$btn[0]) { return; }
             var rect = $btn[0].getBoundingClientRect();
-            // Right-aligned to the button, as in the source design.
+            // Font size and width are applied BEFORE measuring: measuring first used the unscaled
+            // width, so the menu was placed with the wrong left edge and stuck out past the button.
+            // The menu is as wide as its longest entry (never narrower than the button) and is
+            // right-aligned to the button, as in the source design.
             $menu.css({
-                top: Math.round(rect.bottom + 4) + 'px',
-                left: Math.round(rect.right - $menu.outerWidth()) + 'px',
-                // Inherit the card's fluid font size so menu text scales with the widget.
-                'font-size': $card.length ? window.getComputedStyle($card[0]).fontSize : ''
+                'font-size': $card.length ? window.getComputedStyle($card[0]).fontSize : '',
+                'min-width': Math.round(rect.width) + 'px',
+                left: '0px',
+                top: Math.round(rect.bottom + 4) + 'px'
             });
+            var left = Math.round(rect.right - $menu.outerWidth());
+            if (left < 4) { left = 4; }
+            $menu.css('left', left + 'px');
         }
 
         function toggleMenu($menu, $btn) {
@@ -526,9 +505,9 @@
                 '<table class="vas-mcw-mini-table">' +
                 '<thead><tr>' +
                 '<th>' + escapeHtml(label("VAS_183_Item", "Item")) + '</th>' +
-                '<th>' + escapeHtml(label("VAS_183_Consumed", "Consumed")) + '</th>' +
+                '<th class="vas-mcw-qty-col">' + escapeHtml(label("VAS_183_Consumed", "Consumed")) + '</th>' +
                 '<th>' + escapeHtml(label("VAS_183_UoM", "UoM")) + '</th>' +
-                '<th>' + escapeHtml(label("VAS_183_Attributes", "Attributes")) + '</th>' +
+                '<th class="vas-mcw-val-col">' + escapeHtml(label("VAS_183_Value", "Value")) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="vas-mcw-m-tbody"><tr><td colspan="4" class="vas-mcw-m-msgcell">' + escapeHtml(label("VAS_183_Loading", "Loading...")) + '</td></tr></tbody>' +
                 '</table>' +
@@ -550,6 +529,15 @@
             var modalPageSize = 5;
 
             function renderModalTable() {
+                /* Attributes column sits second and is shown only when at least one item has a value. */
+                var hasAttr = modalItemData.some(function (it) { return it.attributes && String(it.attributes).trim() !== ""; });
+                var colCount = hasAttr ? 5 : 4;
+                $modal.find('thead tr').html(
+                    '<th>' + escapeHtml(label("VAS_183_Item", "Item")) + '</th>' +
+                    (hasAttr ? '<th>' + escapeHtml(label("VAS_183_Attributes", "Attributes")) + '</th>' : '') +
+                    '<th class="vas-mcw-qty-col">' + escapeHtml(label("VAS_183_Consumed", "Consumed")) + '</th>' +
+                    '<th>' + escapeHtml(label("VAS_183_UoM", "UoM")) + '</th>' +
+                    '<th class="vas-mcw-val-col">' + escapeHtml(label("VAS_183_Value", "Value")) + '</th>');
                 var mTotalPages = Math.max(1, Math.ceil(modalItemData.length / modalPageSize));
                 if (modalPageNo > mTotalPages) { modalPageNo = mTotalPages; }
 
@@ -571,13 +559,13 @@
                 function fillerRows(count) {
                     var html = '';
                     for (var f = 0; f < count; f++) {
-                        html += '<tr class="vas-mcw-m-filler" aria-hidden="true"><td colspan="4">&nbsp;</td></tr>';
+                        html += '<tr class="vas-mcw-m-filler" aria-hidden="true"><td colspan="' + colCount + '">&nbsp;</td></tr>';
                     }
                     return html;
                 }
 
                 if (modalItemData.length === 0) {
-                    $tbody.html('<tr><td colspan="4" class="vas-mcw-m-msgcell">' +
+                    $tbody.html('<tr><td colspan="' + colCount + '" class="vas-mcw-m-msgcell">' +
                         escapeHtml(label("VAS_183_NoItemsFound", "No items found")) + '</td></tr>' +
                         fillerRows(modalPageSize - 1));
                     $mHelper.text('0 ' + ofTxt + ' 0 ' + linesTxt);
@@ -596,9 +584,10 @@
                     tbodyHtml +=
                         '<tr>' +
                         '<td class="vas-mcw-item-col" title="' + escapeHtml(item.productName) + '">' + escapeHtml(item.productName) + '</td>' +
-                        '<td>' + escapeHtml(formatQty(item.consumedQty)) + '</td>' +
+                        (hasAttr ? '<td class="vas-mcw-attr-col" title="' + escapeHtml(item.attributes || "") + '">' + escapeHtml(item.attributes || "") + '</td>' : '') +
+                        '<td class="vas-mcw-qty-col">' + escapeHtml(formatQty(item.consumedQty)) + '</td>' +
                         '<td>' + escapeHtml(item.uomName || label("VAS_183_Each", "Each")) + '</td>' +
-                        '<td class="vas-mcw-attr-col" title="' + escapeHtml(item.attributes || "-") + '">' + escapeHtml(item.attributes || "-") + '</td>' +
+                        '<td class="vas-mcw-val-col" title="' + escapeHtml(formatCurrency(item.costPrice).exact) + '">' + escapeHtml(formatCurrency(item.costPrice).exact) + '</td>' +
                         '</tr>';
                 }
 

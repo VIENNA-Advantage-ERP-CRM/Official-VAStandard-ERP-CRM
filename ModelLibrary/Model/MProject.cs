@@ -768,14 +768,29 @@ namespace VAdvantage.Model
             {
                 //Used transaction because total was not updating on header
                 prjph = new MProject(GetCtx(), GetC_Project_ID(), Get_TrxName());
-                if (!prjph.IsOpportunity())
+                if (prjph.IsPlannedAmtFromPhases())
                 {
                     //Used transaction because total was not updating on header
-                    decimal plnAmt = Util.GetValueOfDecimal(DB.ExecuteScalar("SELECT COALESCE(SUM(PlannedAmt),0) FROM C_ProjectPhase WHERE IsActive= 'Y' AND C_Project_ID= " + GetC_Project_ID(), null, Get_TrxName()));
-                    DB.ExecuteQuery("UPDATE C_Project SET PlannedAmt=" + plnAmt + " WHERE C_Project_ID=" + GetC_Project_ID(), null, Get_TrxName());
+                    // Only derive the total from phases when there are any; otherwise keep the entered amount
+                    int phaseCount = Util.GetValueOfInt(DB.ExecuteScalar("SELECT COUNT(C_ProjectPhase_ID) FROM C_ProjectPhase WHERE IsActive= 'Y' AND C_Project_ID= " + GetC_Project_ID(), null, Get_TrxName()));
+                    if (phaseCount > 0)
+                    {
+                        decimal plnAmt = Util.GetValueOfDecimal(DB.ExecuteScalar("SELECT COALESCE(SUM(PlannedAmt),0) FROM C_ProjectPhase WHERE IsActive= 'Y' AND C_Project_ID= " + GetC_Project_ID(), null, Get_TrxName()));
+                        DB.ExecuteQuery("UPDATE C_Project SET PlannedAmt=" + plnAmt + " WHERE C_Project_ID=" + GetC_Project_ID(), null, Get_TrxName());
+                    }
                 }
             }
             return success;
+        }
+
+        /// <summary>
+        /// Whether the project's PlannedAmt is derived from its phases.
+        /// Single rule shared by project and phase save: not for opportunities or campaign projects.
+        /// </summary>
+        /// <returns>true if PlannedAmt is rolled up from phases</returns>
+        public bool IsPlannedAmtFromPhases()
+        {
+            return !IsOpportunity() && !"Y".Equals(Util.GetValueOfString(Get_Value("IsCampaign")));
         }
 
         /**

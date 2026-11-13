@@ -68,6 +68,16 @@
  *                          quotation too (the always-show override is gone).
  *                        - Quotation: no column is dropped at any width, newest line
  *                          first, tax list left-aligned, product list viewport-fixed.
+ *   VAI163   2026-10-19  - Changing the product takes the NEW product's unit (Sales UOM,
+ *                          else base) and tax, not the previous product's (as VAS_303;
+ *                          model BuildCalcLine, runCalloutServer).
+ *                        - Taxable Amount is qty x price (no Discount factor) and follows
+ *                          the Price / Quantity as it is typed (previewLineAmount).
+ *                        - The "Add product / charge…" placeholder is grey (CSS).
+ *            2026-11-10  Localization: texts are read with one VIS.Msg.translate batch call
+ *                        (loadMessages / lbl); sentences with dynamic parts use {0} tokens;
+ *                        amounts, quantities, counts and dates follow the browser culture
+ *                        (Intl; currency symbol placed per locale from the order's ISO code).
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -253,9 +263,150 @@
             } catch (e) { el = ""; }
             return (elementCache[key] = isMsgMiss(el, key) ? "" : String(el));
         }
-        function lbl(key, fallback) {
+        /* Message texts for this panel, translated in ONE call (VIS.Msg.translate with the
+           whole key list) and read by key. */
+        var translatedTexts = null;
+        function loadMessages() {
+            var elements = [
+                "VAS_107_NoOrder",
+                "VAS_107_DocQuotation",
+                "VAS_107_DocOrder",
+                "VAS_107_QuotationLinesSummary",
+                "VAS_107_LinesSummaryFor",
+                "VAS_107_Scan",
+                "VAS_107_AddLine",
+                "VAS_107_SaveRow",
+                "VAS_107_DeleteRecord",
+                "VAS_107_Refresh",
+                "VAS_107_SelectAll",
+                "VAS_107_ProductCharge",
+                "VAS_107_Description",
+                "VAS_107_QtyUom",
+                "VAS_107_Tax",
+                "VAS_107_TaxableAmt",
+                "VAS_107_More",
+                "VAS_107_Price",
+                "VAS_107_InclTax",
+                "VAS_107_NoLines",
+                "VAS_107_ShowingRange",
+                "VAS_107_PageOfCount",
+                "VAS_107_Prev",
+                "VAS_107_Next",
+                "VAS_107_SavePageFirst",
+                "VAS_107_Subtotal",
+                "VAS_107_Surcharge",
+                "VAS_107_Total",
+                "VAS_107_DocLockedNow",
+                "VAS_107_SaveHeaderFirst",
+                "VAS_107_SaveRows",
+                "VAS_107_AddDescription",
+                "VAS_107_Saving",
+                "VAS_107_Calculating",
+                "VAS_107_SearchProduct",
+                "VAS_107_SearchCharge",
+                "VAS_107_AddProductCharge",
+                "VAS_107_SetAttributeLabel",
+                "VAS_107_SetAttribute",
+                "VAS_107_Qty",
+                "VAS_107_Uom",
+                "VAS_107_UndoNewLine",
+                "VAS_107_UndoChanges",
+                "VAS_107_NoAdditionalInfo",
+                "VAS_107_LineNumber",
+                "VAS_107_Done",
+                "VAS_107_DocViewOnly",
+                "VAS_107_AdditionalInfo",
+                "VAS_107_Close",
+                "VAS_107_Loading",
+                "VAS_107_SelectTax",
+                "VAS_107_OrderNotEditable",
+                "VAS_107_NoBlanketItems",
+                "VAS_107_NoMatches",
+                "VAS_107_Charge",
+                "VAS_107_Product",
+                "VAS_107_RequiredField",
+                "VAS_107_GrpDimensions",
+                "VAS_107_GrpContract",
+                "VAS_107_GrpReferences",
+                "VAS_107_ShowMore",
+                "VAS_107_ShowLess",
+                "VAS_107_SelectOption",
+                "VAS_107_BlanketLineNotFound",
+                "VAS_107_NoOpenBlanketLine",
+                "VAS_107_AddProductChargeMsg",
+                "VAS_107_QtyRequired",
+                "VAS_107_Code",
+                "VAS_107_GuaranteeDate",
+                "VAS_107_QtyOnHand",
+                "VAS_107_SelectAttribute",
+                "VAS_107_Back",
+                "VAS_107_NewAttribute",
+                "VAS_107_AttrSearch",
+                "VAS_107_Edit",
+                "VAS_107_OK",
+                "VAS_107_Cancel",
+                "VAS_107_AddAttribute",
+                "VAS_107_Lot",
+                "VAS_107_NewLot",
+                "VAS_107_SerialNo",
+                "VAS_107_Generate",
+                "VAS_107_NoInstanceAttr",
+                "VAS_107_LotFailed",
+                "VAS_107_SerNoFailed",
+                "VAS_107_UpdateAttribute",
+                "VAS_107_NoRecords",
+                "VAS_107_RangeOfTotal",
+                "VAS_107_AttrNotPersisted",
+                "VAS_107_AttrSaveFailed",
+                "VAS_107_NothingEntered",
+                "VAS_107_QuickAddBarcode",
+                "VAS_107_ScanToReviewSubmit",
+                "VAS_107_ScanHint",
+                "VAS_107_SimulateScan",
+                "VAS_107_ListeningScans",
+                "VAS_107_ScanToBegin",
+                "VAS_107_ScanExampleHint",
+                "VAS_107_Status",
+                "VAS_107_NoScans",
+                "VAS_107_AddLines",
+                "VAS_107_NoCatalogMatchFor",
+                "VAS_107_Unknown",
+                "VAS_107_ScanSummaryUnknown",
+                "VAS_107_ScanSummary",
+                "VAS_107_LinesSaved",
+                "VAS_107_SaveFailed",
+                "VAS_107_LinesDeleted",
+                "VAS_107_DeleteFailed",
+                "VAS_107_SaveBeforeRefresh",
+                "VAS_107_SelectRowToDelete",
+                "VAS_107_NothingToUndo",
+                "Lot",
+                "GuaranteeDate",
+                "M_Locator_ID",
+                "QtyOnHand",
+                "VA106_TaxCollectedAtSource"
+            ];
+            try {
+                translatedTexts = VIS.Msg.translate(VIS.Env.getCtx(), elements, true) || {};
+            } catch (e) { translatedTexts = {}; }
+        }
+        /* The translated text of one key ("" when the framework gave nothing). A key that
+           was not in the batch (a key the server names at run time, or one a shared helper
+           such as the attribute picker asks for) is looked up on its own, once. */
+        function translatedText(key) {
             var t = "";
-            try { t = VIS.Msg.getMsg(key); } catch (e) { t = ""; }
+            try {
+                if (!translatedTexts) loadMessages();
+                t = translatedTexts[key];
+                if (t === undefined) {
+                    t = VIS.Msg.translate(VIS.Env.getCtx(), key);
+                    translatedTexts[key] = t;
+                }
+            } catch (e) { t = ""; }
+            return t;
+        }
+        function lbl(key, fallback) {
+            var t = translatedText(key);
             if (!isMsgMiss(t, key)) return t;
             var el = elementCaption(key);
             if (el) return el;
@@ -264,9 +415,45 @@
 
         function precision() { return (parent && parent.StdPrecision >= 0) ? parent.StdPrecision : 2; }
 
+        /* Browser culture for every date / time / number shown to the user. */
+        function uiLang() { return window.navigator.language; }
+
+        /* A number with exactly `p` decimals in the browser's number format. */
+        function fmtNum(n, p) {
+            n = +n || 0;
+            try { return n.toLocaleString(uiLang(), { minimumFractionDigits: p, maximumFractionDigits: p }); }
+            catch (e) { return String(n); }
+        }
+
         function fmtMoney(n) {
-            var p = precision();
-            return (+n || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: p, maximumFractionDigits: p });
+            return fmtNum(n, precision());
+        }
+
+        /* A currency amount, the symbol placed the way the browser's culture writes it.
+           `iso` is the currency's ISO code (parent.CurISO); without one the symbol the
+           server supplied goes in front, as before. */
+        function fmtCurrency(n, p, iso, sym) {
+            n = +n || 0;
+            if (iso) {
+                try {
+                    return new Intl.NumberFormat(uiLang(), { style: "currency", currency: iso, minimumFractionDigits: p, maximumFractionDigits: p }).format(n);
+                } catch (e) { }
+            }
+            return (sym ? sym + " " : "") + fmtNum(n, p);
+        }
+
+        /* A date in the browser's culture, month as a short name (e.g. 05 Nov 2026). A
+           date-only 'yyyy-mm-dd' is read as a LOCAL date so no timezone shift moves the
+           day. An unreadable date falls back to its first ten characters, as dateStr does. */
+        function fmtDateDisplay(d) {
+            if (!d) return "";
+            var dt;
+            var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d));
+            if (m && !(d instanceof Date)) dt = new Date(+m[1], +m[2] - 1, +m[3]);
+            else dt = (d instanceof Date) ? d : new Date(d);
+            if (isNaN(dt.getTime())) return String(d).slice(0, 10);
+            try { return new Intl.DateTimeFormat(uiLang(), { day: "2-digit", month: "short", year: "numeric" }).format(dt); }
+            catch (e) { return String(d).slice(0, 10); }
         }
 
         function esc(s) {
@@ -291,12 +478,16 @@
 
         /* ---------- per-line calculation (mirrors the prototype formulas) ---------- */
         function taxRate(id) { return taxRateById[id] || 0; }
-        /* Entered line amount (qty x price less discount). On a tax-inclusive order this
-           is the GROSS (price already contains tax); otherwise it is the net. */
+        /* Entered line amount (qty x price). On a tax-inclusive order this is the GROSS
+           (price already contains tax); otherwise it is the net. */
         function lineGross(line) {
             var v = line.values;
-            var disc = (+v.Discount || 0) / 100;
-            return (+v.QtyEntered || 0) * (+v.PriceEntered || 0) * (1 - disc);
+            // No Discount factor (19-Oct-2026, as VAS_303 / 304): C_OrderLine.Discount is how
+            // far the price sits from the list price, and the price callout restates it from
+            // the typed PriceEntered - typing 600 over a list price of 100 sets it to -500,
+            // so the old (1 - Discount) factor multiplied the line by 6. PriceEntered
+            // already carries any discount; the framework's LineNetAmt is plain qty x price.
+            return (+v.QtyEntered || 0) * (+v.PriceEntered || 0);
         }
         /* Line tax. Tax-inclusive: EXTRACT it from the gross (gross*r/(100+r)) - mirrors
            the framework MTax.CalculateTax(amount, taxIncluded=true). Tax-exclusive: add
@@ -346,7 +537,7 @@
            the framework on save). A clean SAVED line reads TaxableAmt directly
            (authoritative). A new / edited line has no stored value yet, so it falls back
            to lineTaxBaseSaved() which mirrors the framework's taxable-base formula:
-           tax-exclusive = QtyOrdered × PriceEntered × (1 − Discount);
+           tax-exclusive = QtyEntered × PriceEntered (Discount is already in the price);
            tax-inclusive = gross minus extracted tax. */
         function lineAmount(line) {
             // Tax-INCLUSIVE price list: the stored TaxableAmt is the entered (gross) line
@@ -366,10 +557,27 @@
             // and the stored TaxableAmt is never read for this column any more.
             return lineTaxBaseSaved(line);
         }
+        /* Live Taxable Amount while a Price / Quantity cell is being typed in (19-Oct-2026,
+           as VAS_303). The cell only commits on blur, so the row used to keep the old amount
+           until the user left the cell. The typed figure is applied to a scratch copy of the
+           line, run through lineAmount() - the very formula the committed row uses - and
+           written into the row's amount span. Nothing is committed, dirtied or sent to a
+           callout until blur, exactly as before. */
+        function previewLineAmount(line, field, raw) {
+            var col = field === "price" ? "PriceEntered" : (field === "quantity" ? "QtyEntered" : null);
+            if (!col) return;
+            var v = line.values, keep = v[col], keepDirty = line.dirty, amt;
+            v[col] = parseNum(raw);
+            line.dirty = true;   // a typed value is never the stored one
+            try { amt = lineAmount(line); }
+            finally { v[col] = keep; line.dirty = keepDirty; }
+            $linesBody.find('[data-rowid="' + line.rowId + '"] .vas-obl-amt').text(amt ? fmtMoney(amt) : "");
+        }
 
         /* ---------- lifecycle ---------- */
         this.init = function () {
-            $root = $('<div class="vas-obl-root"></div>');
+            loadMessages();   // all panel texts, before any UI text is built
+            $root =$('<div class="vas-obl-root"></div>');
             $body = $('<div class="vas-obl-body"></div>');
             $emptyState = $('<div class="vas-obl-empty" style="display:none;"></div>');
             $emptyState.text(lbl("VAS_107_NoOrder", "Select a record to add lines"));
@@ -471,6 +679,9 @@
                     // Discard stale responses: a newer fetchData call has already started.
                     if (mySeq !== fetchSeq) { if (isPageChange) showBusy(false); return; }
                     var data = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    // Reload of the SAME order (e.g. after a header save): the unsaved panel
+                    // work must survive it. Capture the previous lines before they are rebuilt.
+                    var prevLines = (!isPageChange && parent && data && +parent.C_Order_ID === +data.C_Order_ID) ? lines : null;
                     parent = data || null;
                     linesTotal = (parent && parent.LinesTotal) || 0;
                     linePage = (parent && +parent.LinePage) || 0;
@@ -507,10 +718,14 @@
                     _mlookupCache = {};
                     lines = [];
                     if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
+                    if (prevLines) lines = mergeReloadedLines(prevLines, lines);
                     editing = null; morePopoverFor = null;
                     render();
                     if ($root && $root[0]) $root.scrollTop(0);
                     refreshSummary();
+                    // Loaded while another user's document action holds the order: say why
+                    // the lines are read-only (not again on a page change).
+                    if (!isPageChange && parent && parent.IsProcessingByOther) showLockedByOtherToast();
                 },
                 error: function (err) {
                     console.log(err);
@@ -540,6 +755,39 @@
                 render();
             }
         };
+
+        /* True when the freshly loaded server copy of a line differs from the snapshot taken
+           when the panel last loaded/saved it, i.e. someone changed the line on the server. */
+        function serverChangedSince(fresh, old) {
+            if (!old || !old._saved) return false;
+            var a = fresh.values, b = old._saved.values;
+            for (var k in a) {
+                if (!a.hasOwnProperty(k)) continue;
+                var x = a[k], y = b[k];
+                if ((x == null || x === "") && (y == null || y === "")) continue;
+                if (String(x) !== String(y)) return true;
+            }
+            return false;
+        }
+
+        /* Merge a server reload of the SAME order with the panel's unsaved work (header-save
+           reload must not lose lines):
+           - brand-new unsaved lines are kept;
+           - a saved line edited in the panel keeps the panel edit when the server copy is
+             unchanged, and takes the server copy when the server changed it. */
+        function mergeReloadedLines(prev, fresh) {
+            var dirtyById = {};
+            prev.forEach(function (l) {
+                var id = l.values.C_OrderLine_ID || 0;
+                if (id > 0 && l.dirty) dirtyById[id] = l;
+            });
+            var newKeep = prev.filter(function (l) { return (l.values.C_OrderLine_ID || 0) <= 0; });
+            var merged = fresh.map(function (f) {
+                var old = dirtyById[f.values.C_OrderLine_ID];
+                return (old && !serverChangedSince(f, old)) ? old : f;
+            });
+            return newKeep.concat(merged);
+        }
 
         function fromServerRow(r) {
             // Start from the full column bag (every C_OrderLine column) so the
@@ -840,8 +1088,10 @@
             var pageCount = Math.max(1, Math.ceil(total / size));
             var start = linePage * size + 1;
             var end = Math.min(total, (linePage + 1) * size);
-            var showing = lbl("VAS_107_Showing", "Showing") + " " + start + "–" + end + " " + lbl("VAS_107_Of", "of") + " " + total;
-            var pageInfo = (linePage + 1) + " " + lbl("VAS_107_Of", "of") + " " + pageCount;
+            var showing = lbl("VAS_107_ShowingRange", "Showing {0}–{1} of {2}")
+                .replace("{0}", fmtNum(start, 0)).replace("{1}", fmtNum(end, 0)).replace("{2}", fmtNum(total, 0));
+            var pageInfo = lbl("VAS_107_PageOfCount", "{0} of {1}")
+                .replace("{0}", fmtNum(linePage + 1, 0)).replace("{1}", fmtNum(pageCount, 0));
             $pager.html(
                 '<span class="vas-obl-linepager__showing">' + esc(showing) + "</span>" +
                 '<div class="vas-obl-linepager__nav">' +
@@ -882,9 +1132,10 @@
             // across all pages. refreshSummary() populates taxSummary after each load/save/delete.
             if (taxSummary && taxSummary.length) {
                 var h = taxSummary[0];
-                var sym = h.CurSymbol ? h.CurSymbol + " " : "";
+                var sym = h.CurSymbol || "";
+                var iso = h.CurISO || (parent && parent.CurISO) || "";
                 var prec = (h.StdPrecision != null && h.StdPrecision >= 0) ? h.StdPrecision : precision();
-                function fmtP(n) { return sym + (+n || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: prec, maximumFractionDigits: prec }); }
+                function fmtP(n) { return fmtCurrency(n, prec, iso, sym); }
                 $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtP(h.TotalLines), false));
                 var taxTotal = 0;
                 for (var i = 0; i < taxSummary.length; i++) {
@@ -932,8 +1183,9 @@
                 tax += lineTaxSaved(lines[i]) + lineSurcharge(lines[i]);
                 tcs += lineTcs(lines[i]);
             }
-            var sym = (parent && parent.CurSymbol) ? parent.CurSymbol + " " : "";
-            function fmt(n) { return sym + fmtMoney(n); }
+            var sym = (parent && parent.CurSymbol) || "";
+            var iso = (parent && parent.CurISO) || "";
+            function fmt(n) { return fmtCurrency(n, precision(), iso, sym); }
             $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmt(sub), false));
             $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmt(tax), false));
             if (tcs) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmt(tcs), false));
@@ -1029,6 +1281,9 @@
            When false the whole panel is read-only: no Add / Save / Delete and no cell edit. */
         function panelEditable() {
             if (!parent) return false;
+            // Another user's document action holds the order (C_Order.Processing = 'Y',
+            // 26-Oct-2026): read-only until it finishes, whatever DocStatus still reads.
+            if (parent.IsProcessingByOther) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
@@ -1093,6 +1348,14 @@
             if (priceListChangedOnTab()) {   // every screen since 23-Sep-2026
                 if (!isHeaderDirty()) { $self.fetchData(parent.C_Order_ID, linePage); return; }
             }
+            applyLockState();
+            checkProcessingLock();
+        }
+
+        /* Repaints on a real lock transition. The "no longer editable" notice is shown
+           ONLY when another user's document action has locked the order (C_Order.Processing
+           = 'Y', 26-Oct-2026) - the user's own Complete / Close / Void needs no telling. */
+        function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
             // Any open dialog was built against the previous state (the "..." modal's
@@ -1101,10 +1364,39 @@
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
             render();                                // rebuilds rows + toolbar for the new state
-            if (locked) {
-                showToast(docMsg("VAS_107_DocLockedNow",
-                    "This {0} is no longer editable - the lines are now read-only"));
-            }
+            if (locked && parent.IsProcessingByOther) showLockedByOtherToast();
+        }
+        function showLockedByOtherToast() {
+            showToast(docMsg("VAS_107_DocLockedNow",
+                "This {0} is no longer editable - the lines are now read-only"));
+        }
+
+        /* C_Order.Processing is not on the tab, so on a data-status event (refresh,
+           navigation, save) the server is asked whether another user's processing now
+           holds the order. Debounced, skipped while the header has unsaved edits, and a
+           stale answer (newer check, other order) is dropped. */
+        var lockCheckTimer = null, lockCheckSeq = 0;
+        function checkProcessingLock() {
+            if (!parent || !(parent.C_Order_ID > 0) || isHeaderDirty()) return;
+            clearTimeout(lockCheckTimer);
+            lockCheckTimer = setTimeout(function () {
+                var id = parent && parent.C_Order_ID;
+                if ($self._disposed || !(id > 0)) return;
+                var mySeq = ++lockCheckSeq;
+                $.ajax({
+                    url: VIS.Application.contextUrl + "VAS_107_CreateOrderBottomPanel/GetProcessingLock",
+                    type: "GET", dataType: "json", data: { C_Order_ID: id },
+                    success: function (raw) {
+                        if (mySeq !== lockCheckSeq || !parent || parent.C_Order_ID !== id) return;
+                        var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
+                        v = (v === true);
+                        if (!!parent.IsProcessingByOther === v) return;
+                        parent.IsProcessingByOther = v;
+                        applyLockState();
+                    },
+                    error: function (err) { if (window.console) console.log(err); }
+                });
+            }, 300);
         }
         /* True when the hosting tab's M_PriceList_ID differs from the one the panel was
            loaded with - the tab sitting on the very record the panel shows. */
@@ -1153,12 +1445,12 @@
             var locked = !panelEditable();
             $addBtn.removeClass("vas-obl-is-hidden");
             $saveBtn.removeClass("vas-obl-is-hidden");
-            var plural   = n > 1 ? lbl("VAS_107_PluralS", "s") : "";
+            var saveTxt  = n > 1 ? lbl("VAS_107_SaveRows", "Save rows") : lbl("VAS_107_SaveRow", "Save row");
             var countTxt = n > 0 ? " (" + n + ")" : "";
             // Save glyph: the framework icon font (vis vis-save), the SAME mark the invoice
             // line panel (VAS_074) uses, so Save reads identically across the document
             // panels instead of this one carrying its own hard-drive SVG.
-            $saveBtn.html('<i class="vis vis-save vas-obl-icon" aria-hidden="true"></i><span>' + esc(lbl("VAS_107_SaveRow", "Save row")) + plural + countTxt + "</span>");
+            $saveBtn.html('<i class="vis vis-save vas-obl-icon" aria-hidden="true"></i><span>' + esc(saveTxt) + countTxt + "</span>");
             var sc = selectedCount();
             $deleteBtn.find(".vas-obl-sel-count").text(sc > 0 ? "(" + sc + ")" : "");
             if ($selectAll) $selectAll.prop("checked", lines.length > 0 && sc === lines.length).prop("disabled", locked);
@@ -1355,6 +1647,7 @@
                 if (opts.maxLength > 0) $inp.attr("maxlength", opts.maxLength);   // AD_Column.FieldLength cap
                 if (opts.align === "right") $inp.css("text-align", "right");
                 if (opts.amount) bindAmountInput($inp);
+                if (field === "price") $inp.on("input", function () { previewLineAmount(line, field, $inp.val()); });
                 $inp.on("blur", function () { commitField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val()); editing = null; render(); });
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
@@ -1392,6 +1685,7 @@
                 var $q = $('<input type="text" class="vas-obl-cell-edit__input" inputmode="decimal" />').val(fmtAmtInput(v.QtyEntered, 2)).css("text-align", "right");
                 var qLen = colFieldLength("QtyEntered"); if (qLen > 0) $q.attr("maxlength", qLen);   // AD_Column.FieldLength cap
                 bindAmountInput($q);
+                $q.on("input", function () { previewLineAmount(line, "quantity", $q.val()); });
                 $q.on("blur", function () { commitField(line, "quantity", parseNum($q.val())); editing = null; render(); });
                 $q.on("keydown", function (e) {
                     e.stopPropagation();
@@ -1404,7 +1698,7 @@
                 setTimeout(function () { $q.focus(); $q.select(); }, 0);
             } else {
                 var hasQ = v.QtyEntered !== undefined && v.QtyEntered !== "" && +v.QtyEntered !== 0;
-                wrap.append(dispInput(line, "quantity", hasQ ? fmtAmtInput(v.QtyEntered, 2) : "",
+                wrap.append(dispInput(line, "quantity", hasQ ? fmtNum(v.QtyEntered, 2) : "",
                     { align: "right", placeholder: lbl("VAS_107_Qty", "Qty"), cls: "vas-obl-qtyval", readOnly: isColumnReadOnly(line, "QtyEntered") }));
             }
 
@@ -1555,15 +1849,17 @@
                 _error:        line._error
             };
             var primaryName = line.display.productName || line.display.chargeName ||
-                (lbl("VAS_107_Line", "Line") + " " + line.values.Line);
+                lbl("VAS_107_LineNumber", "Line {0}").replace("{0}", line.values.Line);
 
             var $backdrop = $('<div class="vas-obl-dialog-backdrop" id="vasOblMore"></div>');
             var $dialog   = $('<div class="vas-obl-dialog"></div>');
             // X = Cancel (discard; a plain close when view-only), Done = commit (a plain
             // close when view-only). One footer button in both modes.
             var footerBtn = '<button type="button" class="vas-obl-btn vas-obl-btn--primary" data-act="close-more">' + esc(lbl("VAS_107_Done", "Done")) + "</button>";
-            var lockNote = isRO
-                ? '<div class="vas-obl-more-note" role="status">' + esc(lbl("VAS_107_DocLockedViewOnly", "View only – this document is no longer editable.")) + "</div>"
+            // The "View only" note at the bottom shows on a Completed / Closed order only (23-Oct-2026).
+            var lockSt = docStatusNow();
+            var lockNote = (isRO && (lockSt === "CO" || lockSt === "CL"))
+                ? '<div class="vas-obl-more-note" role="status">' + esc(lbl("VAS_107_DocViewOnly", "View only - this document is no longer editable")) + "</div>"
                 : "";
             $dialog.html(
                 '<header class="vas-obl-dialog__header"><div class="vas-obl-dialog__header-row">' +
@@ -2451,6 +2747,12 @@
            the framework callout isn't loaded on the page. */
         function runCalloutServer(line, trigger, done) {
             var v = line.values;
+            // A new product / charge takes its OWN tax and unit (19-Oct-2026, as VAS_303):
+            // BuildCalcLine keeps any C_Tax_ID it is sent, so changing the product of a line
+            // re-priced it but left the previous product's tax. Send none so the server
+            // re-determines it (the unit is re-determined server side on a product pick).
+            // Nor the previous line's Discount, which would be applied to the new price.
+            var newItem = trigger === "M_Product_ID" || trigger === "C_Charge_ID";
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_107_CreateOrderBottomPanel/RunCallout",
                 type: "GET", dataType: "json",
@@ -2460,7 +2762,7 @@
                     M_AttributeSetInstance_ID: v.M_AttributeSetInstance_ID || 0,
                     QtyEntered: v.QtyEntered || 0, QtyOrdered: v.QtyOrdered || 0, C_UOM_ID: v.C_UOM_ID || 0,
                     PriceEntered: v.PriceEntered || 0, PriceOverride: !!line._priceOverride,
-                    C_Tax_ID: v.C_Tax_ID || 0, Discount: v.Discount || 0
+                    C_Tax_ID: newItem ? 0 : (v.C_Tax_ID || 0), Discount: newItem ? 0 : (v.Discount || 0)
                 },
                 success: function (raw) {
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
@@ -2510,7 +2812,7 @@
         }
         /* "Required: <field>" — one wording for every mandatory-field failure. Purchase
            orders name the field; a sales document keeps naming the column as before. */
-        function requiredMsg(col) { return lbl("VAS_107_FieldRequired", "Required") + ": " + colLabel(col); }   // every screen: never a raw column name
+        function requiredMsg(col) { return lbl("VAS_107_RequiredField", "Required: {0}").replace("{0}", function () { return colLabel(col); }); }   // every screen: never a raw column name
 
         /* ---------- AD_Column read-only logic ----------
          * A field is read-only when AD_Field.IsReadOnly is set or the column's
@@ -3878,7 +4180,7 @@
                     if (!dynMandatory(line, dm)) return;
                     dynRules.push({
                         col: dm.ColumnName,
-                        msg: lbl("VAS_107_FieldRequired", "Required") + ": " + (dm.Name || dm.ColumnName),
+                        msg: lbl("VAS_107_RequiredField", "Required: {0}").replace("{0}", function () { return dm.Name || dm.ColumnName; }),
                         check: function (vv) {
                             if (!dynFieldVisible(line, dm)) return false;
                             if (isColumnReadOnly(line, dm.ColumnName)) return false;
@@ -4039,7 +4341,7 @@
                         // Lot No: the lot, else the serial number - never the instance id.
                         code: r.Lot || r.SerNo || "",
                         label: r.Description || "",
-                        spec: r.GuaranteeDate ? dateStr(r.GuaranteeDate) : "",   // guarantee / expiration
+                        spec: r.GuaranteeDate ? fmtDateDisplay(r.GuaranteeDate) : "",   // guarantee / expiration
                         locator: r.Value || "",                                  // l.Value (locator)
                         availability: fmtMoney(qoh),                             // QtyOnHand
                         qtyOnHand: qoh,
@@ -4268,7 +4570,10 @@
             var info = $("#vasOblAttrPageInfo");
             if (!info.length) return;
             if (!total) { info.text(lbl("VAS_107_NoRecords", "No records")); }
-            else { info.text((start + 1) + "-" + (start + shown) + " " + lbl("VAS_107_Of", "of") + " " + total); }
+            else {
+                info.text(lbl("VAS_107_RangeOfTotal", "{0}-{1} of {2}")
+                    .replace("{0}", fmtNum(start + 1, 0)).replace("{1}", fmtNum(start + shown, 0)).replace("{2}", fmtNum(total, 0)));
+            }
             $("#vasOblAttr [data-act=attr-prev]").prop("disabled", attrState.page <= 0);
             $("#vasOblAttr [data-act=attr-next]").prop("disabled", attrState.page >= pageCount - 1);
         }
@@ -4329,7 +4634,7 @@
         }
         // The dynamic form validates on submit, so the button stays enabled.
         function updateAttrSubmit() { $("#vasOblAttr [data-act=attr-submit]").prop("disabled", false); }
-        function attrErr(name) { attrState.error = lbl("VAS_107_FieldRequired", "Required") + ": " + name; updateAttrError(); }
+        function attrErr(name) { attrState.error = lbl("VAS_107_RequiredField", "Required: {0}").replace("{0}", function () { return name; }); updateAttrError(); }
 
         function commitAttribute() {
             var sel = attrState.options.filter(function (o) { return optionKey(o) === attrState.selected; })[0];
@@ -4493,7 +4798,7 @@
                 success: function (raw) {
                     var it = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     scanState.rows.push({ id: "s" + (++rowCounter), code: code, item: (it && it.RecordId > 0) ? it : null, qty: "1" });
-                    scanState.error = (it && it.RecordId > 0) ? "" : lbl("VAS_107_NoMatchFor", "No catalog match for") + ' "' + code + '"';
+                    scanState.error = (it && it.RecordId > 0) ? "" : lbl("VAS_107_NoCatalogMatchFor", 'No catalog match for "{0}"').replace("{0}", function () { return code; });
                     renderScanRows();
                 },
                 error: function (err) { console.log(err); }
@@ -4527,7 +4832,9 @@
             var units = matched.reduce(function (a, r) { return a + (parseInt(r.qty || "0", 10) || 0); }, 0);
             var unknown = scanState.rows.length - matched.length;
             d.find("#vasOblScanSummary").text(!scanState.rows.length ? lbl("VAS_107_NoScans", "No scans yet")
-                : matched.length + " " + lbl("VAS_107_Matched", "matched") + " · " + units + " " + lbl("VAS_107_Units", "unit(s)") + (unknown > 0 ? " · " + unknown + " " + lbl("VAS_107_Unknown", "unknown") : ""));
+                : (unknown > 0
+                    ? lbl("VAS_107_ScanSummaryUnknown", "{0} matched · {1} unit(s) · {2} unknown").replace("{0}", matched.length).replace("{1}", units).replace("{2}", unknown)
+                    : lbl("VAS_107_ScanSummary", "{0} matched · {1} unit(s)").replace("{0}", matched.length).replace("{1}", units)));
             d.find("[data-act=submit-scan]").prop("disabled", matched.length === 0).text(lbl("VAS_107_AddLines", "Add lines") + (matched.length ? " (" + matched.length + ")" : ""));
         }
 
@@ -4927,6 +5234,7 @@
         }; }
 
         this.getRoot = function () { return $root; };
+        this.getParentId = function () { return parent ? +parent.C_Order_ID : 0; };
 
         /* A parked duplicate takes over from the panel that was live for its window (that
            one has been disposed): shown, listening, and loaded with whatever record it was
@@ -4987,6 +5295,9 @@
             this._parkedRecord = (recordID > 0) ? recordID : (selectedRow !== undefined ? 0 : -1);
             return;
         }
+        // Header-edit/save signal for the record already shown: keep the lines (and any
+        // unsaved panel work) instead of blanking the panel.
+        if (selectedRow == undefined && recordID > 0 && this.getParentId && this.getParentId() === +recordID) return;
         if (selectedRow == undefined || recordID <= 0) {
             // Pass true when a row exists in the grid but the order has no DB ID yet
             // (new unsaved record), so the panel can show a more helpful message.

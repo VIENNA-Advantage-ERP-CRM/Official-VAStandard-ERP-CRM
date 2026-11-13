@@ -25,7 +25,7 @@
  *  5  | Review pending confirmations    | VAS_090_ReviewPendingConfirmations
  *  6  | Print GRN Label                 | VAS_090_PrintGRNLabel
  *  7  | Search a GRN to print           | VAS_090_SearchGRNToPrint
- *  8  | Make GRN                        | VAS_090_MakeGRN
+ *  8  | Create GRN (was Make GRN)       | VAS_090_CreateGRN
  *  9  | Pending GRN Confirmations       | VAS_090_PendingGRNConfirmations
  * 10  | Review Confirmation Line        | VAS_090_ReviewConfirmationLine
  * 11  | Print Label                     | VAS_090_PrintLabel
@@ -41,6 +41,12 @@
  * 21  | UOM (Receive Against PO column) | VAS_090_UOM
  * 22  | Enter a whole number as the received quantity for | VAS_QtyWholeNumberOnly
  * 23  | Decimal places allowed in the received quantity for | VAS_QtyDecimalPlacesAllowed
+ * 24  | GRN confirmation is created successfully | VAS_090_GRNConfirmationCreated
+ *
+ * QA sheet 2026-10-15 (GRN widgets): Supplier -> Vendor (VAS_090_Vendor), From PO -> Linked PO
+ * (VAS_090_LinkedPO), Received Lines -> Receipt Lines (VAS_090_ReceiptLines), Date -> Movement Date
+ * (VAS_090_MovementDate); renamed labels use NEW message keys so an old AD_Message text cannot
+ * override them. lbl() now uses the fallback text when a key is undefined, so no raw "[Key]" shows.
  *
  * QA sheet 2026-09-15 (batch 10): Print GRN Label quantity per GRN line UOM (#65); warehouses
  * follow the PO's IsDropShip (#68); Attribute column only when a line has an attribute (#71);
@@ -107,7 +113,9 @@
         var gcRows = [];
         var gcRowsById = {};
         var gcPageNo = 1;
-        var gcPageSize = 6;
+        var gcPageSize = 5;   /* fixed - never re-measured (QA #80 / #82 / #92) */
+        var gcLinePageNo = 1;
+        var GC_LINE_PAGE_SIZE = 4;   /* QA sheet #174: 4 confirmation lines per page */
         var gcTotalPages = 0;
         var gcTotalRecords = 0;
         var gcPendingCount = 0;
@@ -115,6 +123,18 @@
         var gcDetail = null;
         var gcLineIndex = -1;
         var gcQualityRows = [];
+        /* Quality Control pop-up state. Mode 'line' = shown before a confirmation line is saved
+           (only that line's parameters), 'complete' = shown by Complete GRN Confirmation (only
+           lines whose QC was not captured yet). gcQcDone remembers the confirmation lines whose
+           actual values were already captured so Complete does not ask for them again. */
+        var gcQualityMode = "complete";
+        var gcQualityPageNo = 1;
+        var gcQualityAfterSave = null;
+        var gcQualityBack = null;
+        var gcQcDone = {};
+        var gcQcDoneConfirmId = 0;
+        var QC_PAGE_SIZE = 5;
+        var gcQualityPendingLine = null;   /* line payload waiting for its Quality Control values (QA #189) */
 
         var labelRows = [];
         var labelRowsById = {};
@@ -126,8 +146,15 @@
         var labelTotalRecords = 0;
         var labelLoading = false;
 
+        /* VIS.Msg.getMsg returns the key itself or "[Key]" when the message is not defined; in that
+           case the fallback text is shown instead of the raw key (QA #78 / #106). */
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            var text = "";
+            try { text = VIS.Msg.getMsg(key); } catch (e) { text = ""; }
+            if (text == null || text === "" || text === key || text === "[" + key + "]" || /^\[[A-Za-z0-9_]+\]$/.test(String(text).trim())) {
+                return fallback != null ? fallback : String(key);
+            }
+            return text;
         }
 
         function escapeHtml(value) {
@@ -177,25 +204,12 @@
         }
 
         function syncLabelPageSize() {
-            if (labelLoading || !$dialogBody.find('.vas-ra-label-shell').length) { return; }
-
-            var nextPageSize = measureRowsInDialog('.vas-ra-label-table tbody tr', 40, 3);
-            if (!nextPageSize || nextPageSize === labelPageSize) { return; }
-
-            var firstRecord = ((labelPageNo - 1) * labelPageSize) + 1;
-            labelPageSize = nextPageSize;
-            searchGRNLabels(labelSearchText, Math.max(1, Math.ceil(firstRecord / labelPageSize)));
+            /* Fixed 5 rows per page: the Print GRN Label popup keeps one size (QA #66). */
         }
 
         function syncGCPageSize() {
-            if (gcLoading || gcDetail || !$dialogBody.find('.vas-ra-gc-list').length) { return; }
-
-            var nextPageSize = measureRowsInDialog('.vas-ra-gc-row', 54, 3);
-            if (!nextPageSize || nextPageSize === gcPageSize) { return; }
-
-            var firstRecord = ((gcPageNo - 1) * gcPageSize) + 1;
-            gcPageSize = nextPageSize;
-            loadGRNConfirmations(Math.max(1, Math.ceil(firstRecord / gcPageSize)));
+            /* Fixed 5 rows per page: the size no longer depends on the measured height, so going
+               back from page 2 shows the same records as before (QA #92). */
         }
 
         function syncOpenModalPageSize() {
@@ -356,23 +370,74 @@
             return d.getFullYear() + '-' + (month < 10 ? '0' + month : month) + '-' + (day < 10 ? '0' + day : day);
         }
 
+        /* The framework navigates IN-PLACE (no new window) only when the payload's ActionName
+           equals the name of the window currently HOSTING this widget; resolve it from the
+           listener chain (same as VAS_091_MaterialReceiptSearchWidget's zoomTo). */
+        function hostWindowName() {
+            try {
+                var l = widgetSelf.listener;
+                for (var i = 0; i < 6 && l; i++) {
+                    if (l.apanel && l.apanel.gridWindow && l.apanel.gridWindow.getName) {
+                        return l.apanel.gridWindow.getName();
+                    }
+                    if (l.gridWindow && l.gridWindow.getName) {
+                        return l.gridWindow.getName();
+                    }
+                    l = l.listener;
+                }
+            } catch (e) { }
+            return '';
+        }
+
+        /* QA #107 / 29-Oct 4.4 / 4.7: open the GRN on the Goods Receipt Note screen in the SAME tab -
+           hosted in a window, the host grid navigates to the record (no new window); only on the Home
+           page, where there is no host window, the Material Receipt window is opened by name. */
+        var grnZoomWindowId = 0;
+        function zoomToGRN(grnId) {
+            grnId = Number(grnId || 0);
+            if (!grnId) { return; }
+            try {
+                if (widgetSelf.listener && widgetSelf.windowNo >= 0) {
+                    widgetSelf.widgetFirevalueChanged({
+                        "TabWhereClause": "M_InOut.M_InOut_ID=" + grnId,
+                        "TabLayout": "Y",
+                        "TabIndex": "0",
+                        "ActionName": hostWindowName() || "VAS_MaterialReceipt",
+                        "ActionType": "W"
+                    });
+                    return;
+                }
+                if (!VAS.ZoomUtil) { return; }
+                VAS.ZoomUtil.zoomToRecord("M_InOut_ID", grnId, grnZoomWindowId, "VAS_MaterialReceipt", "Material Receipt")
+                    .done(function (id) { if (id > 0) { grnZoomWindowId = id; } });
+            } catch (e) { /* zoom is best-effort */ }
+        }
+
         function notify(message) {
             if (VIS && VIS.ADialog) {
                 VIS.ADialog.info("", true, message, null);
             }
         }
 
-        function fieldHtml(label, value, strong) {
+        // VAS163 2026-11-10: browser locale (6-Nov retest2). yyyy-MM-dd parsed by parts (no UTC shift).
+        function fmtIsoDateParts(v) {
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ""));
+            if (!m) { return v || ""; }
+            return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+                .toLocaleDateString(window.navigator.language, { day: "2-digit", month: "short", year: "numeric" });
+        }
+
+        function fieldHtml(label, value, strong, rawHtml) {
             var shown = value == null || value === "" ? "-" : value;
             return '<div class="vas-ra-field">' +
                 '<div class="vas-ra-field-label">' + escapeHtml(label) + '</div>' +
-                '<div class="vas-ra-field-value' + (strong ? ' strong' : '') + '" title="' + escapeHtml(shown) + '">' + escapeHtml(shown) + '</div>' +
+                '<div class="vas-ra-field-value' + (strong ? ' strong' : '') + '" title="' + escapeHtml(shown) + '">' + (rawHtml || escapeHtml(shown)) + '</div>' +
                 '</div>';
         }
 
         function disabledQAField(iconName, label, value, right) {
             var shown = value == null || value === "" ? "-" : value;
-            return '<div class="vas-ra-qc-field disabled">' +
+            return '<div class="vas-ra-qc-field vas-ra-qc-ro">' +
                 '<div class="vas-ra-qc-ico">' + icon(iconName) + '</div>' +
                 '<div class="vas-ra-qc-main">' +
                 '<div class="vas-ra-qc-label">' + escapeHtml(label) + '</div>' +
@@ -403,6 +468,7 @@
             currentLines = [];
             gcDetail = null;
             gcLineIndex = -1;
+            gcQualityPendingLine = null;
             showDialogBusy(false);
         }
 
@@ -501,8 +567,26 @@
                 lineEntry[id].qty = String($(this).val() || "");
                 /* QA sheet #75: the typed quantity is validated as it changes (UOM precision, open qty). */
                 var line = currentLineById(id);
+                /* QA sheet #173: decimals beyond the UOM precision are cut off as they are typed (precision 0
+                   = whole numbers only) and the reason is shown inline under the table. */
+                var precisionMsg = "";
+                if (line && exceedsUomPrecision(lineEntry[id].qty, line.uomPrecision)) {
+                    var precisionDigits = Math.max(0, Number(line.uomPrecision || 0));
+                    var dotAt = lineEntry[id].qty.indexOf(".");
+                    if (dotAt >= 0) {
+                        lineEntry[id].qty = lineEntry[id].qty.substring(0, dotAt + (precisionDigits > 0 ? precisionDigits + 1 : 0));
+                        $(this).val(lineEntry[id].qty);
+                    }
+                    precisionMsg = uomPrecisionMessage(line);
+                }
                 var qtyError = line ? receiveQtyError(line, lineEntry[id].qty) : "";
                 $(this).toggleClass('vas-ra-rcv-invalid', !!qtyError).attr('title', qtyError);
+                $dialogBody.find('.vas-ra-rcv-msg').text(precisionMsg || qtyError).toggleClass('vas-ra-hidden', !(precisionMsg || qtyError));
+            });
+            $dialog.on('keydown', '.vas-ra-rcv-input', function (e) {
+                var line = currentLineById(Number($(this).data('polineid')));
+                if (e.key === 'e' || e.key === 'E' || e.key === '+' || e.key === '-') { e.preventDefault(); return; }
+                if ((e.key === '.' || e.key === ',') && line && Number(line.uomPrecision || 0) <= 0) { e.preventDefault(); }
             });
             $dialog.on('change', '.vas-ra-loc-select', function () {
                 var id = Number($(this).data('polineid'));
@@ -515,18 +599,39 @@
             $dialog.on('click', '.vas-ra-rcv-prev', function () { if (rcvPageNo > 1) { rcvPageNo--; renderReceiveLines(); } });
             $dialog.on('click', '.vas-ra-rcv-next', function () { rcvPageNo++; renderReceiveLines(); });
             $dialog.on('click', '.vas-ra-make-grn', makeGRN);
-            $dialog.on('click', '.vas-ra-gc-row', function () { openGRNConfirmationDetail(Number($(this).data('gcid'))); });
+            $dialog.on('click', '.vas-ra-gc-row[data-gcid]', function () { gcLinePageNo = 1; openGRNConfirmationDetail(Number($(this).data('gcid'))); });
+            $dialog.on('click', '.vas-ra-gc-line-prev', function () { if (gcLinePageNo > 1) { gcLinePageNo--; renderGRNConfirmDetail(); } });
+            $dialog.on('click', '.vas-ra-gc-line-next', function () { gcLinePageNo++; renderGRNConfirmDetail(); });
+            /* QA sheet #186 / #188: the popup closes first, then the GRN opens in the Material Receipt window. */
+            $dialog.on('click', '.vas-ra-grn-link', function (e) {
+                e.stopPropagation();
+                var grnId = $(this).data('grnid');
+                closeDialog();
+                zoomToGRN(grnId);
+            });
             $dialog.on('click', '.vas-ra-gc-prev', function () { if (gcPageNo > 1) { loadGRNConfirmations(gcPageNo - 1); } });
             $dialog.on('click', '.vas-ra-gc-next', function () { if (gcPageNo < gcTotalPages) { loadGRNConfirmations(gcPageNo + 1); } });
             $dialog.on('click', '.vas-ra-gc-back-list', function () { gcDetail = null; gcLineIndex = -1; renderGRNConfirmList(); });
             $dialog.on('click', '.vas-ra-gc-line-row', function () { openGRNConfirmationLine(Number($(this).data('lineidx'))); });
             $dialog.on('click', '.vas-ra-gc-back-detail', function () { gcLineIndex = -1; openGRNConfirmationDetail(gcDetail ? gcDetail.header.confirmId : 0); });
             $dialog.on('click', '.vas-ra-gc-complete', completeGRNConfirmation);
-            $dialog.on('click', '.vas-ra-gc-quality-back', function () { openGRNConfirmationDetail(gcDetail ? gcDetail.header.confirmId : 0); });
+            $dialog.on('click', '.vas-ra-gc-quality-back', function () {
+                if (gcQualityBack) { gcQualityBack(); }
+                else { openGRNConfirmationDetail(gcDetail ? gcDetail.header.confirmId : 0); }
+            });
+            $dialog.on('change', '.vas-ra-gc-quality-actual', function () {
+                var qaRecordId = Number($(this).data('qarecordid') || 0);
+                for (var i = 0; i < gcQualityRows.length; i++) {
+                    if (Number(gcQualityRows[i].qaRecordId) === qaRecordId) { gcQualityRows[i].actualValue = $(this).val(); break; }
+                }
+            });
+            $dialog.on('click', '.vas-ra-gc-quality-prev', function () { if (gcQualityPageNo > 1) { gcQualityPageNo--; renderGRNConfirmationQualityControl(); } });
+            $dialog.on('click', '.vas-ra-gc-quality-next', function () { gcQualityPageNo++; renderGRNConfirmationQualityControl(); });
             $dialog.on('click', '.vas-ra-gc-quality-save', saveQualityParametersAndComplete);
             $dialog.on('click', '.vas-ra-gc-dispute', disputeGRNConfirmation);
             $dialog.on('click', '.vas-ra-gc-save-line', saveGRNConfirmationLine);
-            $dialog.on('input', '.vas-ra-gc-qty', paintGRNConfirmDifference);
+            $dialog.on('input', '.vas-ra-gc-qty', function () { paintGRNConfirmDifference(); flagGRNConfirmQuantities(false); });
+            $dialog.on('change', '.vas-ra-gc-qty', function () { flagGRNConfirmQuantities(true); });
             $dialog.on('input', '.vas-ra-label-search', function () {
                 var searchText = $(this).val();
                 clearTimeout(labelSearchTimer);
@@ -609,7 +714,7 @@
             var html =
                 '<div class="vas-ra-search-pill">' +
                 '<span class="vas-ra-search-pill-ic">' + icon("search") + '</span>' +
-                '<input class="vas-ra-po-search" type="text" placeholder="' + escapeHtml(lbl("VAS_090_POSearchPlaceholder", "PO number or supplier name...")) + '"/>' +
+                '<input class="vas-ra-po-search" type="text" placeholder="' + escapeHtml(lbl("VAS_090_POVendorSearchPlaceholder", "PO number or vendor name...")) + '"/>' +
                 '</div>' +
                 '<div class="vas-ra-po-list">';
 
@@ -803,7 +908,7 @@
                 '</div>' +
                 '</div>' +
                 '</div>' +
-                '<div class="vas-ra-lines-title">' + escapeHtml(lbl("VAS_090_ReceivedLines", "Received Lines")) + '</div>' +
+                '<div class="vas-ra-lines-title">' + escapeHtml(lbl("VAS_090_ReceiptLines", "Receipt Lines")) + '</div>' +
                 '<div class="vas-ra-receive-table">' +
                 '<div class="' + rowCls + ' head">' +
                 '<span>' + escapeHtml(lbl("VAS_090_Item", "Item")) + '</span>' +
@@ -889,6 +994,7 @@
             }
 
             html += '</div>';
+            html += '<div class="vas-ra-rcv-msg vas-ra-hidden" role="alert"></div>';
 
             if (rcvTotalPages > 1) {
                 html +=
@@ -901,8 +1007,8 @@
 
             html +=
                 '<div class="vas-ra-action-footer">' +
-                '<button type="button" class="vas-ra-secondary vas-ra-back-po">' + icon("chevL") + escapeHtml(lbl("VAS_090_Back", "Back")) + '</button>' +
-                '<button type="button" class="vas-ra-primary vas-ra-make-grn">' + icon("check") + escapeHtml(lbl("VAS_090_MakeGRN", "Make GRN")) + '</button>' +
+                '<button type="button" class="vas-ra-primary vas-ra-back-po">' + icon("chevL") + escapeHtml(lbl("VAS_090_Back", "Back")) + '</button>' +
+                '<button type="button" class="vas-ra-primary vas-ra-make-grn">' + icon("check") + escapeHtml(lbl("VAS_090_CreateGRN", "Create GRN")) + '</button>' +
                 '</div>';
 
             $dialogBody.html(html);
@@ -1111,8 +1217,8 @@
                     setModal(lbl("VAS_090_GRNCreatedFrom", "GRN created from") + " " + currentPO.poNo, statusText, "ok");
                     $dialogBody.html(
                         '<div class="vas-ra-form">' +
-                        fieldHtml(lbl("VAS_090_FromPO", "From PO"), currentPO.poNo, true) +
-                        fieldHtml(lbl("VAS_090_Supplier", "Supplier"), currentPO.supplier) +
+                        fieldHtml(lbl("VAS_090_LinkedPO", "Linked PO"), currentPO.poNo, true) +
+                        fieldHtml(lbl("VAS_090_Vendor", "Vendor"), currentPO.supplier) +
                         fieldHtml(lbl("VAS_090_Lines", "Lines"), String(lines.length)) +
                         fieldHtml(lbl("VAS_090_NewGRNNo", "New GRN #"), data.grnNo || data.shipmentId || "-") +
                         '</div>'
@@ -1245,6 +1351,12 @@
         function openGRNConfirmationDetail(confirmId) {
             if (!confirmId) { return; }
 
+            /* QC captured so far belongs to one confirmation - another one starts clean. */
+            if (gcQcDoneConfirmId !== Number(confirmId)) {
+                gcQcDone = {};
+                gcQcDoneConfirmId = Number(confirmId);
+            }
+
             showDialogBusy(true);
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_090_ReceivingActionsWidget/GetGRNConfirmationDetail',
@@ -1270,6 +1382,16 @@
             });
         }
 
+        /* Field whose value is a link to the GRN record (QA #107). */
+        function grnLinkFieldHtml(label, grnNo, grnId) {
+            var shown = grnNo == null || grnNo === "" ? "-" : grnNo;
+            if (!Number(grnId || 0) || shown === "-") { return fieldHtml(label, grnNo, true); }
+            return '<div class="vas-ra-field">' +
+                '<div class="vas-ra-field-label">' + escapeHtml(label) + '</div>' +
+                '<div class="vas-ra-field-value strong"><a href="javascript:void(0)" class="vas-ra-grn-link" data-grnid="' + escapeHtml(grnId) + '" title="' + escapeHtml(shown) + '">' + escapeHtml(shown) + '</a></div>' +
+                '</div>';
+        }
+
         function renderGRNConfirmDetail() {
             if (!gcDetail || !gcDetail.header) { return; }
 
@@ -1279,20 +1401,26 @@
 
             var html =
                 '<div class="vas-ra-modal-back vas-ra-gc-back-list">' + icon("chevL") + '<span>' + escapeHtml(lbl("VAS_090_BackToConfirmations", "Back to pending confirmations")) + '</span></div>' +
-                '<div class="vas-ra-form">' +
-                fieldHtml(lbl("VAS_090_SourceGRN", "Source GRN"), header.grnNo, true) +
-                fieldHtml(lbl("VAS_090_Supplier", "Supplier"), header.supplier) +
+                '<div class="vas-ra-form vas-ra-form-inline">' +
+                grnLinkFieldHtml(lbl("VAS_090_SourceGRN", "Source GRN"), header.grnNo, header.grnId) +
+                fieldHtml(lbl("VAS_090_Vendor", "Vendor"), header.supplier) +
                 fieldHtml(lbl("VAS_090_Warehouse", "Warehouse"), header.warehouseName) +
-                fieldHtml(lbl("VAS_090_Date", "Date"), header.docDate) +
+                fieldHtml(lbl("VAS_090_MovementDate", "Movement Date"), fmtIsoDateParts(header.docDate)) +
                 '</div>' +
                 '<div class="vas-ra-lines-title">' + escapeHtml(lbl("VAS_090_ConfirmationLines", "Confirmation Lines")) + '</div>' +
-                '<div class="vas-ra-gc-list">';
+                '<div class="vas-ra-gc-list vas-ra-gc-compact">';
 
             var lines = gcDetail.lines || [];
+            /* QA #80 / #82 / #174: GC_LINE_PAGE_SIZE lines per page with a pager instead of a scrollbar. */
+            var linePages = Math.max(1, Math.ceil(lines.length / GC_LINE_PAGE_SIZE));
+            if (gcLinePageNo > linePages) { gcLinePageNo = linePages; }
+            if (gcLinePageNo < 1) { gcLinePageNo = 1; }
+            var lineStart = (gcLinePageNo - 1) * GC_LINE_PAGE_SIZE;
+            var lineEnd = Math.min(lineStart + GC_LINE_PAGE_SIZE, lines.length);
             if (lines.length === 0) {
                 html += '<div class="vas-ra-empty">' + escapeHtml(lbl("VAS_090_NoConfirmationLines", "No confirmation lines available.")) + '</div>';
             } else {
-                for (var i = 0; i < lines.length; i++) {
+                for (var i = lineStart; i < lineEnd; i++) {
                     var line = lines[i];
                     var linePill = gcLineStatusPill(line);
                     var lineRef = lbl("VAS_090_Line", "line").charAt(0).toUpperCase() + lbl("VAS_090_Line", "line").slice(1) + ' ' + (line.lineNo || "-");
@@ -1314,6 +1442,14 @@
             }
 
             html += '</div>';
+
+            if (linePages > 1) {
+                html += '<div class="vas-ra-modal-pager">' +
+                    '<button type="button" class="vas-ra-pgbtn vas-ra-gc-line-prev"' + (gcLinePageNo <= 1 ? ' disabled' : '') + '>' + icon("chevL") + '</button>' +
+                    '<span class="vas-ra-pgtext">' + escapeHtml(gcLinePageNo + ' ' + lbl("VAS_090_Of", "of") + ' ' + linePages) + '</span>' +
+                    '<button type="button" class="vas-ra-pgbtn vas-ra-gc-line-next"' + (gcLinePageNo >= linePages ? ' disabled' : '') + '>' + icon("chevR") + '</button>' +
+                    '</div>';
+            }
 
             var isCompleted = header.status === "completed";
             if (isCompleted) {
@@ -1396,13 +1532,13 @@
 
             setModal(lbl("VAS_090_ReviewConfirmationLine", "Review Confirmation Line"), "", "");
 
-            function inputField(iconName, label, value, key, required) {
+            function inputField(iconName, label, value, key, required, readOnly) {
                 var iconCell = iconName ? '<div class="vas-ra-qc-ico">' + icon(iconName) + '</div>' : '';
                 return '<div class="vas-ra-qc-field active">' +
                     iconCell +
                     '<div class="vas-ra-qc-main">' +
                     '<div class="vas-ra-qc-label' + (required ? ' req' : '') + '">' + escapeHtml(label) + '</div>' +
-                    '<input class="vas-ra-gc-inp vas-ra-gc-qty" type="number" min="0" step="any" data-k="' + key + '" value="' + escapeHtml(toInputValue(value)) + '"/>' +
+                    '<input class="vas-ra-gc-inp vas-ra-gc-qty" type="number" min="0" step="any" data-k="' + key + '" value="' + escapeHtml(toInputValue(value)) + '"' + (readOnly ? ' readonly tabindex="-1"' : '') + '/>' +
                     '</div>' +
                     '</div>';
             }
@@ -1411,8 +1547,8 @@
             var left =
                 disabledQAField("file", lbl("VAS_090_GRNLine", "GRN Line"), lineRefText) +
                 disabledQAField("package", lbl("VAS_090_AttributeSetInstance", "Attribute Set Instance"), line.attributeSetInstance || "-") +
-                inputField("scale", lbl("VAS_090_TargetQuantity", "Target Quantity"), line.targetQty, "target", true) +
-                '<div class="vas-ra-qc-field disabled">' +
+                inputField("scale", lbl("VAS_090_TargetQuantity", "Target Quantity"), line.targetQty, "target", false, true) +
+                '<div class="vas-ra-qc-field vas-ra-qc-ro">' +
                 '<div class="vas-ra-qc-ico">' + icon("clipboard") + '</div>' +
                 '<div class="vas-ra-qc-main">' +
                 '<div class="vas-ra-qc-label">' + escapeHtml(lbl("VAS_090_Difference", "Difference")) + '</div>' +
@@ -1428,7 +1564,7 @@
                 '<div class="vas-ra-qc-field active note">' +
                 '<div class="vas-ra-qc-main">' +
                 '<div class="vas-ra-qc-label">' + escapeHtml(lbl("VAS_090_Description", "Description")) + '</div>' +
-                '<textarea class="vas-ra-desc" rows="2" placeholder="' + escapeHtml(lbl("VAS_090_AddNoteOptional", "Add a note (optional)")) + '">' + escapeHtml(line.description || "") + '</textarea>' +
+                '<textarea class="vas-ra-desc" rows="2" maxlength="255" placeholder="' + escapeHtml(lbl("VAS_090_AddNoteOptional", "Add a note (optional)")) + '">' + escapeHtml(line.description || "") + '</textarea>' +
                 '</div>' +
                 '</div>';
 
@@ -1445,6 +1581,39 @@
             );
 
             paintGRNConfirmDifference();
+        }
+
+        /* QA #88 / #89: Confirmed and Scrapped may not exceed Target, nor together
+           (Confirmed + Difference + Scrapped = Target). Returns "" when valid. */
+        function gcQuantityError() {
+            var target = Number($dialogBody.find('.vas-ra-gc-qty[data-k="target"]').val()) || 0;
+            var confirmed = Number($dialogBody.find('.vas-ra-gc-qty[data-k="confirmed"]').val()) || 0;
+            var scrapped = Number($dialogBody.find('.vas-ra-gc-qty[data-k="scrapped"]').val()) || 0;
+            if (confirmed > target) { return lbl("VAS_090_ConfirmedAboveTarget", "Confirmed Quantity cannot be greater than Target Quantity."); }
+            if (scrapped > target) { return lbl("VAS_090_ScrappedAboveTarget", "Scrapped Quantity cannot be greater than Target Quantity."); }
+            if (confirmed + scrapped > target) { return lbl("VAS_090_ConfirmedScrappedAboveTarget", "Confirmed Quantity and Scrapped Quantity cannot exceed Target Quantity."); }
+            return "";
+        }
+
+        /* Marks the fields while typing; on change (leaving the field) the offending value is
+           reset to the largest allowed one and the user is told why. */
+        function flagGRNConfirmQuantities(onChange) {
+            var error = gcQuantityError();
+            var $fields = $dialogBody.find('.vas-ra-gc-qty[data-k="confirmed"], .vas-ra-gc-qty[data-k="scrapped"]');
+            $fields.toggleClass('vas-ra-rcv-invalid', !!error).attr('title', error);
+            if (!error || !onChange) { return; }
+
+            var target = Number($dialogBody.find('.vas-ra-gc-qty[data-k="target"]').val()) || 0;
+            var $confirmed = $dialogBody.find('.vas-ra-gc-qty[data-k="confirmed"]');
+            var $scrapped = $dialogBody.find('.vas-ra-gc-qty[data-k="scrapped"]');
+            var confirmed = Math.min(Number($confirmed.val()) || 0, target);
+            var scrapped = Math.min(Number($scrapped.val()) || 0, target);
+            if (confirmed + scrapped > target) { scrapped = Math.max(0, target - confirmed); }
+            $confirmed.val(String(confirmed));
+            $scrapped.val(String(scrapped));
+            $fields.removeClass('vas-ra-rcv-invalid').attr('title', '');
+            paintGRNConfirmDifference();
+            notify(error);
         }
 
         /* Computed field: Difference = Target - Confirmed - Scrapped (same rule
@@ -1471,18 +1640,74 @@
                 notify(lbl("VAS_090_InvalidQuantity", "Quantities must be zero or positive numbers."));
                 return;
             }
-            if (confirmed > target) {
-                notify("Confirmed Quantity cannot be greater than Target Quantity.");
+            var quantityError = gcQuantityError();
+            if (quantityError) {
+                notify(quantityError);
                 return;
             }
-            if (scrapped > target) {
-                notify("Scrapped Quantity cannot be greater than Target Quantity.");
+
+            var payload = {
+                lineConfirmId: line.lineConfirmId,
+                targetQty: String(target),
+                confirmedQty: String(confirmed),
+                scrappedQty: String(scrapped),
+                /* QA sheet #84: 0 = no scrap locator (blank option). */
+                scrapLocatorId: Number($dialogBody.find('.vas-ra-gc-scrap-loc').val() || 0),
+                description: String($dialogBody.find('.vas-ra-desc').val() || "").substring(0, 255)
+            };
+
+            /* A line whose product has quality parameters gets its Quality Control pop-up BEFORE the
+               line is saved; once its values were captured the pop-up is not shown again (here or
+               on Complete GRN Confirmation). */
+            if (gcQcDone[line.lineConfirmId]) {
+                persistGRNConfirmationLine(payload);
                 return;
             }
-            if (confirmed + scrapped > target) {
-                notify("Confirmed Quantity and Scrapped Quantity cannot exceed Target Quantity.");
-                return;
-            }
+
+            showDialogBusy(true);
+            $dialogBody.find('.vas-ra-gc-save-line').prop('disabled', true);
+            $.ajax({
+                url: VIS.Application.contextUrl + 'VAS_086_QAHoldsWidget/GetConfirmationQualityParameters',
+                type: 'GET',
+                cache: false,
+                data: { confirmId: gcDetail.header.confirmId },
+                success: function (res) {
+                    var data = parseResponse(res);
+                    var rows = (data && !data.error && data.rows) ? data.rows : [];
+                    var lineRows = [];
+                    for (var i = 0; i < rows.length; i++) {
+                        if (Number(rows[i].lineConfirmId) === Number(line.lineConfirmId)) { lineRows.push(rows[i]); }
+                    }
+                    if (!lineRows.length) {
+                        persistGRNConfirmationLine(payload);
+                        return;
+                    }
+                    gcQualityMode = "line";
+                    gcQualityRows = lineRows;
+                    gcQualityPageNo = 1;
+                    gcQualityAfterSave = function () { persistGRNConfirmationLine(payload); };
+                    /* Back returns to the line with what was typed, not the stored values. */
+                    gcQualityBack = function () {
+                        openGRNConfirmationLine(gcLineIndex);
+                        $dialogBody.find('.vas-ra-gc-qty[data-k="target"]').val(toInputValue(target));
+                        $dialogBody.find('.vas-ra-gc-qty[data-k="confirmed"]').val(toInputValue(confirmed));
+                        $dialogBody.find('.vas-ra-gc-qty[data-k="scrapped"]').val(toInputValue(scrapped));
+                        $dialogBody.find('.vas-ra-gc-scrap-loc').val(String(payload.scrapLocatorId));
+                        $dialogBody.find('.vas-ra-desc').val(payload.description);
+                        paintGRNConfirmDifference();
+                    };
+                    loadGCQualityValueOptions(0);
+                },
+                error: function () {
+                    showDialogBusy(false);
+                    $dialogBody.find('.vas-ra-gc-save-line').prop('disabled', false);
+                    notify(lbl("VAS_090_SaveFailed", "Save failed."));
+                }
+            });
+        }
+
+        function persistGRNConfirmationLine(payload) {
+            if (!gcDetail || gcLineIndex < 0) { return; }
 
             showDialogBusy(true);
             $dialogBody.find('.vas-ra-gc-save-line').prop('disabled', true);
@@ -1491,15 +1716,7 @@
                 url: VIS.Application.contextUrl + 'VAS_090_ReceivingActionsWidget/SaveGRNConfirmationLine',
                 type: 'POST',
                 cache: false,
-                data: {
-                    lineConfirmId: line.lineConfirmId,
-                    targetQty: String(target),
-                    confirmedQty: String(confirmed),
-                    scrappedQty: String(scrapped),
-                    /* QA sheet #84: 0 = no scrap locator (blank option). */
-                    scrapLocatorId: Number($dialogBody.find('.vas-ra-gc-scrap-loc').val() || 0),
-                    description: $dialogBody.find('.vas-ra-desc').val() || ""
-                },
+                data: payload,
                 success: function (res) {
                     var data = parseResponse(res);
                     if (!data || data.error) {
@@ -1540,11 +1757,27 @@
                 data: { confirmId: gcDetail.header.confirmId },
                 success: function (res) {
                     var data = parseResponse(res);
-                    gcQualityRows = (data && !data.error && data.rows) ? data.rows : [];
+                    if (data && data.error) {
+                        gcQualityRows = [];
+                        showDialogBusy(false);
+                        notify(data.error);
+                        return;
+                    }
+                    var allRows = (data && data.rows) ? data.rows : [];
+                    /* Lines whose Quality Control was already captured (before their Save Line)
+                       are not asked for again. */
+                    gcQualityRows = [];
+                    for (var i = 0; i < allRows.length; i++) {
+                        if (!gcQcDone[allRows[i].lineConfirmId]) { gcQualityRows.push(allRows[i]); }
+                    }
                     if (!gcQualityRows.length) {
                         completeWithoutQuality = true;
                         return;
                     }
+                    gcQualityMode = "complete";
+                    gcQualityPageNo = 1;
+                    gcQualityAfterSave = function () { resolveGRNConfirmation('CompleteGRNConfirmation', '.vas-ra-gc-quality-save'); };
+                    gcQualityBack = function () { openGRNConfirmationDetail(gcDetail ? gcDetail.header.confirmId : 0); };
                     qualityPopupOpening = true;
                     loadGCQualityValueOptions(0);
                 },
@@ -1605,12 +1838,22 @@
 
         function renderGRNConfirmationQualityControl() {
             setModal(lbl("VAS_086_QualityControl", "Quality Control"), "", "info");
+            var isLineMode = gcQualityMode === "line";
+            var backText = isLineMode
+                ? lbl("VAS_090_ReviewConfirmationLine", "Review Confirmation Line")
+                : (gcDetail.header.confirmNo || "-");
             var html =
-                '<div class="vas-ra-modal-back vas-ra-gc-quality-back">' + icon("chevL") + '<span>' + escapeHtml(lbl("VAS_090_BackTo", "Back to") + ' ' + (gcDetail.header.confirmNo || "-")) + '</span></div>' +
+                '<div class="vas-ra-modal-back vas-ra-gc-quality-back">' + icon("chevL") + '<span>' + escapeHtml(lbl("VAS_090_BackTo", "Back to") + ' ' + backText) + '</span></div>' +
                 '<div class="vas-ra-qc-headline">' + escapeHtml(lbl("VAS_086_QualityControl", "Quality Control")) + '</div>' +
                 '<div class="vas-ra-gc-quality-list">';
 
-            for (var i = 0; i < gcQualityRows.length; i++) {
+            /* No scrollbar: at most QC_PAGE_SIZE parameters per page, the rest are paged. Values
+               picked on one page are kept in gcQualityRows (see the change handler). */
+            var qcTotalPages = Math.max(1, Math.ceil(gcQualityRows.length / QC_PAGE_SIZE));
+            if (gcQualityPageNo > qcTotalPages) { gcQualityPageNo = qcTotalPages; }
+            var qcStart = (gcQualityPageNo - 1) * QC_PAGE_SIZE;
+            var qcEnd = Math.min(qcStart + QC_PAGE_SIZE, gcQualityRows.length);
+            for (var i = qcStart; i < qcEnd; i++) {
                 var qualityRow = gcQualityRows[i];
                 html +=
                     '<div class="vas-ra-gc-quality-row">' +
@@ -1620,9 +1863,19 @@
                     '</div>';
             }
 
-            html += '</div>' +
+            html += '</div>';
+            if (qcTotalPages > 1) {
+                html +=
+                    '<div class="vas-ra-modal-pager">' +
+                    '<button type="button" class="vas-ra-pgbtn vas-ra-gc-quality-prev"' + (gcQualityPageNo <= 1 ? ' disabled' : '') + '>' + icon("chevL") + '</button>' +
+                    '<span class="vas-ra-pgtext">' + escapeHtml(gcQualityPageNo + ' ' + lbl("VAS_090_Of", "of") + ' ' + qcTotalPages) + '</span>' +
+                    '<button type="button" class="vas-ra-pgbtn vas-ra-gc-quality-next"' + (gcQualityPageNo >= qcTotalPages ? ' disabled' : '') + '>' + icon("chevR") + '</button>' +
+                    '</div>';
+            }
+            html +=
                 '<div class="vas-ra-action-footer right">' +
-                '<button type="button" class="vas-ra-primary vas-ra-gc-quality-save">' + icon("check") + escapeHtml(lbl("VAS_090_CompleteGRNConfirmation", "Complete GRN Confirmation")) + '</button>' +
+                '<button type="button" class="vas-ra-primary vas-ra-gc-quality-save">' + icon("check") +
+                escapeHtml(isLineMode ? lbl("VAS_090_SaveLine", "Save Line") : lbl("VAS_090_CompleteGRNConfirmation", "Complete GRN Confirmation")) + '</button>' +
                 '</div>';
             $dialogBody.html(html);
         }
@@ -1630,13 +1883,19 @@
         function saveQualityParametersAndComplete() {
             var valuesByRecord = {};
             var incomplete = false;
-            $dialogBody.find('.vas-ra-gc-quality-actual').each(function () {
-                var qaRecordId = Number($(this).data('qarecordid') || 0);
-                var actualValue = $(this).val();
-                if (!qaRecordId || !actualValue) { incomplete = true; return false; }
+            for (var r = 0; r < gcQualityRows.length; r++) {
+                var qaRecordId = Number(gcQualityRows[r].qaRecordId || 0);
+                var actualValue = gcQualityRows[r].actualValue;
+                if (!qaRecordId || !actualValue) {
+                    incomplete = true;
+                    /* Show the page that still needs a value. */
+                    gcQualityPageNo = Math.floor(r / QC_PAGE_SIZE) + 1;
+                    break;
+                }
                 valuesByRecord[qaRecordId] = actualValue;
-            });
+            }
             if (incomplete) {
+                renderGRNConfirmationQualityControl();
                 notify(lbl("VAS_086_SelectQAActualValue", "Select an actual value before saving."));
                 return;
             }
@@ -1648,7 +1907,15 @@
 
         function saveNextQualityParameter(index, valuesByRecord) {
             if (index >= gcQualityRows.length) {
+                /* Remember which confirmation lines had their values captured, so neither the
+                   next Save Line nor Complete GRN Confirmation opens the pop-up for them again. */
+                for (var q = 0; q < gcQualityRows.length; q++) {
+                    gcQcDone[gcQualityRows[q].lineConfirmId] = true;
+                }
                 gcQualityRows = [];
+                var afterSave = gcQualityAfterSave;
+                gcQualityAfterSave = null;
+                if (afterSave) { afterSave(); return; }
                 resolveGRNConfirmation('CompleteGRNConfirmation', '.vas-ra-gc-quality-save');
                 return;
             }
@@ -1705,6 +1972,12 @@
                     }
 
                     $(document).trigger('vas-receiving-actions-updated');
+                    /* 29-Oct 4.14: a completed confirmation closes the pop-up on its own and says so. */
+                    if (action === 'CompleteGRNConfirmation') {
+                        closeDialog();
+                        notify(lbl("VAS_090_GRNConfirmationCreated", "GRN confirmation is created successfully"));
+                        return;
+                    }
                     // Re-open the detail state so status, badge, and the action
                     // row reflect the confirmation's new state.
                     openGRNConfirmationDetail(gcDetail.header.confirmId);
@@ -1776,10 +2049,10 @@
                     '<div class="vas-ra-label-shell">' +
                     '<div class="vas-ra-search-pill">' +
                     '<span class="vas-ra-search-pill-ic">' + icon("search") + '</span>' +
-                    '<input class="vas-ra-label-search" type="text" placeholder="' + escapeHtml(lbl("VAS_090_GRNSearchPlaceholder", "GRN number or supplier name...")) + '"/>' +
+                    '<input class="vas-ra-label-search" type="text" placeholder="' + escapeHtml(lbl("VAS_090_GRNVendorSearchPlaceholder", "GRN number or vendor name...")) + '"/>' +
                     '</div>' +
                     '<table class="vas-ra-label-table">' +
-                    '<thead><tr><th>' + escapeHtml(lbl("VAS_090_GRNNo", "GRN #")) + '</th><th>' + escapeHtml(lbl("VAS_090_CustomerSupplier", "Customer / Supplier")) + '</th><th class="r">' + escapeHtml(lbl("VAS_090_Qty", "Qty")) + '</th><th class="r">' + escapeHtml(lbl("VAS_090_Label", "Label")) + '</th></tr></thead>' +
+                    '<thead><tr><th>' + escapeHtml(lbl("VAS_090_GRNNo", "GRN #")) + '</th><th>' + escapeHtml(lbl("VAS_090_Vendor", "Vendor")) + '</th><th class="r">' + escapeHtml(lbl("VAS_090_Qty", "Qty")) + '</th><th class="r">' + escapeHtml(lbl("VAS_090_Label", "Label")) + '</th></tr></thead>' +
                     '<tbody class="vas-ra-label-rows"></tbody>' +
                     '</table>' +
                     '<div class="vas-ra-label-pager"></div>' +
@@ -1798,7 +2071,7 @@
                     var r = rows[i];
                     body +=
                         '<tr class="vas-ra-label-row" data-grnid="' + escapeHtml(r.grnId) + '">' +
-                        '<td class="s" title="' + escapeHtml(r.grnNo || "-") + '">' + escapeHtml(r.grnNo || "-") + '</td>' +
+                        '<td class="s" title="' + escapeHtml(r.grnNo || "-") + '"><a href="javascript:void(0)" class="vas-ra-grn-link" data-grnid="' + escapeHtml(r.grnId) + '">' + escapeHtml(r.grnNo || "-") + '</a></td>' +
                         '<td title="' + escapeHtml(r.partyName || "-") + '">' + escapeHtml(r.partyName || "-") + '</td>' +
                         '<td class="r" title="' + escapeHtml(formatLabelQuantities(r)) + '">' + escapeHtml(formatLabelQuantities(r)) + '</td>' +
                         '<td class="r"><span class="vas-ra-pill info">' + escapeHtml(lbl("VAS_090_Print", "Print")) + '</span></td>' +
@@ -1929,6 +2202,14 @@
         this.Initalize();
         this.frame.getContentGrid().append(this.getRoot());
         ensureDashInlineSizeVar(this.getRoot());
+    };
+
+    VAS.VAS_090_ReceivingActionsWidget.prototype.addChangeListener = function (listener) {
+        this.listener = listener;
+    };
+
+    VAS.VAS_090_ReceivingActionsWidget.prototype.widgetFirevalueChanged = function (value) {
+        if (this.listener) { this.listener.widgetFirevalueChanged(value); }
     };
 
     VAS.VAS_090_ReceivingActionsWidget.prototype.widgetSizeChange = function (height, width) { };

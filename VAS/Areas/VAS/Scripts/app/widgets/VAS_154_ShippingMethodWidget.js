@@ -89,7 +89,9 @@
         ];
 
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            var text = VIS.Msg.getMsg(key);
+            if (!text || text === key || text === '[' + key + ']') { return fallback || key; }
+            return text;
         }
 
         function escapeHtml(value) {
@@ -107,8 +109,14 @@
             return data || {};
         }
 
-        function monthsShort() { return lbl('VAS_154_SHM_MonthsShort', 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec').split(','); }
-        function monthsFull() { return lbl('VAS_154_SHM_MonthsFull', 'January,February,March,April,May,June,July,August,September,October,November,December').split(','); }
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        function browserMonths(style) {
+            var list = [];
+            for (var i = 0; i < 12; i++) { list.push(new Date(2000, i, 1).toLocaleDateString(window.navigator.language, { month: style })); }
+            return list;
+        }
+        function monthsShort() { return browserMonths('short'); }
+        function monthsFull() { return browserMonths('long'); }
         function methodName(code) { for (var i = 0; i < METHODS.length; i++) { if (METHODS[i].code === code) { return lbl(METHODS[i].key, METHODS[i].fb); } } return code; }
 
         var currency = {};
@@ -128,8 +136,9 @@
         // Formats an amount in the system currency (session base currency, returned
         // by the controller) instead of a hardcoded rupee. Falls back to a plain
         // grouped number if the currency is unavailable.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatMoney(value) {
-            var num = Number(value || 0).toLocaleString(usesIndianNumbering() ? 'en-IN' : 'en-US', { maximumFractionDigits: 0 });
+            var num = Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
             var token = currency.iso || currency.symbol || '';
             return token ? (token + ' ' + num) : num;
         }
@@ -137,31 +146,22 @@
         // Compact amount for the tight legend column (e.g. "IQD 1.4M", "IQD 185.5K",
         // or "INR 12.5L" / "INR 1.2Cr" when the system currency uses Indian
         // numbering) so the shipping-method name keeps its space.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatMoneyShort(value) {
             var n = Number(value || 0);
-            var abs = Math.abs(n);
-            var num;
-            if (usesIndianNumbering()) {
-                if (abs >= 1e7) { num = trimZeros((n / 1e7).toFixed(2)) + 'Cr'; }
-                else if (abs >= 1e5) { num = trimZeros((n / 1e5).toFixed(2)) + 'L'; }
-                else if (abs >= 1e3) { num = trimZeros((n / 1e3).toFixed(1)) + 'K'; }
-                else { num = String(Math.round(n)); }
-            } else {
-                if (abs >= 1e9) { num = trimZeros((n / 1e9).toFixed(1)) + 'B'; }
-                else if (abs >= 1e6) { num = trimZeros((n / 1e6).toFixed(1)) + 'M'; }
-                else if (abs >= 1e3) { num = trimZeros((n / 1e3).toFixed(1)) + 'K'; }
-                else { num = String(Math.round(n)); }
-            }
+            var num = (n < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(n), currency.iso || '');
             var token = currency.iso || currency.symbol || '';
             return token ? (token + ' ' + num) : num;
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatDate(iso) {
             if (!iso) { return '-'; }
             var p = String(iso).split('-');
             if (p.length !== 3) { return iso; }
-            var mi = parseInt(p[1], 10) - 1;
-            return p[2] + ' ' + (monthsShort()[mi] || p[1]) + ' ' + p[0];
+            var d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+            if (isNaN(d.getTime())) { return iso; }
+            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
         /* ================= WIDGET ================= */
@@ -178,13 +178,17 @@
                 '<div class="vas-shm-head-l">' +
                 '<span class="vas-shm-ico">' + truckIcon() + '</span>' +
                 '<div class="vas-shm-titles">' +
-                '<div class="vas-shm-title">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
-                '<div class="vas-shm-sub">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
-                '</div>' +
-                '</div>' +
+                // VAS163 2026-11-11: Row 7 Month / Year filters inline right after the title (same line as the
+                // widget name, left-aligned, never shrinking); the subtitle sits on the line below.
+                '<div class="vas-shm-titlerow">' +
+                '<div class="vas-shm-title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
                 '<div class="vas-shm-filters">' +
-                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth')) + '"></select></span>' +
-                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth', 'Filter by month')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear', 'Filter by year')) + '"></select></span>' +
+                '</div>' +
+                '</div>' +
+                '<div class="vas-shm-sub" title="' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
+                '</div>' +
                 '</div>' +
                 '</div>' +
                 '<div class="vas-shm-body">' +
@@ -341,6 +345,10 @@
                 '</div>'
             );
             $dialog.find('.vas-shm-mclose').on('click', closeModal);
+            $dialog.on('click', '.vas-shm-dolink', function (e) {
+                e.preventDefault();
+                zoomDeliveryOrder($(this).attr('data-id'));
+            });
             $('body').append($dialog);
         }
 
@@ -415,7 +423,7 @@
                 var d = slice[i];
                 body +=
                     '<div class="vas-shm-dorow">' +
-                    '<div class="vas-shm-doid">' + escapeHtml(d.doNumber) + '</div>' +
+                    '<div class="vas-shm-doid"><a href="javascript:void(0)" class="vas-shm-dolink" data-id="' + Number(d.doId || 0) + '" title="' + escapeHtml(d.doNumber) + '">' + escapeHtml(d.doNumber) + '</a></div>' +
                     '<div class="vas-shm-docell">' + escapeHtml(d.soNumber || '-') + '</div>' +
                     '<div class="vas-shm-docell" title="' + escapeHtml(d.customerName) + '">' + escapeHtml(d.customerName || '-') + '</div>' +
                     '<div class="vas-shm-docell">' + escapeHtml(formatDate(d.doDate)) + '</div>' +
@@ -435,6 +443,37 @@
             $dialog.find('.vas-shm-mfoot').html(footHtml);
             $dialog.find('.vas-shm-mprev').on('click', function () { if (modalPage > 0) { modalPage--; renderModalPage(); } });
             $dialog.find('.vas-shm-mnext').on('click', function () { if (modalPage < pageCount - 1) { modalPage++; renderModalPage(); } });
+        }
+
+        /* Navigate to the Delivery Order record WITHOUT spawning a second window
+           (same two paths as VAS_078_ProductSearchWidget.zoomProductRecord):
+             - Hosted inside a window (windowNo >= 0): fire the host's value-changed
+               channel with a TabWhereClause; the host re-queries in place.
+             - Standalone (Home / landing dashboard): VAS.ZoomUtil opens the standard
+               Delivery Order window (VAS_DeliveryOrder, else Shipment (Customer)).
+           The resolved AD_Window_ID is cached so later clicks skip the lookup. */
+        var ZOOM_WINDOW_NAME_NEW = 'VAS_DeliveryOrder';
+        var ZOOM_WINDOW_NAME_OLD = 'Shipment (Customer)';
+        var doWindowId = 0;
+        function zoomDeliveryOrder(doId) {
+            var recordId = Number(doId || 0);
+            if (recordId <= 0) { return; }
+            try {
+                if ($self.windowNo >= 0) {
+                    $self.widgetFirevalueChanged({
+                        "TabWhereClause": "M_InOut.M_InOut_ID=" + recordId,
+                        "TabLayout": "Y",   /* 'N' Grid, 'Y' Single, 'C' Card */
+                        "TabIndex": "0"
+                    });
+                    closeModal();
+                    return;
+                }
+                if (!VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+                VAS.ZoomUtil.zoomToRecord("M_InOut_ID", recordId, doWindowId, ZOOM_WINDOW_NAME_NEW, ZOOM_WINDOW_NAME_OLD)
+                    .done(function (id) {
+                        if (id > 0) { doWindowId = id; closeModal(); }
+                    });
+            } catch (e) { /* best-effort */ }
         }
 
         function closeModal() {

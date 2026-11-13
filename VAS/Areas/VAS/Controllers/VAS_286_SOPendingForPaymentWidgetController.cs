@@ -39,11 +39,17 @@ namespace VAS.Controllers
     ///     A. INVOICED OUTSTANDING - one or more completed/closed ('CO'/'CL') sales
     ///        invoices linked to the order have C_Invoice.VA009_OpenAmount > 0. Amount
     ///        = SUM(VA009_OpenAmount) across those open invoices; due date = the
-    ///        earliest DueDate among them.
+    ///        earliest DueDate of their UNPAID payment schedules
+    ///        (C_InvoicePaySchedule, VA009_IsPaid = 'N' - where the due date really
+    ///        lives; C_Invoice.DueDate is usually empty, which left the "Payment due"
+    ///        column blank, Sr 8.34), falling back to C_Invoice.DueDate and then the
+    ///        invoice date when an invoice has no schedule.
     ///     B. ADVANCE OUTSTANDING - only when path A does not apply (an order with a
     ///        qualifying open invoice never also gets an Advance row - one SO appears
-    ///        once only): the order's payment term has C_PaymentTerm.VA009_Advance =
-    ///        'Y' and C_Order.GrandTotal minus completed ('CO'/'CL') customer receipts
+    ///        once only): the order is Completed/Closed, has no completed sales invoice
+    ///        yet, its payment term is an advance term (C_PaymentTerm.VA009_Advance =
+    ///        'Y' OR any active C_PaySchedule row of that term has VA009_Advance = 'Y',
+    ///        5-Nov row 31) and C_Order.GrandTotal minus completed ('CO'/'CL') customer receipts
     ///        (C_Payment.IsReceipt='Y') linked to that order is > 0. Amount = that
     ///        difference (GrandTotal, never TotalLines, because payment can include
     ///        tax/freight). Due date = C_Order.DateOrdered - the schema exposes no
@@ -68,6 +74,7 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI052      2026-09-15 Created
     /// </summary>
+    [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_286_SOPendingForPaymentWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_286_SOPendingForPaymentWidgetController).FullName);
@@ -82,10 +89,12 @@ namespace VAS.Controllers
         /// </summary>
         /// <param name="page">Zero-based page index.</param>
         /// <param name="size">Rows per page (capped at <see cref="MaxPageSize"/>).</param>
+        /// <param name="sortBy">"date" (SO date) or "due" (payment due, the default).</param>
+        /// <param name="sortDir">"asc" (default) or "desc".</param>
         /// <returns>JSON { TotalDue, Total, Rows:[...] } or { Error }.</returns>
         [AjaxAuthorizeAttribute]
         [AjaxSessionFilterAttribute]
-        public JsonResult GetPendingPayment(int page = 0, int size = DefaultPageSize)
+        public JsonResult GetPendingPayment(int page = 0, int size = DefaultPageSize, string sortBy = "due", string sortDir = "asc")
         {
             if (Session["ctx"] == null) { return Json("", JsonRequestBehavior.AllowGet); }
 
@@ -95,7 +104,9 @@ namespace VAS.Controllers
 
             try
             {
-                string json = JsonConvert.SerializeObject(GetPendingPaymentData(ctx, page, size));
+                PendingPaymentResult data = GetPendingPaymentData(ctx, page, size, sortBy, sortDir);
+                FillBaseCurrency(ctx, data);
+                string json = JsonConvert.SerializeObject(data);
                 return Json(json, JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -147,32 +158,62 @@ namespace VAS.Controllers
                        o.C_BPartner_ID AS BPartner_Id,
                        o.M_Warehouse_ID AS Warehouse_Id,
                        o.C_PaymentTerm_ID AS Payment_Term_Id,
-                       o.GrandTotal AS Grand_Total
+                       o.GrandTotal AS Grand_Total,
+                       o.C_Currency_ID AS Currency_Id,
+                       o.DocStatus AS Doc_Status_Code
                   FROM C_Order o
                  WHERE o.AD_Client_ID = @AD_Client_ID
                    AND o.IsActive = 'Y'
                    AND o.IsSOTrx = 'Y'
-                   AND COALESCE(o.IsSalesQuotation, 'N') = 'N'
+                   AND EXISTS (SELECT 1 FROM C_DocType dt WHERE dt.C_DocType_ID = o.C_DocTypeTarget_ID AND dt.DocSubTypeSO IN ('SO', 'WR', 'BO'))
                    AND COALESCE(o.IsReturnTrx, 'N') = 'N'
                    AND o.DocStatus NOT IN ('DR', 'VO', 'RE', 'IN', 'NA')";
         }
 
-        private PendingPaymentResult GetPendingPaymentData(Ctx ctx, int page, int size)
+        private PendingPaymentResult GetPendingPaymentData(Ctx ctx, int page, int size, string sortBy, string sortDir)
         {
             PendingPaymentResult result = new PendingPaymentResult { Rows = new List<PendingPaymentRow>() };
             if (ctx == null) { return result; }
 
             string baseOrdersSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseOrdersSql(), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // 5-Nov row 32: column-heading sort, applied before OFFSET/FETCH so it holds
+            // across every page. Whitelisted - the client value never reaches the SQL text.
+            string dir = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase) ? "DESC" : "ASC";
+            string dueExpr = "CASE WHEN c.Invoice_Order_Id IS NOT NULL THEN c.Invoice_Due_Date ELSE c.Date_Ordered END";
+            string orderBy;
+            if (string.Equals(sortBy, "date", StringComparison.OrdinalIgnoreCase))
+            {
+                orderBy = "c.Date_Ordered " + dir + ", c.Document_No " + dir;
+            }
+            else
+            {
+                orderBy = dueExpr + " " + dir + ", c.Document_No " + dir;
+            }
+
             string sql = @"
                 WITH base_orders AS (" + baseOrdersSql + @"),
                 invoice_due AS (
                     SELECT
                         i.C_Order_ID AS C_Order_ID,
-                        MIN(i.DueDate) AS Payment_Due_Date,
+                        MIN(COALESCE(i.DueDate, i.DateInvoiced)) AS Payment_Due_Date,
                         SUM(COALESCE(i.VA009_OpenAmount, 0)) AS Open_Amount
                       FROM C_Invoice i
                       INNER JOIN base_orders bo ON ( bo.C_Order_ID = i.C_Order_ID )
+                     WHERE i.IsActive = 'Y'
+                       AND i.IsSOTrx = 'Y'
+                       AND COALESCE(i.IsReturnTrx, 'N') = 'N'
+                       AND i.DocStatus IN ('CO', 'CL')
+                       AND COALESCE(i.VA009_OpenAmount, 0) > 0
+                     GROUP BY i.C_Order_ID
+                ),
+                schedule_due AS (
+                    SELECT
+                        i.C_Order_ID AS C_Order_ID,
+                        MIN(ips.DueDate) AS Schedule_Due_Date
+                      FROM C_Invoice i
+                      INNER JOIN base_orders bo ON ( bo.C_Order_ID = i.C_Order_ID )
+                      INNER JOIN C_InvoicePaySchedule ips ON ( ips.C_Invoice_ID = i.C_Invoice_ID AND ips.IsActive = 'Y' AND ips.VA009_IsPaid = 'N' )
                      WHERE i.IsActive = 'Y'
                        AND i.IsSOTrx = 'Y'
                        AND COALESCE(i.IsReturnTrx, 'N') = 'N'
@@ -200,14 +241,33 @@ namespace VAS.Controllers
                         bo.BPartner_Id AS BPartner_Id,
                         bo.Warehouse_Id AS Warehouse_Id,
                         bo.Grand_Total AS Grand_Total,
-                        pt.VA009_Advance AS Advance_Flag,
+                        bo.Currency_Id AS Currency_Id,
+                        bo.Doc_Status_Code AS Doc_Status_Code,
+                        -- 5-Nov row 31: advance term = VA009_Advance on the payment term
+                        -- itself OR on any of its active payment schedule rows.
+                        CASE WHEN COALESCE(pt.VA009_Advance, 'N') = 'Y'
+                               OR EXISTS (SELECT 1 FROM C_PaySchedule ps
+                                           WHERE ps.C_PaymentTerm_ID = bo.Payment_Term_Id
+                                             AND ps.IsActive = 'Y'
+                                             AND ps.VA009_Advance = 'Y')
+                             THEN 'Y' ELSE 'N'
+                        END AS Advance_Flag,
+                        CASE WHEN EXISTS (SELECT 1 FROM C_Invoice ci
+                                           WHERE ci.C_Order_ID = bo.C_Order_ID
+                                             AND ci.IsActive = 'Y'
+                                             AND ci.IsSOTrx = 'Y'
+                                             AND COALESCE(ci.IsReturnTrx, 'N') = 'N'
+                                             AND ci.DocStatus IN ('CO', 'CL'))
+                             THEN 'Y' ELSE 'N'
+                        END AS Has_Invoice,
                         inv.C_Order_ID AS Invoice_Order_Id,
-                        inv.Payment_Due_Date AS Invoice_Due_Date,
+                        COALESCE(sd.Schedule_Due_Date, inv.Payment_Due_Date) AS Invoice_Due_Date,
                         inv.Open_Amount AS Invoice_Open_Amount,
                         COALESCE(r.Received_Amount, 0) AS Received_Amount
                       FROM base_orders bo
                       LEFT OUTER JOIN C_PaymentTerm pt ON ( pt.C_PaymentTerm_ID = bo.Payment_Term_Id )
                       LEFT OUTER JOIN invoice_due inv ON ( inv.C_Order_ID = bo.C_Order_ID )
+                      LEFT OUTER JOIN schedule_due sd ON ( sd.C_Order_ID = bo.C_Order_ID )
                       LEFT OUTER JOIN received r ON ( r.C_Order_ID = bo.C_Order_ID )
                 )
                 SELECT
@@ -221,6 +281,9 @@ namespace VAS.Controllers
                     CASE WHEN c.Invoice_Order_Id IS NOT NULL THEN c.Invoice_Open_Amount
                          ELSE (c.Grand_Total - c.Received_Amount)
                     END AS Amount,
+                    cur.CurSymbol AS Currency_Symbol,
+                    cur.ISO_Code AS Currency_Code,
+                    cur.StdPrecision AS Currency_Precision,
                     COUNT(1) OVER () AS Total_Rows,
                     SUM(
                         CASE WHEN c.Invoice_Order_Id IS NOT NULL THEN c.Invoice_Open_Amount
@@ -230,15 +293,16 @@ namespace VAS.Controllers
                   FROM candidate c
                   INNER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = c.BPartner_Id )
                   LEFT OUTER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = c.Warehouse_Id )
+                  LEFT OUTER JOIN C_Currency cur ON ( cur.C_Currency_ID = c.Currency_Id )
                  WHERE c.Invoice_Open_Amount > 0
                     OR (
                         c.Invoice_Order_Id IS NULL
-                        AND COALESCE(c.Advance_Flag, 'N') = 'Y'
+                        AND c.Advance_Flag = 'Y'
+                        AND c.Doc_Status_Code IN ('CO', 'CL')
+                        AND c.Has_Invoice = 'N'
                         AND (c.Grand_Total - c.Received_Amount) > 0
                     )
-                 ORDER BY
-                    CASE WHEN c.Invoice_Order_Id IS NOT NULL THEN c.Invoice_Due_Date ELSE c.Date_Ordered END ASC,
-                    c.Document_No ASC
+                 ORDER BY " + orderBy + @"
                  OFFSET @Row_Offset ROWS FETCH NEXT @Page_Size ROWS ONLY";
 
             DateTime today = DateTime.Today;
@@ -265,6 +329,10 @@ namespace VAS.Controllers
 
                     bool isOverdue = paymentDueDate.HasValue && paymentDueDate.Value.Date < today;
                     int daysOverdue = isOverdue ? (today - paymentDueDate.Value.Date).Days : 0;
+                    // VAS163 2026-11-11: Row 93 - amount shown with the order's (price list) currency.
+                    string rowCurIso = (Util.GetValueOfString(dr["Currency_Code"]) ?? "").Trim();
+                    string rowCurSymbol = (Util.GetValueOfString(dr["Currency_Symbol"]) ?? "").Trim();
+                    if (string.IsNullOrWhiteSpace(rowCurSymbol)) { rowCurSymbol = rowCurIso; }
 
                     result.Rows.Add(new PendingPaymentRow
                     {
@@ -277,7 +345,10 @@ namespace VAS.Controllers
                         PaymentDueDate = paymentDueDate.HasValue ? paymentDueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         IsOverdue = isOverdue,
                         DaysOverdue = daysOverdue,
-                        Amount = dr["Amount"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Amount"])
+                        Amount = dr["Amount"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Amount"]),
+                        CurrencySymbol = rowCurSymbol,
+                        CurrencyIso = rowCurIso,
+                        CurrencyPrecision = dr["Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Currency_Precision"])
                     });
                 }
                 result.Total = total;
@@ -371,7 +442,7 @@ namespace VAS.Controllers
             if (hasLines && allDelivered) { deliveryStatusKey = "VAS_286_DeliveryFull"; deliveryStatusFallback = "Delivered"; }
             else if (anyDelivered) { deliveryStatusKey = "VAS_286_DeliveryPartial"; deliveryStatusFallback = "Partially delivered"; }
             else { deliveryStatusKey = "VAS_286_DeliveryNone"; deliveryStatusFallback = "Not delivered"; }
-            result.Order.DeliveryStatus = Msg.GetMsg(ctx, deliveryStatusKey) ?? deliveryStatusFallback;
+            result.Order.DeliveryStatus = Msg.GetMsg(ctx, deliveryStatusKey, true) ?? deliveryStatusFallback; // VAS163 2026-11-11: text-only label (3-arg GetMsg, no tip appended)
 
             return result;
         }
@@ -428,7 +499,8 @@ namespace VAS.Controllers
                         QtyOrdered = qtyOrdered,
                         QtyDelivered = qtyDelivered,
                         QtyPending = qtyOrdered - qtyDelivered,
-                        FreeStock = ResolveFreeStock(ctx, productId, warehouseId),
+                        // VAS163 2026-11-11: row 58 In stock never negative - show 0.
+                        FreeStock = Math.Max(0m, ResolveFreeStock(ctx, productId, warehouseId)),
                         Rate = dr["Price_Actual"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Price_Actual"]),
                         Amount = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"])
                     });
@@ -564,14 +636,52 @@ namespace VAS.Controllers
             reader.Dispose();
         }
 
+        /// <summary>
+        /// VAS163 2026-11-10: base currency of the login client's primary accounting schema
+        /// (AD_ClientInfo.C_AcctSchema1_ID -> C_AcctSchema.C_Currency_ID, same lookup as
+        /// VAS_205) so the widget labels its amounts with it instead of a hard-coded rupee.
+        /// Left empty (client shows no symbol) when it cannot be resolved.
+        /// </summary>
+        private static void FillBaseCurrency(Ctx ctx, CurrencyPayload target)
+        {
+            if (ctx == null || target == null) { return; }
+            try
+            {
+                DataSet ds = DB.ExecuteDataset(@"
+                    SELECT c.ISO_Code AS Currency_Code, c.CurSymbol AS Currency_Symbol, c.StdPrecision AS Currency_Precision
+                      FROM AD_ClientInfo ci
+                     INNER JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID )
+                     INNER JOIN C_Currency c ON ( c.C_Currency_ID = cs.C_Currency_ID )
+                     WHERE ci.AD_Client_ID = @AD_Client_ID",
+                    new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) }, null);
+                if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) { return; }
+                DataRow r = ds.Tables[0].Rows[0];
+                target.CurrencyIso = (Util.GetValueOfString(r["Currency_Code"]) ?? string.Empty).Trim();
+                target.CurrencySymbol = (Util.GetValueOfString(r["Currency_Symbol"]) ?? string.Empty).Trim();
+                if (r["Currency_Precision"] != DBNull.Value) { target.CurrencyPrecision = Util.GetValueOfInt(r["Currency_Precision"]); }
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.WARNING, "FillBaseCurrency", ex);
+            }
+        }
+
+        /// <summary>VAS163 2026-11-10: base (accounting-schema) currency carried by the widget's first payload.</summary>
+        private class CurrencyPayload
+        {
+            public string CurrencyIso { get; set; } = string.Empty;
+            public string CurrencySymbol { get; set; } = string.Empty;
+            public int? CurrencyPrecision { get; set; }
+        }
+
         private JsonResult ErrorResult(Ctx ctx)
         {
-            string message = Msg.GetMsg(ctx, "Error") ?? "Error";
+            string message = Msg.GetMsg(ctx, "Error", true) ?? "Error"; // VAS163 2026-11-11: text-only label (3-arg GetMsg, no tip appended)
             string json = JsonConvert.SerializeObject(new { Error = message });
             return Json(json, JsonRequestBehavior.AllowGet);
         }
 
-        private class PendingPaymentResult
+        private class PendingPaymentResult : CurrencyPayload
         {
             public decimal TotalDue { get; set; }
             public int Total { get; set; }
@@ -590,6 +700,10 @@ namespace VAS.Controllers
             public bool IsOverdue { get; set; }
             public int DaysOverdue { get; set; }
             public decimal Amount { get; set; }
+            /// <summary>VAS163 2026-11-11: Row 93 - document (price list) currency of Amount.</summary>
+            public string CurrencySymbol { get; set; }
+            public string CurrencyIso { get; set; }
+            public int CurrencyPrecision { get; set; }
         }
 
         private class OrderDetailResult

@@ -74,9 +74,84 @@
 
 ; (function (VAS, $) {
 
+    /* Sales Order dashboard request queue (shared by VAS_270-289).
+       The dashboard starts ~20 widget calls at once on one login session and the server
+       answers the overflow with HTTP 500 ("request queue limit of the session exceeded").
+       GET calls are therefore run at most 3 at a time and retried (up to 2 times, with a
+       short back-off) when the server answers 500/503/0. The first widget file loaded
+       creates the singleton; every other widget reuses it. A failed card also gets a
+       Retry button so the user never has to close and re-open the screen. */
+    var VASSONet = window.__vasSONet = window.__vasSONet || (function () {
+        var MAX_PARALLEL = 3, MAX_RETRIES = 2, running = 0, waiting = [];
+
+        function pump() {
+            while (running < MAX_PARALLEL && waiting.length) { start(waiting.shift()); }
+        }
+
+        function start(job) {
+            running++;
+            var o = job.opts;
+            $.ajax($.extend({}, o, {
+                success: function () {
+                    running--;
+                    if (o.success) { o.success.apply(this, arguments); }
+                    pump();
+                },
+                error: function (xhr) {
+                    var self = this, args = arguments;
+                    running--;
+                    var st = xhr ? xhr.status : 0;
+                    if (job.tries < MAX_RETRIES && (st === 500 || st === 503 || st === 0) && xhr.statusText !== 'abort') {
+                        job.tries++;
+                        setTimeout(function () { waiting.push(job); pump(); }, 400 * job.tries + Math.floor(Math.random() * 300));
+                    } else if (o.error) {
+                        o.error.apply(self, args);
+                    }
+                    pump();
+                }
+            }));
+        }
+
+        function injectStyle() {
+            if (document.getElementById('vasso-retry-style')) { return; }
+            var st = document.createElement('style');
+            st.id = 'vasso-retry-style';
+            st.textContent = '.vasso-retry{position:absolute;right:10px;bottom:8px;z-index:3;border:1px solid currentColor;' +
+                'background:rgba(255,255,255,.85);color:#1a5fb4;border-radius:12px;padding:2px 12px;font-size:12px;' +
+                'line-height:18px;cursor:pointer}.vasso-retry:hover,.vasso-retry:focus{background:#fff;outline:2px solid #1a5fb4}';
+            document.head.appendChild(st);
+        }
+
+        return {
+            // GET calls are queued/retried; anything else (e.g. a POST that creates a record) runs untouched.
+            ajax: function (o) {
+                if (o && o.type && String(o.type).toUpperCase() !== 'GET') { return $.ajax(o); }
+                waiting.push({ opts: o, tries: 0 });
+                pump();
+            },
+            // Adds a Retry button to a widget root that is showing its error state.
+            retry: function ($root, widget) {
+                injectStyle();
+                $root.find('.vasso-retry').remove();
+                if ($root.css('position') === 'static') { $root.css('position', 'relative'); }
+                var text = '';
+                try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'VAS_SO_Retry'); } catch (e) { text = ''; }
+                if (!text || typeof text !== 'string' || text === 'VAS_SO_Retry' || text.charAt(0) === '[') { text = 'Retry'; }
+                $('<button type="button" class="vasso-retry"></button>').text(text)
+                    .attr('title', text)
+                    .on('click', function (e) {
+                        e.stopPropagation();
+                        $(this).remove();
+                        widget.refreshWidget();
+                    })
+                    .appendTo($root);
+            }
+        };
+    })();
+
+
     var MAX_ROWS_PER_PAGE = 10;
     var MIN_ROWS_PER_PAGE = 2;
-    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var ZOOM_WINDOW_NAME = 'VAS_SalesQuotation';
 
     /* design.md §Widget Header / §Measurement Setup: keep --dash-inline-size on
@@ -110,14 +185,43 @@
         var $mask, $modal, $mTitle, $mSub, $mBody, $mFoot;
 
         var SELF_ENDPOINT = 'VAS_276_QuotationConversionWidget/';
+        // Per-instance event-namespace suffix (Sr 8.28): disposing an old instance must
+        // not unbind the window handlers of a re-created one with the same widget id.
+        var instanceTag = 'i' + Math.random().toString(36).slice(2, 9);
 
         var summary = null;           // last fetched GetSummary payload
+        var currency = { iso: '', symbol: '', precision: null }; // VAS163: base currency from GetSummary
         var summaryState = 'loading'; // 'loading' | 'ready' | 'error'
         var docsState = { page: 0, size: MAX_ROWS_PER_PAGE, total: 0, rows: [] };
         var zoomWindowId = 0;
 
+        var translatedTexts = null;   // message-key -> translated text (see loadMessages)
+
+        // Every message key used by this widget, translated in ONE call.
+        function loadMessages() {
+            var elements = [
+                'VAS_276_Title', 'VAS_276_OfSuffix', 'VAS_276_QuotationsConvertedSuffix', 'VAS_276_SideLabelLine1',
+                'VAS_276_SideLabelLine2', 'VAS_276_ZeroState', 'VAS_276_ErrorState', 'VAS_276_ModalSubtitlePrefix',
+                'VAS_276_StatQuotationsIssued', 'VAS_276_StatConverted', 'VAS_276_StatConversionRate',
+                'VAS_276_StatValueConverted', 'VAS_276_StatValueQuoted', 'VAS_276_StatAvgDaysToConvert',
+                'VAS_276_StatExpiringIn7Days', 'VAS_276_StatLostOrExpired', 'VAS_276_DaysSuffix',
+                'VAS_276_SectionHeading', 'VAS_276_ColQuotation', 'VAS_276_Customer', 'VAS_276_ColSegment',
+                'VAS_276_ColLines', 'VAS_276_ColQuotedQty', 'VAS_276_ColConvertedQty', 'VAS_276_ColConversion',
+                'VAS_276_ColValidTill', 'VAS_276_ColStatus', 'VAS_276_StatusFullyConverted',
+                'VAS_276_StatusPartlyOrdered', 'VAS_276_StatusExpired', 'VAS_276_Close', 'VAS_276_PrevPage',
+                'VAS_276_NextPage', 'VAS_276_Of', 'VAS_276_Showing', 'VAS_276_LoadError'
+            ];
+            try { translatedTexts = VIS.Msg.translate(VIS.Env.getCtx(), elements, true) || {}; }
+            catch (e) { translatedTexts = {}; }
+        }
+
         function label(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            if (translatedTexts === null) { loadMessages(); }
+            var text = translatedTexts[key];
+            if (text === undefined || text === null || typeof text !== 'string' || text === '' || text === key || text.charAt(0) === '[') {
+                return fallback;
+            }
+            return text;
         }
 
         function escapeHtml(value) {
@@ -142,35 +246,55 @@
             return '';
         }
 
-        // Indian-numbering display convention (₹ x.xx Cr / ₹ x.xx L / grouped
-        // integer), matching every other widget on this dashboard.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // Base (accounting-schema) currency sent by the server with the summary payload.
+        function applyCurrency(data) {
+            if (!data) { return; }
+            currency.iso = data.CurrencyIso || '';
+            currency.symbol = data.CurrencySymbol || '';
+            currency.precision = (typeof data.CurrencyPrecision === 'number') ? data.CurrencyPrecision : null;
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // Compact amount in the base currency (shared helper picks Cr/L/K or K/M/B by ISO).
         function formatINR(value) {
             var num = Number(value || 0);
-            if (num >= 1e7) { return '₹ ' + (num / 1e7).toFixed(2) + ' Cr'; }
-            if (num >= 1e5) { return '₹ ' + (num / 1e5).toFixed(2) + ' L'; }
-            return '₹ ' + Math.round(num).toLocaleString('en-IN');
+            var sym = currency.symbol || currency.iso || '';
+            var text = (num < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(num), currency.iso, currency.precision);
+            return sym ? sym + ' ' + text : text;
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatNum(value) {
-            return Math.round(Number(value || 0)).toLocaleString('en-IN');
+            return Math.round(Number(value || 0)).toLocaleString(window.navigator.language);
         }
 
+        // VAS163 2026-11-11: row 70 quantity in the line's selected UOM (up to 2 decimals).
+        function formatQty(value) {
+            return Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 2 });
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // yyyy-MM-dd parsed by parts (local date, no UTC shift).
         function parseIso(iso) {
-            if (!iso) { return null; }
-            var d = new Date(iso + 'T00:00:00');
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+            if (!m) { return null; }
+            var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
             return isNaN(d.getTime()) ? null : d;
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatDateFull(iso) {
             var d = parseIso(iso);
             if (!d) { return ''; }
-            return (d.getDate() < 10 ? '0' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatMonthYear(iso) {
             var d = parseIso(iso);
             if (!d) { return ''; }
-            return MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+            return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString(window.navigator.language, { month: 'short', year: 'numeric' });
         }
 
         function parseResponse(res) {
@@ -214,8 +338,17 @@
                     '</div>' +
                 '</button>'
             );
-            $tile.on('click', function () { openDocumentsModal(); });
             $root.append($tile);
+            bindTile();
+        }
+
+        /* Sr 8.28: (re)binds the tile click. Run on init AND on every refresh - after a
+           "refresh all" from the mosaic panel the host can strip jQuery handlers from
+           the widget's DOM (re-attaching the same nodes), which left a tile that
+           rendered fine but opened nothing. off() first keeps it to one handler. */
+        function bindTile() {
+            if (!$tile) { return; }
+            $tile.off('click.vas276').on('click.vas276', function () { openDocumentsModal(); });
         }
 
         function sideLabelHtml() {
@@ -240,13 +373,14 @@
             if (summaryState === 'error' || !summary) {
                 $val.removeClass().addClass('vas276-val error').text('—');
                 $meta.text(label('VAS_276_ErrorState', 'Figures unavailable'));
+                VASSONet.retry($root, $self);
                 $sideV.text('—');
                 $tile.attr('aria-disabled', 'true');
                 return;
             }
 
             $tile.removeAttr('aria-disabled');
-            $sideV.text(formatINR(summary.ValueConverted));
+            $sideV.text(formatMoney(summary.ValueConverted));
 
             if (summary.QuotationsIssued <= 0) {
                 $val.removeClass().addClass('vas276-val ok').text('—');
@@ -254,8 +388,8 @@
                 return;
             }
 
-            var rate = Math.round(100 * summary.Converted / summary.QuotationsIssued);
-            $val.removeClass().addClass('vas276-val ok').text(rate + '%');
+            // VAS163 2026-11-11: row 72 conversion rate = converted qty / quoted qty x 100 (server ConversionRate).
+            $val.removeClass().addClass('vas276-val ok').text(conversionRateText());
 
             var meta = formatNum(summary.Converted) + ' ' + label('VAS_276_OfSuffix', 'of') + ' ' + formatNum(summary.QuotationsIssued) + ' ' + label('VAS_276_QuotationsConvertedSuffix', 'quotations converted') +
                 ' · ' + formatMonthYear(summary.PeriodStart);
@@ -266,13 +400,13 @@
             summaryState = 'loading';
             renderTile();
 
-            $.ajax({
+            VASSONet.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetSummary',
                 type: 'GET', dataType: 'json', cache: false,
                 success: function (res) {
                     var parsed = parseResponse(res);
                     if (parsed.Error) { summaryState = 'error'; summary = null; }
-                    else { summaryState = 'ready'; summary = parsed; }
+                    else { summaryState = 'ready'; summary = parsed; applyCurrency(parsed); }
                     renderTile();
                     if (done) { done(!!summary); }
                 },
@@ -318,7 +452,7 @@
         }
 
         function bindDocumentLevelEvents() {
-            var ns = '.vas276-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas276-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
 
             $(window).on('resize' + ns, function () {
                 if ($mask.hasClass('is-open')) { fitDocumentsTable(); }
@@ -346,7 +480,11 @@
         // ZoomUtil resolves the window by name and lands on the correct tab) via the
         // shared cross-window zoom helper (Prompt_Instructions "Scenario 2"). No
         // preview step - the confirmed behaviour is direct navigation on click.
+        // Sr 8.29: the pop-up is closed first, so the Sales Quotation record is what
+        // the user sees (the modal no longer stays open over the opened window).
         function openQuotationInWindow(quotationId) {
+            if (!quotationId) { return; }
+            closeModal();
             if (!window.VAS || !VAS.ZoomUtil) { return; }
             VAS.ZoomUtil.zoomToRecord('C_Order_ID', quotationId, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
                 .done(function (id) { if (id > 0) { zoomWindowId = id; } });
@@ -356,7 +494,9 @@
          * Documents list (the only modal screen)
          * ============================================================ */
         function openDocumentsModal() {
-            if (summaryState === 'error') { return; }
+            // Sr 8.28: never swallow the click - when the tile's last load failed
+            // (e.g. the request burst of a "refresh all"), the modal opens and loads
+            // the figures again instead of doing nothing.
             showLoading();
 
             function loadAndShow() {
@@ -375,7 +515,7 @@
         }
 
         function fetchQuotations(page, size, cb) {
-            $.ajax({
+            VASSONet.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetQuotations',
                 type: 'GET', dataType: 'json', cache: false,
                 data: { page: page, size: size },
@@ -390,6 +530,13 @@
                 },
                 error: function () { cb(false); }
             });
+        }
+
+        // VAS163 2026-11-11: row 72 Conversion rate card = (sum converted qty / sum quoted qty) x 100,
+        // computed on the server (ConversionRate); partially ordered quotations count only their ordered qty.
+        function conversionRateText() {
+            if (!summary || summary.ConversionRate === null || summary.ConversionRate === undefined) { return '—'; }
+            return Number(summary.ConversionRate).toLocaleString(window.navigator.language, { maximumFractionDigits: 1 }) + '%';
         }
 
         function normalizeQuotationRow(row) {
@@ -410,14 +557,14 @@
         function renderDocumentsBody() {
             var avgDaysText = (summary.AvgDaysToConvert === null || summary.AvgDaysToConvert === undefined)
                 ? '—' : (Number(summary.AvgDaysToConvert).toFixed(1) + ' ' + label('VAS_276_DaysSuffix', 'days'));
-            var rateText = summary.QuotationsIssued > 0 ? (Math.round(100 * summary.Converted / summary.QuotationsIssued) + '%') : '—';
+            var rateText = conversionRateText(); // VAS163 2026-11-11: row 72 quantity-based rate
 
             var statsHtml = '<div class="vas276-mstats">' +
                 statTile(label('VAS_276_StatQuotationsIssued', 'Quotations issued'), formatNum(summary.QuotationsIssued)) +
                 statTile(label('VAS_276_StatConverted', 'Converted'), formatNum(summary.Converted)) +
                 statTile(label('VAS_276_StatConversionRate', 'Conversion rate'), rateText) +
-                statTile(label('VAS_276_StatValueConverted', 'Value converted'), formatINR(summary.ValueConverted)) +
-                statTile(label('VAS_276_StatValueQuoted', 'Value quoted'), formatINR(summary.ValueQuoted)) +
+                statTile(label('VAS_276_StatValueConverted', 'Value converted'), formatMoney(summary.ValueConverted)) +
+                statTile(label('VAS_276_StatValueQuoted', 'Value quoted'), formatMoney(summary.ValueQuoted)) +
                 statTile(label('VAS_276_StatAvgDaysToConvert', 'Avg days to convert'), avgDaysText) +
                 statTile(label('VAS_276_StatExpiringIn7Days', 'Expiring in 7 days'), formatNum(summary.ExpiringIn7Days)) +
                 statTile(label('VAS_276_StatLostOrExpired', 'Lost / expired'), formatNum(summary.LostOrExpired)) +
@@ -458,14 +605,15 @@
             '</div>';
 
             var body = docsState.rows.map(function (row) {
-                var conversionText = row.ConversionPercent === null ? '—' : (row.ConversionPercent + '%');
+                var conversionText = row.ConversionPercent === null ? '—' : formatPercent(row.ConversionPercent);
                 var cells = [
                     '<span class="vas276-cell"><button type="button" class="vas276-lnk" data-quo="' + row.QuotationId + '" title="' + escapeHtml(row.QuotationNo) + '">' + escapeHtml(row.QuotationNo) + '</button></span>',
                     cellHtml(row.CustomerName, 'vas276-c-prim'),
                     cellHtml(row.SegmentName || '—', 'vas276-c-std'),
                     cellHtml(formatNum(row.LineCount), 'vas276-c-std', 'right'),
-                    cellHtml(formatNum(row.QuotedQty), 'vas276-c-std', 'right'),
-                    cellHtml(row.ConvertedQty > 0 ? formatNum(row.ConvertedQty) : '—', 'vas276-c-std', 'right'),
+                    // VAS163 2026-11-11: row 70 selected-UOM quantities can be fractional - keep up to 2 decimals.
+                    cellHtml(formatQty(row.QuotedQty), 'vas276-c-std', 'right'),
+                    cellHtml(row.ConvertedQty > 0 ? formatQty(row.ConvertedQty) : '—', 'vas276-c-std', 'right'),
                     cellHtml(conversionText, 'vas276-c-emph', 'right'),
                     cellHtml(row.ValidTill ? formatDateFull(row.ValidTill) : '—', 'vas276-c-std'),
                     '<span class="vas276-cell" title="' + escapeHtml(row.Status) + '"><span class="vas276-chip ' + statusChipClass(row.Status) + '">' + escapeHtml(row.Status) + '</span></span>'
@@ -474,13 +622,13 @@
             }).join('');
 
             var start = docsState.page * docsState.size;
-            var showingLabel = label('VAS_276_Showing', 'Showing') + ' ' + (docsState.total ? (start + 1) : 0) + '–' + (start + docsState.rows.length) + ' ' + label('VAS_276_Of', 'of') + ' ' + docsState.total;
+            var showingLabel = label('VAS_276_Showing', 'Showing') + ' ' + formatNum(docsState.total ? (start + 1) : 0) + '–' + formatNum(start + docsState.rows.length) + ' ' + label('VAS_276_Of', 'of') + ' ' + formatNum(docsState.total);
 
             var foot = '<div class="vas276-mtfoot"><span class="vas276-helper">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas276-pager">' +
                         '<button type="button" class="vas276-pbtn" data-dir="-1"' + (docsState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_276_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas276-ptxt">' + (docsState.page + 1) + ' ' + escapeHtml(label('VAS_276_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<span class="vas276-ptxt">' + formatNum(docsState.page + 1) + ' ' + escapeHtml(label('VAS_276_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
                         '<button type="button" class="vas276-pbtn" data-dir="1"' + (docsState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_276_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
@@ -521,6 +669,7 @@
         }
 
         this.Initalize = function () {
+            loadMessages();
             createWidget();
             createModal();
             bindDocumentLevelEvents();
@@ -530,14 +679,21 @@
         this.getRoot = function () { return $root; };
 
         this.disposeComponent = function () {
-            var ns = '.vas276-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas276-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
             $(document).off(ns);
             $(window).off(ns);
             if ($mask) { $mask.remove(); }
             $root.remove();
         };
 
-        this.refreshWidget = function () { loadSummary(); };
+        // Sr 8.28: a refresh also re-arms the tile and re-creates the modal shell if
+        // the host removed it, so the widget stays clickable after "refresh all".
+        this.refreshWidget = function () {
+            if (!$mask || !$.contains(document.body, $mask[0])) { createModal(); }
+            if ($tile && !$.contains($root[0], $tile[0])) { $root.append($tile); }
+            bindTile();
+            loadSummary();
+        };
     };
 
     VAS.VAS_276_QuotationConversionWidget.prototype.widgetFirevalueChanged = function (value) {

@@ -365,6 +365,12 @@
 ///                        read as "nothing shipped" wherever the ORDER's target
 ///                        type said 'N'. The panel's Shipped stage now treats a
 ///                        delivery as under confirmation when either type says so.
+///   VAI163   2026-10-08  DeliveryData.IsShipConfirm reads the delivery order's
+///                        SELECTED document type (M_InOut.C_DocType_ID) alone; the
+///                        target type no longer answers first. The panel's Shipped
+///                        stage now switches on this flag per delivery order (as
+///                        asked): Y -> when it reached In Progress, N -> when it
+///                        completed, drafted / none -> Pending.
 /// </summary>
 
 using System;
@@ -570,7 +576,8 @@ namespace VASLogic.Models
             // One flat list for the Documents section, built from the two above
             // plus the receipts allocated to those invoices.
             result.Documents        = LoadDocuments(C_Order_ID, result.Deliveries, result.Invoices);
-            result.Activity         = LoadActivity(C_Order_ID, result.C_BPartner_ID);
+            // VAS163 2026-11-10: Activity section commented out (6-Nov retest2, All Right Panels).
+            // result.Activity         = LoadActivity(C_Order_ID, result.C_BPartner_ID);
             result.Notes            = LoadNotes(C_Order_ID);
             // Frequencies are no longer loaded: they populated the panel's inline
             // contract form, which is gone — the Contract cell is read-only now.
@@ -1701,13 +1708,12 @@ namespace VASLogic.Models
             try
             {
                 // Whether THIS delivery order asks for a shipment confirmation:
-                // IsShipConfirm on its own target document type, the completed type
-                // answering only where the target is unset — the same reading
-                // LoadShipConfirmTarget gives the order. Guarded on both columns, so
-                // an older dictionary reports "no confirmation" rather than failing
-                // the whole delivery list.
+                // IsShipConfirm on the document type SELECTED on it (M_InOut.
+                // C_DocType_ID) and nothing else (08-Oct-2026, as asked — it read
+                // C_DocTypeTarget_ID first until then). Guarded on the column, so an
+                // older dictionary reports "no confirmation" rather than failing the
+                // whole delivery list.
                 bool hasShipConfirm = ColumnExists("C_DocType", "IsShipConfirm");
-                bool hasTargetType  = ColumnExists("M_InOut", "C_DocTypeTarget_ID");
                 string shipConfirmExpr = "'N'";
                 string docTypeJoin = "", docTypeGroup = "";
                 if (hasShipConfirm)
@@ -1715,14 +1721,6 @@ namespace VASLogic.Models
                     docTypeJoin = "LEFT OUTER JOIN C_DocType dt ON (dt.C_DocType_ID = io.C_DocType_ID) ";
                     docTypeGroup = ", dt.IsShipConfirm";
                     shipConfirmExpr = "COALESCE(dt.IsShipConfirm, 'N')";
-                    if (hasTargetType)
-                    {
-                        docTypeJoin += "LEFT OUTER JOIN C_DocType dtt ON (dtt.C_DocType_ID = io.C_DocTypeTarget_ID) ";
-                        docTypeGroup += ", dtt.C_DocType_ID, dtt.IsShipConfirm";
-                        shipConfirmExpr = @"CASE WHEN dtt.C_DocType_ID IS NOT NULL
-                                                 THEN COALESCE(dtt.IsShipConfirm, 'N')
-                                                 ELSE COALESCE(dt.IsShipConfirm, 'N') END";
-                    }
                 }
 
                 string sql = @"SELECT
@@ -1833,6 +1831,7 @@ namespace VASLogic.Models
                                   inv.Created,
                                   inv.Updated,
                                   COALESCE(inv.GrandTotal, 0) AS GrandTotal,
+                                  COALESCE(inv.TotalLines, 0) AS SubTotal,
                                   inv.IsPaid
                                 FROM C_Invoice inv
                                 WHERE inv.C_Order_ID = @C_Order_ID
@@ -1858,7 +1857,8 @@ namespace VASLogic.Models
                     iv.DateInvoiced = Stamp(r["DateInvoiced"]);
                     iv.Created      = Stamp(r["Created"]);
                     iv.GrandTotal   = Util.GetValueOfDecimal(r["GrandTotal"]);
-                    iv.IsPaid       = Util.GetValueOfString(r["IsPaid"]) == "Y";
+                    iv.SubTotal     = Util.GetValueOfDecimal(r["SubTotal"]);
+                    iv.IsPaid      = Util.GetValueOfString(r["IsPaid"]) == "Y";
                     iv.CompletedDate = CompletedOn(stamps, iv.C_Invoice_ID, iv.DocStatus,
                                                    Stamp(r["Updated"]));
                     rows.Add(iv);
@@ -3091,8 +3091,8 @@ namespace VASLogic.Models
 
         /// <summary>
         /// The order's taxable base = SUM over its lines of the net amount, judged
-        /// by the PRICE LIST's IsTaxIncluded (the flag MOrderLine and MOrderTax
-        /// wrote the line amounts under): tax-inclusive net = LineNetAmt - TaxAmt -
+        /// by the ORDER's IsTaxIncluded (C_Order.IsTaxIncluded, changed from the price
+        /// list's flag 21-Oct-2026): tax-inclusive net = LineNetAmt - TaxAmt -
         /// SurchargeAmt, tax-exclusive net = LineNetAmt. Falls back to
         /// C_Order.TotalLines when the lines cannot be read. Standalone query for
         /// the reason GetOrderTaxAmt gives; one bind name, once. Mirrors VAS_092.
@@ -3105,12 +3105,11 @@ namespace VASLogic.Models
             {
                 string surchargeExpr = ColumnExists("C_OrderLine", "SurchargeAmt")
                     ? "COALESCE(ol.SurchargeAmt, 0)" : "0";
-                string sql = @"SELECT COALESCE(SUM(CASE WHEN COALESCE(pl.IsTaxIncluded, 'N') = 'Y'
+                string sql = @"SELECT COALESCE(SUM(CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y'
                                                         THEN COALESCE(ol.LineNetAmt, 0) - COALESCE(ol.TaxAmt, 0) - " + surchargeExpr + @"
                                                         ELSE COALESCE(ol.LineNetAmt, 0) END), 0) AS Net
                                  FROM C_OrderLine ol
                                 INNER JOIN C_Order o ON (o.C_Order_ID = ol.C_Order_ID)
-                                 LEFT OUTER JOIN M_PriceList pl ON (pl.M_PriceList_ID = o.M_PriceList_ID)
                                 WHERE ol.C_Order_ID = @C_Order_ID
                                   AND ol.IsActive   = 'Y'";
                 DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
@@ -3493,11 +3492,10 @@ namespace VASLogic.Models
             /// In Progress, and to CompletedDate once it has completed; null
             /// while drafted.</summary>
             public DateTime? InProgressDate { get; set; }
-            /// <summary>IsShipConfirm on THIS delivery order's target document
-            /// type (falling back to its completed type) — whether it parks In
-            /// Progress awaiting a shipment confirmation. The platform decides
-            /// that off the shipment's own type, so the Shipped stage reads it
-            /// beside the order's <see cref="SalesOrderOverviewData.IsShipConfirmTarget"/>.</summary>
+            /// <summary>IsShipConfirm on the document type SELECTED on this
+            /// delivery order (M_InOut.C_DocType_ID) — whether it parks In
+            /// Progress awaiting a shipment confirmation. The Shipped stage
+            /// switches on it per delivery order (08-Oct-2026).</summary>
             public bool     IsShipConfirm { get; set; }
             public string   TrackingNo    { get; set; }
             public string   WarehouseName { get; set; }
@@ -3523,6 +3521,8 @@ namespace VASLogic.Models
             /// The Invoiced stage reports the LATEST of these.</summary>
             public DateTime? CompletedDate { get; set; }
             public decimal  GrandTotal   { get; set; }
+            /// <summary>C_Invoice.TotalLines - the invoice subtotal, before tax.</summary>
+            public decimal  SubTotal     { get; set; }
             public bool     IsPaid       { get; set; }
         }
 

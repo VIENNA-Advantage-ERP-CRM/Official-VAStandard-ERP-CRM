@@ -20,7 +20,9 @@
        cqi keeps every em-based child in proportion at 1080p, 2K and 4K.
        The --dash-inline-size form is retained as the fallback for any browser without cqi. */
     font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * .014), 24px);
-    font-size: clamp(13px, 3.6cqi, 26px);
+    /* QA sheet GRN #16 / Pending GRN #48: same text scale as the other dashboard widgets
+       (VAS_183 and siblings: clamp(15px, 4cqi, 24px)). */
+    font-size: clamp(15px, 4cqi, 24px);
     width: 100%;
     height: 100%;
     display: flex;
@@ -111,6 +113,9 @@
        top, and every child inside the row is sized in em off the card anchor, so the whole line -
        text, chips, numbers, padding - shrinks and grows together with the widget. */
     flex: 1 1 0;
+    /* QA sheet GRN #17 / Pending GRN #49: with only 1-2 records the rows keep their normal height
+       and stack from the top instead of stretching over (and centring in) the whole list. */
+    max-height: 25%;
     min-height: 2.6em;
     display: flex;
     align-items: center;
@@ -616,6 +621,31 @@
     white-space: nowrap;
 }
 
+/* Row-selection checkbox + item name (QA sheet GRN #101) */
+.vas-egrn-rcv-sel {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin: 0;
+    cursor: pointer;
+}
+
+    .vas-egrn-rcv-sel span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+.vas-egrn-rcv-chk {
+    width: 1em;
+    height: 1em;
+    flex: 0 0 auto;
+    margin: 0;
+    accent-color: #1F83FF;
+    cursor: pointer;
+}
+
 /* Compact bordered quantity input (reference design .qty-input). */
 .vas-egrn-rcv-in {
     width: 100%;
@@ -713,12 +743,12 @@
     }
 }
 
-/* Expected GRN line entry (QA sheet GRN #21/#22): Item | PO Qty | Received | UOM | Attribute.
+/* Expected GRN line entry (QA sheet GRN #21/#22/#180): Item | Attribute | PO Qty | Received | UOM.
    Quantities sit next to the item so the UOM column is wide enough for full unit names
    ("Milliliter"); without any attribute on the PO the Attribute column is dropped.
    Scoped to Expected GRN - Pending GRN keeps the base .vas-egrn-rcv-line template. */
 .vas-egrn-rcv-line.vas-egrn-qtyfirst {
-    grid-template-columns: minmax(0, 1.3fr) 4.25em 4.75em 6em minmax(0, 1.2fr);
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 4.25em 4.75em 6em;
 }
 
 .vas-egrn-rcv-line.vas-egrn-qtyfirst.vas-egrn-noattr {
@@ -729,13 +759,13 @@
     text-align: right;
 }
 
-.vas-egrn-rcv-head.vas-egrn-qtyfirst div:nth-child(5) {
+.vas-egrn-rcv-head.vas-egrn-qtyfirst:not(.vas-egrn-noattr) div:nth-child(2) {
     text-align: left;
 }
 
 @media (max-width: 720px) {
     .vas-egrn-rcv-line.vas-egrn-qtyfirst {
-        grid-template-columns: minmax(0, 1.1fr) 3.5em 4.25em 5em minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 3.5em 4.25em 5em;
     }
 
     .vas-egrn-rcv-line.vas-egrn-qtyfirst.vas-egrn-noattr {

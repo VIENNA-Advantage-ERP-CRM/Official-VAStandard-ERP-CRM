@@ -27,6 +27,11 @@ namespace VIS.Controllers
     ///                         linked back to source M_RequisitionLine records.
     /// Chronological development:
     ///   Builder Agent 15   2026-08-17 Created
+    ///   Claude             2026-10-16 Quantities are shown, defaulted and ordered in the requisition line's SELECTED
+    ///                      unit (C_UOM_ID, e.g. millilitre) instead of the product's base unit (litre): the line
+    ///                      figures are Qty / QtyOrdered (base) divided by the unit's base-per-selected rate, and the
+    ///                      order quantity typed in the selected unit is converted back to base for QtyOrdered and for
+    ///                      the requisition line's QtyOrdered.
     /// </summary>
     public class VAS_217_OpenRequisitionsWidgetController : Controller
     {
@@ -249,6 +254,38 @@ namespace VIS.Controllers
         }
 
         /// <summary>
+        /// How many BASE units one unit of the line's SELECTED unit is (0.001 for a millilitre of a product held
+        /// in litres). The product's own UOM conversion is the definition of the rate (it is what
+        /// MRequisitionLine.BeforeSave converts QtyEntered to Qty with); the line's own Qty / QtyEntered is the
+        /// fallback for a unit with no conversion; 1 when nothing can be read, or the line is in the base unit.
+        /// </summary>
+        private static decimal ResolveUomRatio(Ctx ctx, int productId, int uomId, int productUomId, decimal baseQty, decimal enteredQty)
+        {
+            if (productId <= 0 || uomId <= 0) { return 1m; }
+            if (productUomId > 0 && productUomId == uomId) { return 1m; }
+
+            try
+            {
+                decimal? rate = MUOMConversion.GetProductRateFrom(ctx, productId, uomId);
+                if (rate.HasValue && rate.Value > 0m) { return rate.Value; }
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.SEVERE, "VAS_217_OpenRequisitionsWidget.ResolveUomRatio", ex);
+            }
+
+            if (baseQty > 0m && enteredQty > 0m) { return baseQty / enteredQty; }
+            return 1m;
+        }
+
+        /// <summary>A base-unit quantity restated in the line's selected unit.</summary>
+        private static decimal ToSelectedUom(decimal baseQty, decimal uomRatio)
+        {
+            if (uomRatio <= 0m || uomRatio == 1m) { return baseQty; }
+            return Math.Round(baseQty / uomRatio, 6, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
         /// Returns active pending lines of a specific requisition (M_RequisitionLine),
         /// alongside preferred vendor lookups from M_Product_PO.
         /// </summary>
@@ -278,13 +315,62 @@ namespace VIS.Controllers
                 ? "rl.C_BPartner_ID"
                 : "NULL";
 
+            // The line's partner is often the requestor's own business partner (an employee partner can
+            // also be flagged as vendor); the requestor is never defaulted as the vendor - the line is left
+            // with "Select vendor" for the user to choose.
+            // Resolved up front (plain ids) so the outer join carries no sub-query.
+            string requestorExclusion = "";
+            List<int> requestorBpIds = new List<int>();
+            try
+            {
+                List<string> requestorCols = new List<string>();
+                if (HasColumn("M_Requisition", "C_BPartner_ID"))
+                {
+                    requestorCols.Add("COALESCE(r.C_BPartner_ID, 0) AS HeaderBPartner");
+                }
+                if (HasColumn("M_Requisition", "AD_User_ID"))
+                {
+                    requestorCols.Add("COALESCE(ru.C_BPartner_ID, 0) AS RequestorBPartner");
+                }
+                if (requestorCols.Count > 0)
+                {
+                    string requestorSql = "SELECT " + string.Join(", ", requestorCols) + @"
+                        FROM M_Requisition r"
+                        + (HasColumn("M_Requisition", "AD_User_ID") ? " LEFT JOIN AD_User ru ON ru.AD_User_ID = r.AD_User_ID" : "") + @"
+                        WHERE r.M_Requisition_ID = @M_Requisition_ID";
+                    DataSet reqDs = DB.ExecuteDataset(requestorSql, new SqlParameter[] { new SqlParameter("@M_Requisition_ID", requisitionId) }, null);
+                    if (reqDs != null && reqDs.Tables.Count > 0 && reqDs.Tables[0].Rows.Count > 0)
+                    {
+                        foreach (DataColumn col in reqDs.Tables[0].Columns)
+                        {
+                            int requestorBpId = Util.GetValueOfInt(reqDs.Tables[0].Rows[0][col]);
+                            if (requestorBpId > 0)
+                            {
+                                requestorBpIds.Add(requestorBpId);
+                                requestorExclusion += " AND bp.C_BPartner_ID <> " + requestorBpId;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.SEVERE, "VAS_217_OpenRequisitionsWidget.GetRequisitionLines (requestor)", ex);
+            }
+
+            // QtyEntered is the quantity in the line's selected unit; not every database carries the column.
+            string enteredQtyExpr = HasColumn("M_RequisitionLine", "QtyEntered")
+                ? "COALESCE(rl.QtyEntered, 0)"
+                : "0";
+
             string rawSql = @"
                 SELECT
                     rl.M_RequisitionLine_ID AS requisition_line_id,
                     rl.M_Requisition_ID AS requisition_id,
                     rl.Line AS line_no,
                     rl.M_Product_ID AS product_id,
-                    COALESCE(p.Name, rl.Description, N'') AS product_name,
+                    rl.C_Charge_ID AS charge_id,
+                    COALESCE(p.Name, ch.Name, rl.Description, N'') AS product_name,
                     COALESCE(p.Value, N'') AS product_code,
                     rl.M_AttributeSetInstance_ID AS attribute_set_instance_id,
                     CASE WHEN COALESCE(rl.M_AttributeSetInstance_ID, 0) > 0
@@ -292,6 +378,8 @@ namespace VIS.Controllers
                              ELSE N'' END AS attribute_description,
                     COALESCE(rl.C_UOM_ID, p.C_UOM_ID, 0) AS uom_id,
                     COALESCE(u.Name, u.UOMSymbol, N'') AS uom_name,
+                    COALESCE(p.C_UOM_ID, 0) AS product_uom_id,
+                    " + enteredQtyExpr + @" AS entered_qty,
                     COALESCE(rl.Qty, 0) AS requested_qty,
                     COALESCE(rl.QtyOrdered, 0) AS already_ordered_qty,
                     CASE
@@ -307,8 +395,10 @@ namespace VIS.Controllers
                 FROM M_RequisitionLine rl
                 INNER JOIN M_Requisition r
                     ON r.M_Requisition_ID = rl.M_Requisition_ID
-                INNER JOIN M_Product p
+                LEFT JOIN M_Product p
                     ON p.M_Product_ID = rl.M_Product_ID
+                LEFT JOIN C_Charge ch
+                    ON ch.C_Charge_ID = rl.C_Charge_ID
                 LEFT JOIN M_AttributeSetInstance asi
                     ON asi.M_AttributeSetInstance_ID = rl.M_AttributeSetInstance_ID
                 LEFT JOIN C_UOM u
@@ -316,7 +406,7 @@ namespace VIS.Controllers
                 LEFT JOIN C_BPartner bp
                     ON bp.C_BPartner_ID = " + lineVendorExpr + @"
                    AND bp.IsVendor = 'Y'
-                   AND bp.IsActive = 'Y'
+                   AND bp.IsActive = 'Y'" + requestorExclusion + @"
                 WHERE rl.M_Requisition_ID = @M_Requisition_ID
                   AND rl.IsActive = 'Y'
                   AND r.IsActive = 'Y'
@@ -363,12 +453,15 @@ namespace VIS.Controllers
                         requisitionId = Util.GetValueOfInt(dr["requisition_id"]),
                         lineNo = Util.GetValueOfInt(dr["line_no"]),
                         productId = pId,
+                        chargeId = Util.GetValueOfInt(dr["charge_id"]),
                         productName = Util.GetValueOfString(dr["product_name"]),
                         productCode = Util.GetValueOfString(dr["product_code"]),
                         attributeSetInstanceId = Util.GetValueOfInt(dr["attribute_set_instance_id"]),
                         attributeDescription = Util.GetValueOfString(dr["attribute_description"]),
                         uomId = Util.GetValueOfInt(dr["uom_id"]),
                         uomName = Util.GetValueOfString(dr["uom_name"]),
+                        productUomId = Util.GetValueOfInt(dr["product_uom_id"]),
+                        enteredQty = Util.GetValueOfDecimal(dr["entered_qty"]),
                         requestedQty = Util.GetValueOfDecimal(dr["requested_qty"]),
                         alreadyOrderedQty = Util.GetValueOfDecimal(dr["already_ordered_qty"]),
                         pendingQty = Util.GetValueOfDecimal(dr["pending_qty"]),
@@ -407,7 +500,7 @@ namespace VIS.Controllers
                 if (preferredVendors.ContainsKey(l.productId))
                 {
                     ProductPoVendorDto poVendor = preferredVendors[l.productId];
-                    if (effectiveVendorId <= 0)
+                    if (effectiveVendorId <= 0 && !requestorBpIds.Contains(poVendor.vendorId))
                     {
                         effectiveVendorId = poVendor.vendorId;
                         effectiveVendorName = poVendor.vendorName;
@@ -418,25 +511,33 @@ namespace VIS.Controllers
                     }
                 }
 
+                // The row is stated in the line's SELECTED unit (uomName), not the product's base unit that
+                // Qty / QtyOrdered are stored in: 5 litre of a product requested in millilitre reads 5000.
+                decimal uomRatio = ResolveUomRatio(ctx, l.productId, l.uomId, l.productUomId, l.requestedQty, l.enteredQty);
+                decimal requestedSel = ToSelectedUom(l.requestedQty, uomRatio);
+                decimal orderedSel = ToSelectedUom(l.alreadyOrderedQty, uomRatio);
+                decimal pendingSel = ToSelectedUom(l.pendingQty, uomRatio);
+
                 lines.Add(new
                 {
                     requisitionLineId = l.requisitionLineId,
                     requisitionId = l.requisitionId,
                     lineNo = l.lineNo,
                     productId = l.productId,
+                    chargeId = l.chargeId,
                     productName = l.productName,
                     productCode = l.productCode,
                     attributeSetInstanceId = l.attributeSetInstanceId,
                     attributeDescription = l.attributeDescription,
                     uomId = l.uomId,
                     uomName = l.uomName,
-                    requestedQty = l.requestedQty,
-                    alreadyOrderedQty = l.alreadyOrderedQty,
-                    pendingQty = l.pendingQty,
-                    orderQty = l.pendingQty,
+                    requestedQty = requestedSel,
+                    alreadyOrderedQty = orderedSel,
+                    pendingQty = pendingSel,
+                    orderQty = pendingSel,
                     requisitionRate = l.requisitionRate,
                     rate = effectiveRate,
-                    amount = l.pendingQty * effectiveRate,
+                    amount = pendingSel * effectiveRate,
                     description = l.description,
                     printDescription = l.printDescription,
                     vendorId = effectiveVendorId,
@@ -992,6 +1093,13 @@ namespace VIS.Controllers
             {
                 return Fail(Msg.GetMsg(ctx, "VAS_VendorRequired") ?? "Vendor is required.");
             }
+            // The order is placed on a vendor business partner only - never on a requestor or any other partner
+            if (Util.GetValueOfInt(DB.ExecuteScalar(
+                "SELECT COUNT(1) FROM C_BPartner WHERE C_BPartner_ID = @C_BPartner_ID AND IsVendor = 'Y' AND IsActive = 'Y'",
+                new SqlParameter[] { new SqlParameter("@C_BPartner_ID", vendorId) }, null)) <= 0)
+            {
+                return Fail(MsgOr(ctx, "VAS_217_VendorNotAVendor", "The selected business partner is not a vendor."));
+            }
 
             List<POLinePayload> lineInputs = string.IsNullOrWhiteSpace(linesJson)
                 ? new List<POLinePayload>()
@@ -1219,7 +1327,7 @@ namespace VIS.Controllers
 
                 if (!string.IsNullOrEmpty(description))
                 {
-                    order.SetDescription(description);
+                    order.SetDescription(Truncate(description, 255));
                 }
 
                 order.SetDocStatus(MOrder.DOCSTATUS_Drafted);
@@ -1238,11 +1346,25 @@ namespace VIS.Controllers
                 {
                     if (item == null || item.Qty <= 0) { continue; }
 
+                    // item.Qty is in the line's selected unit (item.UomId); the requisition line's Qty / QtyOrdered
+                    // and the order line's QtyOrdered are in the product's base unit, so the quantity is restated
+                    // in base before it is checked and stored.
+                    int itemProductUomId = item.ProductId > 0
+                        ? Util.GetValueOfInt(DB.ExecuteScalar(
+                            "SELECT C_UOM_ID FROM M_Product WHERE M_Product_ID = @M_Product_ID",
+                            new SqlParameter[] { new SqlParameter("@M_Product_ID", item.ProductId) }, trx))
+                        : 0;
+                    decimal itemEnteredQty = 0m;
+                    decimal itemBaseQtyOnLine = 0m;
+                    decimal itemUomRatio = ResolveUomRatio(ctx, item.ProductId, item.UomId, itemProductUomId, 0m, 0m);
+                    decimal orderBaseQty = Math.Round(item.Qty * itemUomRatio, 12, MidpointRounding.AwayFromZero);
+
                     // Re-validate remaining pending quantity immediately before insert
                     if (item.RequisitionLineId > 0)
                     {
+                        string checkEnteredExpr = HasColumn("M_RequisitionLine", "QtyEntered") ? "COALESCE(QtyEntered, 0)" : "0";
                         string checkLineQtySql = @"
-                            SELECT COALESCE(Qty, 0) AS ReqQty, COALESCE(QtyOrdered, 0) AS QtyOrdered
+                            SELECT COALESCE(Qty, 0) AS ReqQty, COALESCE(QtyOrdered, 0) AS QtyOrdered, " + checkEnteredExpr + @" AS EnteredQty
                             FROM M_RequisitionLine
                             WHERE M_RequisitionLine_ID = @M_RequisitionLine_ID AND M_Requisition_ID = @M_Requisition_ID AND IsActive = 'Y'";
 
@@ -1258,15 +1380,29 @@ namespace VIS.Controllers
                             {
                                 curReqQty = Util.GetValueOfDecimal(drLine["ReqQty"]);
                                 curOrderedQty = Util.GetValueOfDecimal(drLine["QtyOrdered"]);
+                                itemEnteredQty = Util.GetValueOfDecimal(drLine["EnteredQty"]);
+                                itemBaseQtyOnLine = curReqQty;
                             }
                         }
 
+                        // A unit with no product conversion falls back on the line's own Qty / QtyEntered.
+                        if (itemUomRatio == 1m && item.UomId != itemProductUomId)
+                        {
+                            itemUomRatio = ResolveUomRatio(ctx, item.ProductId, item.UomId, itemProductUomId, itemBaseQtyOnLine, itemEnteredQty);
+                            orderBaseQty = Math.Round(item.Qty * itemUomRatio, 12, MidpointRounding.AwayFromZero);
+                        }
+
                         decimal remainingPending = curReqQty - curOrderedQty;
-                        if (remainingPending <= 0 || item.Qty > remainingPending)
+                        // The tolerance absorbs the rounding of the quantity the pop-up displayed in the selected unit.
+                        if (remainingPending <= 0 || orderBaseQty > remainingPending + 0.000001m)
                         {
                             trx.Rollback();
-                            return Fail(string.Format(Msg.GetMsg(ctx, "VAS_RequisitionLineQtyExceeded") ?? "Order quantity for line {0} exceeds remaining pending quantity ({1}).", item.LineNo, remainingPending));
+                            return Fail(string.Format(Msg.GetMsg(ctx, "VAS_RequisitionLineQtyExceeded") ?? "Order quantity for line {0} exceeds remaining pending quantity ({1}).", item.LineNo, ToSelectedUom(remainingPending, itemUomRatio)));
                         }
+
+                        // Ordering the whole pending balance consumes exactly that balance, however the
+                        // selected-unit figure was rounded for display.
+                        if (orderBaseQty > remainingPending) { orderBaseQty = remainingPending; }
                     }
 
                     MOrderLine ol = new MOrderLine(order);
@@ -1277,17 +1413,31 @@ namespace VIS.Controllers
                     {
                         ol.SetM_Product_ID(item.ProductId);
                     }
+                    else if (item.ChargeId > 0)
+                    {
+                        // Charge line: no product, the charge itself is ordered
+                        ol.SetC_Charge_ID(item.ChargeId);
+                    }
                     if (item.AttributeSetInstanceId > 0)
                     {
                         ol.SetM_AttributeSetInstance_ID(item.AttributeSetInstanceId);
                     }
-                    if (item.UomId > 0)
+                    int lineUomId = item.UomId;
+                    if (lineUomId <= 0 && item.ProductId <= 0 && HasColumn("C_UOM", "IsDefault"))
                     {
-                        ol.SetC_UOM_ID(item.UomId);
+                        // A charge carries no unit of its own: use the default unit of measure
+                        lineUomId = Util.GetValueOfInt(DB.ExecuteScalar(
+                            "SELECT MIN(C_UOM_ID) FROM C_UOM WHERE IsActive = 'Y' AND IsDefault = 'Y'", null, trx));
+                    }
+                    if (lineUomId > 0)
+                    {
+                        ol.SetC_UOM_ID(lineUomId);
                     }
 
+                    // QtyEntered is in the selected unit (what the buyer typed); QtyOrdered is the same quantity in
+                    // the product's base unit.
                     ol.SetQty(item.Qty);
-                    ol.SetQtyOrdered(item.Qty);
+                    ol.SetQtyOrdered(orderBaseQty);
                     ol.SetQtyEntered(item.Qty);
 
                     if (item.Rate > 0)
@@ -1320,11 +1470,11 @@ namespace VIS.Controllers
 
                     if (!string.IsNullOrEmpty(item.Description))
                     {
-                        ol.SetDescription(item.Description);
+                        ol.SetDescription(Truncate(item.Description, 255));
                     }
                     if (!string.IsNullOrEmpty(item.PrintDescription) && ol.Get_ColumnIndex("PrintDescription") >= 0)
                     {
-                        ol.Set_Value("PrintDescription", item.PrintDescription);
+                        ol.Set_Value("PrintDescription", Truncate(item.PrintDescription, 255));
                     }
 
                     // Mandatory source link to M_RequisitionLine_ID
@@ -1343,20 +1493,35 @@ namespace VIS.Controllers
                     // Update QtyOrdered on M_RequisitionLine inside same transaction
                     if (item.RequisitionLineId > 0)
                     {
+                        // The requisition line is also linked to the order line from its own side
+                        // (M_RequisitionLine.C_OrderLine_ID), the link the platform's Create PO from
+                        // Requisition writes, so the PO's "Generated from" shows the requisition rather
+                        // than a manual PO. A line already linked to an earlier order keeps that link.
+                        string orderLineLinkSql = HasColumn("M_RequisitionLine", "C_OrderLine_ID")
+                            ? @"C_OrderLine_ID = CASE WHEN COALESCE(C_OrderLine_ID, 0) = 0 THEN @C_OrderLine_ID ELSE C_OrderLine_ID END,"
+                            : "";
                         string updateReqLineSql = @"
                             UPDATE M_RequisitionLine
                             SET QtyOrdered = COALESCE(QtyOrdered, 0) + @OrderQty,
+                                " + orderLineLinkSql + @"
                                 Updated = @Updated,
                                 UpdatedBy = @UpdatedBy
                             WHERE M_RequisitionLine_ID = @M_RequisitionLine_ID";
 
-                        DB.ExecuteQuery(updateReqLineSql, new SqlParameter[]
+                        // Parameters in the order they appear in the statement
+                        List<SqlParameter> updateReqLineParams = new List<SqlParameter>
                         {
-                            new SqlParameter("@OrderQty", item.Qty),
-                            new SqlParameter("@Updated", DateTime.Now),
-                            new SqlParameter("@UpdatedBy", ctx.GetAD_User_ID()),
-                            new SqlParameter("@M_RequisitionLine_ID", item.RequisitionLineId)
-                        }, trx);
+                            new SqlParameter("@OrderQty", orderBaseQty)
+                        };
+                        if (orderLineLinkSql.Length > 0)
+                        {
+                            updateReqLineParams.Add(new SqlParameter("@C_OrderLine_ID", ol.GetC_OrderLine_ID()));
+                        }
+                        updateReqLineParams.Add(new SqlParameter("@Updated", DateTime.Now));
+                        updateReqLineParams.Add(new SqlParameter("@UpdatedBy", ctx.GetAD_User_ID()));
+                        updateReqLineParams.Add(new SqlParameter("@M_RequisitionLine_ID", item.RequisitionLineId));
+
+                        DB.ExecuteQuery(updateReqLineSql, updateReqLineParams.ToArray(), trx);
                     }
                 }
 
@@ -1387,7 +1552,10 @@ namespace VIS.Controllers
                     orderId = order.GetC_Order_ID(),
                     documentNo = order.GetDocumentNo(),
                     docStatus = order.GetDocStatus(),
-                    message = MsgOr(ctx, "VAS_POSaved", "Purchase Order created successfully.")
+                    // New key (not VAS_POSaved) so a seeded row of the old wording cannot override this text;
+                    // the real document number is appended, or placed at {0} when the message carries it
+                    message = BuildCreatedMessage(MsgOr(ctx, "VAS_217_POCreatedWithDocNo",
+                        "Purchase order created successfully with document number:"), order.GetDocumentNo())
                 });
             }
             catch (Exception ex)
@@ -1561,6 +1729,8 @@ namespace VIS.Controllers
                     ON bp.C_BPartner_ID = mpo.C_BPartner_ID
                 WHERE mpo.IsActive = 'Y'
                   AND mpo.IsCurrentVendor = 'Y'
+                  AND bp.IsVendor = 'Y'
+                  AND bp.IsActive = 'Y'
                   AND mpo.M_Product_ID IN ({0})
                 ORDER BY mpo.M_Product_ID, bp.Name", idList);
 
@@ -1658,6 +1828,112 @@ namespace VIS.Controllers
             return (string.IsNullOrEmpty(msg) || msg == key || msg == "[" + key + "]") ? fallback : msg;
         }
 
+        private static string Truncate(string value, int maxLength)
+        {
+            return (value != null && value.Length > maxLength) ? value.Substring(0, maxLength) : value;
+        }
+
+        private static string BuildCreatedMessage(string text, string documentNo)
+        {
+            return text.Contains("{0}")
+                ? string.Format(text, documentNo)
+                : text.TrimEnd() + " " + documentNo;
+        }
+
+        /// <summary>
+        /// Vendor business partner's own purchasing configuration: price list, payment term and payment method.
+        /// The caller still lets the user change all three.
+        /// </summary>
+        /// <param name="vendorId">C_BPartner_ID</param>
+        /// <returns>JSON { success, priceListId, paymentTermId, paymentMethodId }</returns>
+        [AjaxAuthorizeAttribute]
+        [AjaxSessionFilterAttribute]
+        public JsonResult GetVendorDefaults(int vendorId = 0)
+        {
+            if (Session["ctx"] == null)
+            {
+                return Fail(Msg.GetMsg(Env.GetCtx(), "SessionExpired") ?? "Session Expired");
+            }
+
+            try
+            {
+                int priceListId = 0;
+                int paymentTermId = 0;
+                string paymentMethodId = "";
+                if (vendorId > 0)
+                {
+                    // Purchase side first; the generic payment term is the fallback. Columns are checked because
+                    // not every tenant carries them (payment method comes from the optional payment module).
+                    List<string> priceListColumns = new List<string>();
+                    if (HasColumn("C_BPartner", "PO_PriceList_ID"))
+                    {
+                        priceListColumns.Add("PO_PriceList_ID");
+                    }
+                    if (priceListColumns.Count > 0)
+                    {
+                        priceListColumns.Add("0");
+                        priceListId = Util.GetValueOfInt(DB.ExecuteScalar(
+                            "SELECT COALESCE(" + string.Join(", ", priceListColumns) + ") FROM C_BPartner WHERE C_BPartner_ID=@C_BPartner_ID",
+                            new SqlParameter[] { new SqlParameter("@C_BPartner_ID", vendorId) }, null));
+                    }
+
+                    List<string> termColumns = new List<string>();
+                    if (HasColumn("C_BPartner", "PO_PaymentTerm_ID"))
+                    {
+                        termColumns.Add("PO_PaymentTerm_ID");
+                    }
+                    if (HasColumn("C_BPartner", "C_PaymentTerm_ID"))
+                    {
+                        termColumns.Add("C_PaymentTerm_ID");
+                    }
+                    if (termColumns.Count > 0)
+                    {
+                        termColumns.Add("0");
+                        paymentTermId = Util.GetValueOfInt(DB.ExecuteScalar(
+                            "SELECT COALESCE(" + string.Join(", ", termColumns) + ") FROM C_BPartner WHERE C_BPartner_ID=@C_BPartner_ID",
+                            new SqlParameter[] { new SqlParameter("@C_BPartner_ID", vendorId) }, null));
+                    }
+
+                    if (HasColumn("C_Order", "VA009_PaymentMethod_ID"))
+                    {
+                        List<string> methodColumns = new List<string>();
+                        if (HasColumn("C_BPartner", "VA009_PO_PaymentMethod_ID"))
+                        {
+                            methodColumns.Add("VA009_PO_PaymentMethod_ID");
+                        }
+                        if (HasColumn("C_BPartner", "VA009_PaymentMethod_ID"))
+                        {
+                            methodColumns.Add("VA009_PaymentMethod_ID");
+                        }
+                        if (methodColumns.Count > 0)
+                        {
+                            methodColumns.Add("0");
+                            int methodId = Util.GetValueOfInt(DB.ExecuteScalar(
+                                "SELECT COALESCE(" + string.Join(", ", methodColumns) + ") FROM C_BPartner WHERE C_BPartner_ID=@C_BPartner_ID",
+                                new SqlParameter[] { new SqlParameter("@C_BPartner_ID", vendorId) }, null));
+                            if (methodId > 0)
+                            {
+                                paymentMethodId = methodId.ToString(CultureInfo.InvariantCulture);
+                            }
+                        }
+                    }
+                }
+
+                return Ok(new
+                {
+                    success = true,
+                    priceListId = priceListId,
+                    paymentTermId = paymentTermId,
+                    paymentMethodId = paymentMethodId
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.SEVERE, "VAS_217_OpenRequisitionsWidget.GetVendorDefaults", ex);
+                return Fail(ex.Message);
+            }
+        }
+
         private int GetDefaultWarehouse(Ctx ctx, int orgId)
         {
             string sql = "SELECT M_Warehouse_ID FROM M_Warehouse WHERE IsActive='Y' AND AD_Client_ID=@AD_Client_ID ORDER BY AD_Org_ID DESC, M_Warehouse_ID ASC";
@@ -1728,12 +2004,15 @@ namespace VIS.Controllers
             public int requisitionId { get; set; }
             public int lineNo { get; set; }
             public int productId { get; set; }
+            public int chargeId { get; set; }
             public string productName { get; set; }
             public string productCode { get; set; }
             public int attributeSetInstanceId { get; set; }
             public string attributeDescription { get; set; }
             public int uomId { get; set; }
             public string uomName { get; set; }
+            public int productUomId { get; set; }
+            public decimal enteredQty { get; set; }
             public decimal requestedQty { get; set; }
             public decimal alreadyOrderedQty { get; set; }
             public decimal pendingQty { get; set; }
@@ -1763,6 +2042,9 @@ namespace VIS.Controllers
 
             [JsonProperty("productId")]
             public int ProductId { get; set; }
+
+            [JsonProperty("chargeId")]
+            public int ChargeId { get; set; }
 
             [JsonProperty("attributeSetInstanceId")]
             public int AttributeSetInstanceId { get; set; }

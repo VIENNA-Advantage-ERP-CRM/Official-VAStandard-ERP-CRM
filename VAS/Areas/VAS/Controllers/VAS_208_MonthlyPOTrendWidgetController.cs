@@ -504,7 +504,8 @@ namespace VAS.Areas.VAS.Controllers
                         {
                             orderId = orderId,
                             poNo = docNo,
-                            orderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd") : "",
+                            // VAS163 2026-11-10: browser locale (6-Nov retest2). The widget formats orderDate (ISO) itself.
+                            orderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "",
                             orderDateFormatted = orderDate.HasValue ? orderDate.Value.ToString("dd MMM yyyy") : "—",
                             vendor = string.IsNullOrEmpty(vendor) ? "—" : vendor,
                             warehouse = string.IsNullOrEmpty(warehouse) ? "—" : warehouse,
@@ -587,7 +588,7 @@ namespace VAS.Areas.VAS.Controllers
                         CASE WHEN COALESCE(ol.M_AttributeSetInstance_ID, 0) > 0
                              THEN COALESCE(asi.Description, N'')
                              ELSE N'' END AS AttributeDesc,
-                        COALESCE(uom.UOMSymbol, uom.Name) AS UOMSymbol,
+                        COALESCE(uom.Name, uom.UOMSymbol) AS UOMSymbol,
                         ol.QtyOrdered,
                         -- QtyEntered is expressed in the line's own C_UOM_ID (the UOM the buyer
                         -- picked); QtyOrdered / QtyDelivered are in the product's base UOM. The

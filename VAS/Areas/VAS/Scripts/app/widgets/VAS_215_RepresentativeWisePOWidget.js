@@ -1,4 +1,4 @@
-﻿/**
+/**
  * VAS_215_RepresentativeWisePOWidget
  * Purchase Order Dashboard - Widget 13: Representative Wise PO (3x2 Ranked Bar List)
  *
@@ -19,7 +19,7 @@
  *   6 | of                                               | VAS_Of
  *   7 | PO value                                         | VAS_POValue
  *   8 | POs raised                                       | VAS_215_POsRaised
- *   9 | Share of month                                   | VAS_215_ShareOfMonth
+ *   9 | Share of Month (Completed POs)                   | VAS_215_ShareOfMonthCompleted
  *  10 | Avg cycle                                        | VAS_215_AvgCycle
  *  11 | Purchase orders                                  | VAS_PurchaseOrders
  *  12 | Purchase order lines                             | VAS_PurchaseOrderLines
@@ -119,9 +119,11 @@
 
         var representativesData = [];
         var totalMonthValue = 0;
+        // Completed POs only (Closed excluded) - the denominator of the popup's "Share of month" card.
+        var totalMonthCompletedValue = 0;
         var totalMonthPOs = 0;
-        var curSymbol = "₹";
-        var curIso = "INR";
+        var curSymbol = ""; // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        var curIso = "";
         var stdPrecision = 2;
 
         var currentPage = 0; // 0-indexed
@@ -134,9 +136,12 @@
         var modalStack = [];
         var currentModalCfg = null;
         var $modalHost = null;
+        var refitModal = null; // refits the table currently shown in the popup to the screen
 
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            // Fall back to the English text when the message row is not seeded (getMsg echoes the key back).
+            var m = VIS.Msg.getMsg(key);
+            return (!m || m === key || m === '[' + key + ']') ? (fallback != null ? fallback : key) : m;
         }
 
         function getStatusLabel(text) {
@@ -180,43 +185,34 @@
                 .replace(/'/g, '&#39;');
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function fmtMoney(v) {
             var val = Number(v || 0);
-            var sym = curSymbol || '₹';
-            if (curIso === 'INR' || sym === '₹') {
-                if (Math.abs(val) >= 1e7) {
-                    return sym + ' ' + (val / 1e7).toFixed(2) + ' Cr';
-                }
-                if (Math.abs(val) >= 1e5) {
-                    return sym + ' ' + (val / 1e5).toFixed(2) + ' L';
-                }
-                return sym + ' ' + Math.round(val).toLocaleString('en-IN');
-            } else {
-                if (Math.abs(val) >= 1e6) {
-                    return sym + ' ' + (val / 1e6).toFixed(2) + ' M';
-                }
-                if (Math.abs(val) >= 1e3) {
-                    return sym + ' ' + (val / 1e3).toFixed(1) + ' k';
-                }
-                return sym + ' ' + Math.round(val).toLocaleString();
+            var sym = curSymbol || curIso || '';
+            var indian = VIS.Util.usesIndianNumbering(curIso);
+            if (Math.abs(val) >= (indian ? 1e5 : 1e3)) {
+                return sym + ' ' + (val < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(val), curIso || '', stdPrecision);
             }
+            return sym + ' ' + Math.round(val).toLocaleString(window.navigator.language);
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function num(v) {
             var val = Number(v || 0);
-            return (curIso === 'INR' || curSymbol === '₹')
-                ? Math.round(val).toLocaleString('en-IN')
-                : Math.round(val).toLocaleString();
+            return Math.round(val).toLocaleString(window.navigator.language);
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function getPeriodLabel() {
-            var mName = MONTH_SHORT[selectedMonth - 1] || "";
-            try {
-                var d = new Date(2026, selectedMonth - 1, 1);
-                var loc = (window.VIS && VIS.Env && VIS.Env.getLanguage()) ? VIS.Env.getLanguage() : undefined;
-                mName = d.toLocaleString(loc || 'default', { month: 'short' });
-            } catch (e) { }
-            return mName + " " + selectedYear;
+            return new Date(selectedYear, selectedMonth - 1, 1).toLocaleDateString(window.navigator.language, { month: 'short', year: 'numeric' });
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        function formatIsoDate(iso) {
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+            if (!m) { return ''; }
+            return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+                .toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
         this.Initalize = function () {
@@ -254,9 +250,8 @@
             for (var m = 1; m <= 12; m++) {
                 var mName = MONTH_NAMES[m - 1];
                 try {
-                    var d = new Date(2026, m - 1, 1);
-                    var loc = (window.VIS && VIS.Env && VIS.Env.getLanguage()) ? VIS.Env.getLanguage() : undefined;
-                    mName = d.toLocaleString(loc || 'default', { month: 'long' });
+                    // VAS163 2026-11-10: browser locale (6-Nov retest2).
+                    mName = new Date(2026, m - 1, 1).toLocaleDateString(window.navigator.language, { month: 'long' });
                 } catch (e) { }
                 var mOpt = $('<option value="' + m + '">' + mName + '</option>');
                 if (m === selectedMonth) mOpt.prop('selected', true);
@@ -357,10 +352,11 @@
                 success: function (res) {
                     var data = parseResponse(res);
                     if (data && data.success) {
-                        curSymbol = data.curSymbol || "₹";
-                        curIso = data.curIso || "INR";
+                        curSymbol = data.curSymbol || data.curIso || ""; // VAS163 2026-11-10: browser locale (6-Nov retest2).
+                        curIso = data.curIso || "";
                         stdPrecision = data.stdPrecision || 2;
                         totalMonthValue = data.totalMonthValue || 0;
+                totalMonthCompletedValue = data.totalMonthCompletedValue || 0;
                         totalMonthPOs = data.totalMonthPOs || 0;
                         representativesData = data.representatives || [];
                     } else {
@@ -468,6 +464,15 @@
 
             $listContainer.html(rowsHtml);
 
+            // Rows are content-height, so a short widget clips the last ones: shrink the page size
+            // until every row on the page is really visible, keeping Showing a-b of N truthful.
+            var lc = $listContainer[0];
+            if (pageSize > 1 && pageReps.length > 1 && lc.scrollHeight - lc.clientHeight > 1) {
+                pageSize--;
+                renderRepresentativePage();
+                return;
+            }
+
             // Update footer helper and pager
             var helperString = lbl('VAS_Showing', 'Showing') + ' ' + (startIdx + 1) + '–' + endIdx + ' ' +
                 lbl('VAS_Of', 'of') + ' ' + count + ' · ' + lbl('VAS_215_RankedByPOValue', 'ranked by PO value');
@@ -516,6 +521,10 @@
 
                 $modalHost.find('#vas_rwpo_mBack').on('click', function () {
                     popModal();
+                });
+
+                $(window).off('resize.vas_rwpo_fit').on('resize.vas_rwpo_fit', function () {
+                    if (refitModal && $modalHost && $modalHost.hasClass('vas-rwpo-open')) { refitModal(); }
                 });
 
             }
@@ -610,13 +619,14 @@
 
             var rSpend = rObj ? rObj.value : 0;
             var rPOs = rObj ? rObj.pos : 0;
-            var rShare = rObj ? (rObj.share * 100).toFixed(1) + '%' : '0.0%';
+            // Share of month counts completed POs only (Widget_Bug_Fix Sr 145).
+            var rShare = rObj ? ((rObj.completedShare || 0) * 100).toFixed(1) + '%' : '0.0%';
             var rAvgCycle = rObj ? formatCycleText(rObj.avgCycle, rObj.avgCycleText) : '—';
 
             var statStripHtml = '<div class="vas-rwpo-mstats">' +
                 '  <div class="vas-rwpo-mstat"><div class="l">' + esc(lbl('VAS_POValue', 'PO value')) + '</div><div class="v" id="vas_rwpo_stat_val" title="' + esc(fmtMoney(rSpend)) + '">' + esc(fmtMoney(rSpend)) + '</div></div>' +
                 '  <div class="vas-rwpo-mstat"><div class="l">' + esc(lbl('VAS_215_POsRaised', 'POs raised')) + '</div><div class="v" id="vas_rwpo_stat_pos">' + num(rPOs) + '</div></div>' +
-                '  <div class="vas-rwpo-mstat"><div class="l">' + esc(lbl('VAS_215_ShareOfMonth', 'Share of month')) + '</div><div class="v" id="vas_rwpo_stat_share">' + esc(rShare) + '</div></div>' +
+                '  <div class="vas-rwpo-mstat"><div class="l">' + esc(lbl('VAS_215_ShareOfMonthCompleted', 'Share of Month (Completed POs)')) + '</div><div class="v" id="vas_rwpo_stat_share">' + esc(rShare) + '</div></div>' +
                 '  <div class="vas-rwpo-mstat"><div class="l">' + esc(lbl('VAS_215_AvgCycle', 'Avg cycle')) + '</div><div class="v" id="vas_rwpo_stat_cycle">' + esc(rAvgCycle) + '</div></div>' +
                 '</div>' +
                 '<div class="vas-rwpo-msec">' + esc(lbl('VAS_PurchaseOrders', 'Purchase orders')) + '</div>' +
@@ -658,7 +668,10 @@
                     }
                     if (data.repTotalValue != null) {
                         $host.find('#vas_rwpo_stat_val').text(fmtMoney(data.repTotalValue)).attr('title', fmtMoney(data.repTotalValue));
-                        var sharePct = totalMonthValue > 0 ? ((data.repTotalValue / totalMonthValue) * 100).toFixed(1) + '%' : '0.0%';
+                    }
+                    if (data.repCompletedValue != null) {
+                        // Completed POs only, over the month's completed POs.
+                        var sharePct = totalMonthCompletedValue > 0 ? ((data.repCompletedValue / totalMonthCompletedValue) * 100).toFixed(1) + '%' : '0.0%';
                         $host.find('#vas_rwpo_stat_share').text(sharePct);
                     }
                     if (data.avgCycleText != null) {
@@ -692,6 +705,19 @@
             var rows = Math.floor((maxH - overhead) / rowH);
             rows = Math.max(4, Math.min(10, rows));
             $body[0].style.setProperty('--vas-rwpo-rows', rows);
+            return rows;
+        }
+
+        // fitModalRows is an estimate (the still-empty pager footer has borders and margins that
+        // it cannot see), so it can ask for more rows than the dialog really shows. Once the page
+        // is drawn, drop rows until the table no longer overflows its clipped wrapper; the
+        // returned count is the page size, so Showing a-b of N matches the rows on screen.
+        function settleRows($wrap, $body, rows) {
+            var w = $wrap[0];
+            while (rows > 1 && w.scrollHeight - w.clientHeight > 1) {
+                rows--;
+                $body[0].style.setProperty('--vas-rwpo-rows', rows);
+            }
             return rows;
         }
 
@@ -748,7 +774,7 @@
                     var $row = $('<div class="vas-rwpo-mrow" style="grid-template-columns: minmax(0, 0.35fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr);">' +
                         '<span class="vas-rwpo-cell vas-rwpo-center"><button type="button" class="vas-rwpo-iconbtn" data-order-id="' + p.orderId + '" title="' + esc(lbl('VAS_LinesOf', 'Lines of') + ' ' + p.po) + '">' + iconLinesSvg + '</button></span>' +
                         '<span class="vas-rwpo-cell"><button type="button" class="vas-rwpo-lnk" data-order-id="' + p.orderId + '" title="' + esc(p.po) + '">' + esc(p.po) + '</button></span>' +
-                        '<span class="vas-rwpo-cell" title="' + esc(p.dateFull) + '">' + esc(p.dateFull) + '</span>' +
+                        '<span class="vas-rwpo-cell" title="' + esc(formatIsoDate(p.dateIso)) + '">' + esc(formatIsoDate(p.dateIso)) + '</span>' +
                         '<span class="vas-rwpo-cell" title="' + esc(p.vendor) + '">' + esc(p.vendor) + '</span>' +
                         '<span class="vas-rwpo-cell" title="' + esc(p.wh) + '">' + esc(p.wh) + '</span>' +
                         '<span class="vas-rwpo-cell" title="' + esc(p.rep) + '">' + esc(p.rep) + '</span>' +
@@ -785,7 +811,22 @@
                 });
             }
 
+            // Fit to the rows that are really visible, and refit when the screen changes.
+            function fitPage() {
+                for (var g = 0; g < 4; g++) {
+                    var fr = settleRows($tableWrap, $tableBody, mPageSize);
+                    if (fr === mPageSize) { break; }
+                    mPageSize = fr;
+                    drawPage();
+                }
+            }
             drawPage();
+            fitPage();
+            refitModal = function () {
+                mPageSize = fitModalRows($tableBody);
+                drawPage();
+                fitPage();
+            };
 
             // Link click: open PO record
             $tableWrap.on('click', '.vas-rwpo-lnk', function (e) {
@@ -848,7 +889,7 @@
 
                     var poNo = header.po || (lbl('VAS_PONo', 'PO No') + ' #' + orderId);
                     var poVendor = header.vendor || '—';
-                    var poDate = header.dateFull || '—';
+                    var poDate = formatIsoDate(header.dateIso) || '—'; // VAS163 2026-11-10: browser locale (6-Nov retest2).
 
                     var totalOrdered = 0;
                     var totalPending = 0;
@@ -1009,7 +1050,22 @@
                 });
             }
 
+            // Fit to the rows that are really visible, and refit when the screen changes.
+            function fitLinesPage() {
+                for (var g = 0; g < 4; g++) {
+                    var fr = settleRows($tableWrap, $tableBody, lPageSize);
+                    if (fr === lPageSize) { break; }
+                    lPageSize = fr;
+                    drawLinesPage();
+                }
+            }
             drawLinesPage();
+            fitLinesPage();
+            refitModal = function () {
+                lPageSize = fitModalRows($tableBody);
+                drawLinesPage();
+                fitLinesPage();
+            };
         }
 
         // Canonical Home/Landing-page zoom handling (2026-09-30, per user-supplied reference
@@ -1056,6 +1112,7 @@
                 widgetObserver = null;
             }
             $(document).off('keydown.vas_rwpo_esc');
+            $(window).off('resize.vas_rwpo_fit');
             if ($modalHost) {
                 $modalHost.remove();
                 $modalHost = null;

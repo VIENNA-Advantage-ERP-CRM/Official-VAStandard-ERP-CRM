@@ -10,6 +10,15 @@
  *     - Step 3: Fill PO details (Page 1) and line overrides (Page 2), then transactionally
  *               create the Purchase Order linked to the source requisition lines.
  *
+ * Chronological development:
+ *   Claude 2026-10-16 Quantities are shown in the line's selected UOM (server-side conversion);
+ *                     a back-dated Date promised now also disables Continue to lines / Create PO,
+ *                     and the line date pickers start at the PO date.
+ *   Claude 2026-10-16 On a tax-inclusive price list the Subtotal is the gross less the extracted tax
+ *                     (it showed the gross), and the Order total stays the gross.
+ *   Claude 2026-11-05 PO date / Date promised (header and lines) are native date pickers again, shown in
+ *                     the user's date format; the custom free-text date parser was removed.
+ *
  * Message Table:
  *   # | Fallback Text                                    | Message Key
  *  ---+--------------------------------------------------+---------------------------------------
@@ -139,8 +148,8 @@
 
         var requisitionsData = [];
         var totalPendingLinesCount = 0;
-        var curSymbol = "₹";
-        var curIso = "INR";
+        var curSymbol = ""; // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        var curIso = "";
 
         var currentPage = 0; // 0-indexed
 
@@ -181,8 +190,13 @@
         var ICON_DESC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>';
         var ICON_PRINT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>';
 
+        // A message the dictionary does not hold comes back as "[Key]" or as the bare key itself;
+        // both are a miss and must never reach the screen - the English fallback is shown instead.
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            var t = "";
+            try { t = VIS.Msg.getMsg(key); } catch (e) { t = ""; }
+            if (t && String(t).charAt(0) !== "[" && String(t) !== key) return t;
+            return (fallback !== undefined) ? fallback : key;
         }
 
         // The server sends the requisition status as plain English text. Show it through
@@ -208,41 +222,40 @@
                 .replace(/'/g, '&#39;');
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2). Symbol / ISO of the PO (price list) currency
+        // when known - from the form lookups, else the requisition's currency - never a hard-coded rupee.
+        function curInfo() {
+            var id = poHeaderValues.currencyId || (activeRequisition && activeRequisition.currencyId) || 0;
+            var list = (formLookups && formLookups.currencies) || [];
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].id === id) { return { sym: list[i].symbol || list[i].code || '', iso: list[i].code || '' }; }
+            }
+            return { sym: curSymbol || curIso || '', iso: curIso || '' };
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function fmtMoney(v) {
             var val = Number(v || 0);
-            var sym = curSymbol || '₹';
-            if (curIso === 'INR' || sym === '₹') {
-                if (Math.abs(val) >= 1e7) {
-                    return sym + ' ' + (val / 1e7).toFixed(2) + ' Cr';
-                }
-                if (Math.abs(val) >= 1e5) {
-                    return sym + ' ' + (val / 1e5).toFixed(2) + ' L';
-                }
-                return sym + ' ' + Math.round(val).toLocaleString('en-IN');
-            } else {
-                if (Math.abs(val) >= 1e6) {
-                    return sym + ' ' + (val / 1e6).toFixed(2) + ' M';
-                }
-                if (Math.abs(val) >= 1e3) {
-                    return sym + ' ' + (val / 1e3).toFixed(1) + ' k';
-                }
-                return sym + ' ' + Math.round(val).toLocaleString();
+            var ci = curInfo();
+            var indian = VIS.Util.usesIndianNumbering(ci.iso);
+            if (Math.abs(val) >= (indian ? 1e5 : 1e3)) {
+                return ci.sym + ' ' + (val < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(val), ci.iso, 2);
             }
+            return ci.sym + ' ' + Math.round(val).toLocaleString(window.navigator.language);
         }
 
         // Exact amount for totals: the real value with at most 2 decimals (13.5 -> 13.5, 313.5 -> 313.5,
         // 314 -> 314), never rounded to a whole number and never abbreviated to L / Cr / k.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function fmtExact(v) {
             var val = Number(v || 0);
-            var sym = curSymbol || '₹';
-            var loc = (curIso === 'INR' || sym === '₹') ? 'en-IN' : undefined;
-            return sym + ' ' + val.toLocaleString(loc, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            var sym = curInfo().sym;
+            return sym + ' ' + val.toLocaleString(window.navigator.language, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
         }
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function num(v) {
             var val = Number(v || 0);
-            return (curIso === 'INR' || curSymbol === '₹')
-                ? Math.round(val).toLocaleString('en-IN')
-                : Math.round(val).toLocaleString();
+            return Math.round(val).toLocaleString(window.navigator.language);
         }
 
         function fIso(d) {
@@ -252,12 +265,19 @@
             return dt.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
         }
 
-        function isoDisp(v) {
-            if (!v || v.indexOf('-') < 0) return v || '';
-            var q = v.split('-');
-            var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-            var mIdx = parseInt(q[1], 10) - 1;
-            return q[2] + ' ' + (MONTHS[mIdx] || q[1]) + ' ' + q[0];
+        // yyyy-mm-dd -> the user's standard (browser culture) date display, as the other VIS widgets show dates
+        // VAS163 2026-11-10: browser locale (6-Nov retest2). noYear: dd MMM only (the short table cell).
+        function isoDisp(v, noYear) {
+            var iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
+            if (!iso) return v || '';
+            var d = new Date(+iso[1], +iso[2] - 1, +iso[3]);
+            return d.toLocaleDateString(window.navigator.language, noYear ? { month: 'short', day: '2-digit' } : { year: 'numeric', month: 'short', day: '2-digit' });
+        }
+
+        // Value of a native date picker (always yyyy-mm-dd) - '' when blank or incomplete
+        function dateVal($el) {
+            var v = String($el.val() || '');
+            return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
         }
 
         function toast(msg) {
@@ -323,7 +343,7 @@
 
             // 2. Table Grid with 5 Columns: Requisition | Lines | Pending qty | Needed by | Status (NO Department)
             $tblContainer = $('<div class="vas-217-orw-tbl"></div>');
-            var R_COLS = 'minmax(0, 1.6fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1fr)';
+            var R_COLS = 'minmax(0, 1.5fr) minmax(0, 0.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr)';
             $tblHead = $('<div class="vas-217-orw-trow vas-217-orw-thead" style="grid-template-columns:' + R_COLS + ';">' +
                 '<span class="vas-217-orw-cell" title="' + esc(lbl('VAS_217_Requisition', 'Requisition')) + '">' + esc(lbl('VAS_217_Requisition', 'Requisition')) + '</span>' +
                 '<span class="vas-217-orw-cell" title="' + esc(lbl('VAS_Lines', 'Lines')) + '">' + esc(lbl('VAS_Lines', 'Lines')) + '</span>' +
@@ -442,7 +462,7 @@
 
         function renderSkeletonRows() {
             $tblBody.empty();
-            var R_COLS = 'minmax(0, 1.6fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1fr)';
+            var R_COLS = 'minmax(0, 1.5fr) minmax(0, 0.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr)';
             var html = '';
             // Seeded from pageSize so the placeholder never paints more rows than fit.
             for (var i = 0; i < pageSize; i++) {
@@ -537,14 +557,15 @@
             var endIdx = Math.min(count, startIdx + pageSize);
             var pageSlice = requisitionsData.slice(startIdx, endIdx);
 
-            var R_COLS = 'minmax(0, 1.6fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1fr)';
+            var R_COLS = 'minmax(0, 1.5fr) minmax(0, 0.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr)';
             var rowsHtml = '';
 
             for (var i = 0; i < pageSlice.length; i++) {
                 var r = pageSlice[i];
                 var reqNo = r.requisitionNumber || ('REQ #' + r.requisitionId);
-                var needShort = r.neededByShort || r.neededBy || '';
-                var needDisplay = r.neededByDisplay || r.neededBy || '';
+                // VAS163 2026-11-10: browser locale (6-Nov retest2).
+                var needShort = isoDisp(r.neededBy, true);
+                var needDisplay = isoDisp(r.neededBy);
 
                 rowsHtml += '<div class="vas-217-orw-trow pickable" data-req-id="' + r.requisitionId + '" style="grid-template-columns:' + R_COLS + ';">' +
                     '<span class="vas-217-orw-cell c-link" title="' + esc(reqNo) + '">' + esc(reqNo) + '</span>' +
@@ -726,10 +747,10 @@
             activeRequisition = req;
             var reqId = req.requisitionId;
             var reqNo = req.requisitionNumber || ('REQ #' + reqId);
-            var needDisplay = req.neededByDisplay || req.neededBy || '';
+            var needDisplay = isoDisp(req.neededBy); // VAS163 2026-11-10: browser locale (6-Nov retest2).
 
             var title = reqNo;
-            var subtitle = (needDisplay ? lbl('VAS_217_NeededByPrefix') + ' ' + needDisplay + ' · ' : '') + lbl('VAS_217_SelectLinesToRaisePO', 'select the lines to raise a PO against');
+            var subtitle = (needDisplay ? lbl('VAS_217_NeededByPrefix', 'needed by') + ' ' + needDisplay + ' · ' : '') + lbl('VAS_217_SelectLinesToRaisePO', 'select the lines to raise a PO against');
 
             var summaryStripHtml = '<div class="vas-217-orw-posum">' +
                 '  <div><div class="l">' + esc(lbl('VAS_217_Requisition', 'Requisition')) + '</div><div class="v">' + esc(reqNo) + '</div></div>' +
@@ -982,9 +1003,9 @@
             if (line.vendorId > 0 && !found) {
                 html = '<option value="' + line.vendorId + '" selected>' + esc(line.vendorName) + '</option>' + html;
             }
-            if (!(line.vendorId > 0)) {
-                html = '<option value="0" selected>' + esc(lbl('VAS_SelectVendor', 'Select vendor')) + '</option>' + html;
-            }
+            // The "Select vendor" entry is always offered first, so the user can see it by default and
+            // pick (or clear back to) a vendor of their choice; it is the selection when the line has none.
+            html = '<option value="0"' + (line.vendorId > 0 ? '' : ' selected') + '>' + esc(lbl('VAS_SelectVendor', 'Select Vendor')) + '</option>' + html;
             return html;
         }
 
@@ -1083,9 +1104,56 @@
             return list.length ? list[0].id : 0;
         }
 
+        // Price list, payment term and payment method configured on the chosen vendor. They are fetched once
+        // per vendor and applied to the header as its starting values - the user can still change all three.
+        var pendingVendorDefaults = null;
+
+        function loadVendorDefaults(vendorId, done) {
+            $.ajax({
+                url: VIS.Application.contextUrl + 'VAS_217_OpenRequisitionsWidget/GetVendorDefaults',
+                type: 'GET',
+                data: { vendorId: vendorId },
+                cache: false,
+                success: function (res) {
+                    var data = parseResponse(res);
+                    pendingVendorDefaults = (data && data.success !== false) ? data : null;
+                },
+                error: function () {
+                    pendingVendorDefaults = null;
+                },
+                complete: function () {
+                    poHeaderValues.defaultsVendorId = vendorId;
+                    done();
+                }
+            });
+        }
+
+        function applyVendorDefaults() {
+            var d = pendingVendorDefaults;
+            pendingVendorDefaults = null;
+            if (!d) return;
+            var priceList = findById(formLookups.priceLists, d.priceListId);
+            if (priceList) {
+                poHeaderValues.priceListId = priceList.id;
+                if (priceList.currencyId) { poHeaderValues.currencyId = priceList.currencyId; }
+            }
+            if (findById(formLookups.paymentTerms, d.paymentTermId)) {
+                poHeaderValues.paymentTermId = d.paymentTermId;
+            }
+            if (d.paymentMethodId && findById(formLookups.paymentMethods, String(d.paymentMethodId))) {
+                poHeaderValues.paymentMethod = String(d.paymentMethodId);
+            }
+        }
+
         function proceedToStep3Details() {
             var sel = getSelectedStep2Lines();
             if (!sel.length) return;
+
+            // A different vendor than the one the header defaults were taken from: fetch its defaults first
+            if (poHeaderValues.defaultsVendorId !== selectedVendorId) {
+                loadVendorDefaults(selectedVendorId, proceedToStep3Details);
+                return;
+            }
 
             // Initialize default header values once per requisition (reset when a requisition row is clicked)
             if (!poHeaderValues.initialized) {
@@ -1108,8 +1176,9 @@
                 poHeaderValues.paymentTermId = (formLookups.paymentTerms && formLookups.paymentTerms[0]) ? formLookups.paymentTerms[0].id : 0;
                 poHeaderValues.paymentMethod = (formLookups.paymentMethods && formLookups.paymentMethods[0]) ? String(formLookups.paymentMethods[0].id) : '';
                 poHeaderValues.taxId = (formLookups.taxes && formLookups.taxes[0]) ? formLookups.taxes[0].id : 0;
-                poHeaderValues.description = lbl('VAS_PurchaseAgainst', 'Purchase against') + ' ' + activeRequisition.requisitionNumber;
+                poHeaderValues.description = (lbl('VAS_PurchaseAgainst', 'Purchase against') + ' ' + activeRequisition.requisitionNumber).substring(0, 255);
             }
+            applyVendorDefaults();
 
             // Initialize PO Lines State from selected lines
             poLinesState = sel.map(function (l) {
@@ -1117,6 +1186,7 @@
                     requisitionLineId: l.requisitionLineId,
                     lineNo: l.lineNo,
                     productId: l.productId,
+                    chargeId: l.chargeId || 0,
                     productName: l.productName,
                     productCode: l.productCode,
                     attributeSetInstanceId: l.attributeSetInstanceId,
@@ -1148,11 +1218,16 @@
                 totalQty += l.orderQty;
             }
 
+            // On a tax-inclusive price list (M_PriceList.IsTaxIncluded = Y) qty x rate is the GROSS amount: it
+            // already contains the tax, which the server returns as the extracted tax per line. The order total is
+            // that gross, and the subtotal is the gross less the tax (as the Purchase Order window states it).
+            var gross = subtotal;
+            if (poHeaderValues.taxIncluded) { subtotal = gross - taxTotal; }
+
             return {
                 subtotal: subtotal,
                 taxTotal: taxTotal,
-                // On a tax-inclusive price list the line amounts already contain the tax
-                grandTotal: poHeaderValues.taxIncluded ? subtotal : subtotal + taxTotal,
+                grandTotal: poHeaderValues.taxIncluded ? gross : subtotal + taxTotal,
                 totalQty: totalQty,
                 lineCount: poLinesState.length
             };
@@ -1247,8 +1322,8 @@
                 '  <div class="vas-217-orw-form-grid">' +
                 '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_217_TargetDocType', 'Target document type')) + star + '</label><select class="vas-217-orw-fctl" id="fDocType">' + docTypeOpts + '</select></div>' +
                 '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_217_OrderReference', 'Order reference')) + '</label><input class="vas-217-orw-fctl" id="fOrderRef" maxlength="20" value="' + esc(poHeaderValues.orderReference || '') + '"></div>' +
-                '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_PODate', 'PO date')) + star + '</label><input type="date" max="9999-12-31" class="vas-217-orw-fctl" id="fPoDate" value="' + (poHeaderValues.dateOrdered || fIso()) + '"></div>' +
-                '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + star + '</label><input type="date" max="9999-12-31" class="vas-217-orw-fctl" id="fPromised" value="' + (poHeaderValues.datePromised || fIso()) + '"></div>' +
+                '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_PODate', 'PO date')) + star + '</label><input type="date" max="9999-12-31" placeholder=" " data-placeholder="" class="vas-217-orw-fctl vas-217-date" id="fPoDate" value="' + esc(poHeaderValues.dateOrdered || fIso()) + '"></div>' +
+                '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + star + '</label><input type="date" max="9999-12-31" placeholder=" " data-placeholder="" class="vas-217-orw-fctl vas-217-date" id="fPromised" min="' + esc(poHeaderValues.dateOrdered || fIso()) + '" value="' + esc(poHeaderValues.datePromised || fIso()) + '"></div>' +
                 '    <div class="vas-217-orw-field"><label>' + esc(lbl('VAS_217_Priority', 'Priority')) + star + '</label><select class="vas-217-orw-fctl" id="fPriority">' + prioOpts + '</select></div>' +
                 '  </div>' +
 
@@ -1336,7 +1411,7 @@
             var anyBlank = false;
             for (var i = 0; i < REQUIRED_HEADER_FIELDS.length; i++) {
                 var $f = $host.find(REQUIRED_HEADER_FIELDS[i]);
-                var blank = isBlankHeaderValue($f.val());
+                var blank = $f.hasClass('vas-217-date') ? !dateVal($f) : isBlankHeaderValue($f.val());
                 $f.toggleClass('vas-217-orw-invalid', blank);
                 if (blank) { anyBlank = true; }
             }
@@ -1351,11 +1426,20 @@
         }
 
         function validateHeaderDates($host) {
-            var invalid = isPromisedBeforeOrdered($host.find('#fPromised').val(), $host.find('#fPoDate').val());
-            $host.find('#fPromised').toggleClass('vas-217-orw-invalid', invalid);
+            var promised = dateVal($host.find('#fPromised'));
+            var ordered = dateVal($host.find('#fPoDate'));
+            var invalid = isPromisedBeforeOrdered(promised, ordered);
+            $host.find('#fPromised').toggleClass('vas-217-orw-invalid', invalid || !promised);
+            $host.find('#fPoDate').toggleClass('vas-217-orw-invalid', !ordered);
             // The date picker greys out days before the PO date.
-            $host.find('#fPromised').attr('min', $host.find('#fPoDate').val() || '');
+            $host.find('#fPromised').attr('min', ordered || '');
+            // A back-dated Date promised blocks the next step until it is corrected.
+            $('#vas_217_to_lines').prop('disabled', invalid);
             var $note = $('#vas_217_details_note');
+            if (!promised || !ordered) {
+                $note.attr('class', 'vas-217-orw-warnnote').text(lbl('VAS_217_InvalidDate', 'Enter a valid date'));
+                return false;
+            }
             if (invalid) {
                 $note.attr('class', 'vas-217-orw-warnnote').text(datePromisedErrorText());
             } else {
@@ -1408,13 +1492,14 @@
 
             // Clear the red mark as soon as a mandatory field is filled in.
             $host.find(REQUIRED_HEADER_FIELDS.join(', ')).on('change input', function () {
-                if (!isBlankHeaderValue($(this).val()) && !$(this).is('#fPromised')) {
+                if (!isBlankHeaderValue($(this).val()) && !$(this).is('.vas-217-date')) {
                     $(this).removeClass('vas-217-orw-invalid');
                 }
             });
 
             $host.find('#fPromised').on('change', function () {
-                var pDate = $(this).val();
+                var pDate = dateVal($(this));
+                if (!pDate) return; // not a valid date yet - validateHeaderDates flags it
                 poHeaderValues.datePromised = pDate;
                 // Cascade promised date to all lines
                 for (var i = 0; i < poLinesState.length; i++) {
@@ -1427,8 +1512,8 @@
             var $h = getModalHost();
             poHeaderValues.docTypeId = parseInt($h.find('#fDocType').val(), 10) || 0;
             poHeaderValues.orderReference = $h.find('#fOrderRef').val() || '';
-            poHeaderValues.dateOrdered = $h.find('#fPoDate').val() || fIso();
-            poHeaderValues.datePromised = $h.find('#fPromised').val() || fIso();
+            poHeaderValues.dateOrdered = dateVal($h.find('#fPoDate')) || fIso();
+            poHeaderValues.datePromised = dateVal($h.find('#fPromised')) || fIso();
             poHeaderValues.priority = $h.find('#fPriority').val() || '5';
             poHeaderValues.vendorLocationId = parseInt($h.find('#fVendLoc').val(), 10) || 0;
             poHeaderValues.vendorContactId = parseInt($h.find('#fVendCon').val(), 10) || 0;
@@ -1450,8 +1535,10 @@
 
             var recapStripHtml = '<div class="vas-217-orw-posum">' +
                 '  <div><div class="l">' + esc(lbl('VAS_Vendor', 'Vendor')) + '</div><div class="v">' + esc(selectedVendorName) + '</div></div>' +
-                '  <div><div class="l">' + esc(lbl('VAS_PODate', 'PO date')) + '</div><div class="v">' + esc(isoDisp(poHeaderValues.dateOrdered)) + '</div></div>' +
-                '  <div><div class="l">' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + '</div><div class="v">' + esc(isoDisp(poHeaderValues.datePromised)) + '</div></div>' +
+                // VAS163 2026-11-11: Row 4 Ordered date / Date promised are editable on the lines page too (date
+                // inputs defaulting to the current values); the entered values go to CreatePurchaseOrder.
+                '  <div><div class="l">' + esc(lbl('VAS_PODate', 'PO date')) + '</div><input type="date" max="9999-12-31" class="vas-217-orw-fctl vas-217-date vas-217-orw-rcdate" id="vas_217_rcPoDate" value="' + esc(poHeaderValues.dateOrdered || fIso()) + '" aria-label="' + esc(lbl('VAS_PODate', 'PO date')) + '"></div>' +
+                '  <div><div class="l">' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + '</div><input type="date" max="9999-12-31" class="vas-217-orw-fctl vas-217-date vas-217-orw-rcdate" id="vas_217_rcPromised" min="' + esc(poHeaderValues.dateOrdered || fIso()) + '" value="' + esc(poHeaderValues.datePromised || fIso()) + '" aria-label="' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + '"></div>' +
                 '  <div><div class="l">' + esc(lbl('VAS_Warehouse', 'Warehouse')) + '</div><div class="v">' + esc(whName) + '</div></div>' +
                 '  <div><div class="l">' + esc(lbl('VAS_217_PaymentTerm', 'Payment term')) + '</div><div class="v">' + esc(termName) + '</div></div>' +
                 '</div>' +
@@ -1468,8 +1555,8 @@
                 '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
                 '    </button></div>' +
                 '  <div class="ldgrid">' +
-                '    <div class="vas-217-orw-field"><label>' + ICON_DESC + esc(lbl('VAS_217_Description', 'Description')) + '</label><textarea class="vas-217-orw-fctl" id="vas_217_ldDesc" rows="2"></textarea></div>' +
-                '    <div class="vas-217-orw-field"><label>' + ICON_PRINT + esc(lbl('VAS_217_PrintDescription', 'Print description')) + '</label><textarea class="vas-217-orw-fctl" id="vas_217_ldPrint" rows="2" placeholder="' + esc(lbl('VAS_217_TextPrintedOnVendorCopy', 'Text printed on the vendor copy')) + '"></textarea></div>' +
+                '    <div class="vas-217-orw-field"><label>' + ICON_DESC + esc(lbl('VAS_217_Description', 'Description')) + '</label><textarea class="vas-217-orw-fctl" id="vas_217_ldDesc" rows="2" maxlength="255"></textarea></div>' +
+                '    <div class="vas-217-orw-field"><label>' + ICON_PRINT + esc(lbl('VAS_217_PrintDescription', 'Print description')) + '</label><textarea class="vas-217-orw-fctl" id="vas_217_ldPrint" rows="2" maxlength="255" placeholder="' + esc(lbl('VAS_217_TextPrintedOnVendorCopy', 'Text printed on the vendor copy')) + '"></textarea></div>' +
                 '  </div>' +
                 '</div>';
 
@@ -1501,6 +1588,29 @@
                 afterRender: function ($host) {
                     renderPagedStep3LinesTable($host.find('#vas_217_polines_table_wrap'), $host);
                     recalcTaxes($host);
+                    // VAS163 2026-11-11: Row 4 manual Ordered date / Date promised on the lines page.
+                    $host.find('#vas_217_rcPoDate').on('change', function () {
+                        var iso = dateVal($(this));
+                        $(this).toggleClass('vas-217-orw-invalid', !iso);
+                        if (!iso) return;
+                        poHeaderValues.dateOrdered = iso;
+                        $host.find('#vas_217_rcPromised').attr('min', iso);
+                        $host.find('.in-ldate').attr('min', iso);
+                        validateLineDates($host);
+                    });
+                    $host.find('#vas_217_rcPromised').on('change', function () {
+                        var iso = dateVal($(this));
+                        $(this).toggleClass('vas-217-orw-invalid', !iso);
+                        if (!iso) return;
+                        poHeaderValues.datePromised = iso;
+                        // Same cascade as the details page: the header promised date applies to every line.
+                        for (var i = 0; i < poLinesState.length; i++) {
+                            poLinesState[i].datePromised = iso;
+                        }
+                        $host.find('.in-ldate').val(iso);
+                        validateLineDates($host);
+                    });
+                    validateLineDates($host);
                 }
             });
         }
@@ -1587,7 +1697,7 @@
                         '<span class="vas-217-orw-cell"><input class="vas-217-orw-rowin in-lrate" type="number" min="0" step="any" value="' + (Number(l.rate) || 0) + '" data-idx="' + globalIdx + '" aria-label="' + esc(lbl('VAS_Rate', 'Rate')) + '"></span>' +
                         '<span class="vas-217-orw-cell"><select class="vas-217-orw-rowsel sel-ltax" data-idx="' + globalIdx + '" aria-label="' + esc(lbl('VAS_217_Tax', 'Tax')) + '">' + taxOptionsHtml + '</select></span>' +
                         '<span class="vas-217-orw-cell right c-emph amt-cell" title="' + esc(fmtMoney(amt)) + '">' + esc(fmtMoney(amt)) + '</span>' +
-                        '<span class="vas-217-orw-cell"><input class="vas-217-orw-rowin in-ldate" type="date" max="9999-12-31" value="' + (l.datePromised || fIso()) + '" data-idx="' + globalIdx + '" aria-label="' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + '"></span>' +
+                        '<span class="vas-217-orw-cell"><input class="vas-217-orw-rowin in-ldate" type="date" max="9999-12-31" placeholder=" " data-placeholder="" min="' + esc(poHeaderValues.dateOrdered || '') + '" value="' + esc(l.datePromised || fIso()) + '" data-idx="' + globalIdx + '" aria-label="' + esc(lbl('VAS_217_DatePromised', 'Date promised')) + '"></span>' +
                         '<span class="vas-217-orw-cell vas-217-orw-actcell">' +
                         '  <button type="button" class="vas-217-orw-iconbtn sm btn-act-desc" data-idx="' + globalIdx + '" title="' + esc(lbl('VAS_217_Description', 'Description')) + '">' + ICON_DESC + '</button>' +
                         '</span>' +
@@ -1635,8 +1745,15 @@
             $tableBody.off('change.ldate').on('change.ldate', '.in-ldate', function () {
                 var idx = parseInt($(this).data('idx'), 10);
                 if (poLinesState[idx]) {
-                    poLinesState[idx].datePromised = $(this).val();
-                    validateLineDates($host);
+                    var iso = dateVal($(this));
+                    if (iso) {
+                        poLinesState[idx].datePromised = iso;
+                        $(this).removeClass('vas-217-orw-invalid');
+                        validateLineDates($host);
+                    } else {
+                        // Not a real date: mark it and keep the last valid date on the line
+                        $(this).addClass('vas-217-orw-invalid');
+                    }
                 }
             });
 
@@ -1670,6 +1787,12 @@
                 if (invalid) anyInvalid = true;
                 $host.find('.in-ldate[data-idx="' + i + '"]').toggleClass('vas-217-orw-invalid', invalid);
             }
+            // VAS163 2026-11-11: Row 4 the header Date promised (editable on this page) may not precede the PO date either.
+            var headerInvalid = isPromisedBeforeOrdered(poHeaderValues.datePromised, poHeaderValues.dateOrdered);
+            $host.find('#vas_217_rcPromised').toggleClass('vas-217-orw-invalid', headerInvalid);
+            if (headerInvalid) anyInvalid = true;
+            // Create PO stays disabled while any line carries a back-dated Date promised.
+            $('#vas_217_btn_create_po').prop('disabled', anyInvalid);
             var $footNote = $host.find('#vas_217_step3_footnote');
             if (anyInvalid) {
                 $footNote.attr('class', 'vas-217-orw-warnnote').text(datePromisedErrorText());
@@ -1714,14 +1837,19 @@
             var $desc = $host.find('#vas_217_ldDesc');
             var $print = $host.find('#vas_217_ldPrint');
 
-            $desc.val(line.description || '');
-            $print.val(line.printDescription || '');
+            // Description and print description are limited to 255 characters (also pasted text)
+            $desc.val((line.description || '').substring(0, 255));
+            $print.val((line.printDescription || '').substring(0, 255));
+            line.description = $desc.val();
+            line.printDescription = $print.val();
 
             $desc.off('input.ld').on('input.ld', function () {
+                if ($(this).val().length > 255) { $(this).val($(this).val().substring(0, 255)); }
                 line.description = $(this).val();
             });
 
             $print.off('input.lp').on('input.lp', function () {
+                if ($(this).val().length > 255) { $(this).val($(this).val().substring(0, 255)); }
                 line.printDescription = $(this).val();
             });
 
@@ -1754,6 +1882,7 @@
                     requisitionLineId: l.requisitionLineId,
                     lineNo: l.lineNo,
                     productId: l.productId,
+                    chargeId: l.chargeId || 0,
                     attributeSetInstanceId: l.attributeSetInstanceId,
                     uomId: l.uomId,
                     qty: l.orderQty,
@@ -1801,12 +1930,16 @@
                         closeModal();
                         loadOpenRequisitions();
 
-                        // Confirmation with the created document number and stage
-                        var lineCountStr = payloadLines.length + ' ' + (payloadLines.length > 1 ? lbl('VAS_Lines', 'lines') : lbl('VAS_217_LineSelected', 'line'));
-                        var docNoStr = (data && data.documentNo) ? ' (' + data.documentNo + ')' : '';
-                        var confirmMsg = lbl('VAS_217_POCreatedFor', 'Purchase order created for') + ' ' + selectedVendorName + docNoStr + ' · ' + lineCountStr + ' · ' + fmtExact(totals.grandTotal);
-                        var info = (VIS && VIS.ADialog && VIS.ADialog.info) ? VIS.ADialog.info : toast;
-                        info(confirmMsg);
+                        // Confirmation with the created document number (the server builds the full sentence;
+                        // the English text is the fallback when the response carries none)
+                        var confirmMsg = data.message || (lbl('VAS_217_POCreatedWithDocNo', 'Purchase order created successfully with document number:') + ' ' + (data.documentNo || ''));
+                        // ADialog.info looks its first argument up as a message key (an unknown one is shown as
+                        // "[text]"), so the finished sentence goes in as the text argument with an empty key
+                        if (VIS && VIS.ADialog && VIS.ADialog.info) {
+                            VIS.ADialog.info("", true, confirmMsg);
+                        } else {
+                            toast(confirmMsg);
+                        }
                     } else {
                         var errMsg = (data && data.error) ? data.error : (data && data.message ? data.message : lbl('VAS_217_ErrorCreatingPO', 'Error creating Purchase Order'));
                         alert(errMsg);

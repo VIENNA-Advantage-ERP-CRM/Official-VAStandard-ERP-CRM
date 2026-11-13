@@ -21,7 +21,7 @@ namespace VAS.Controllers
     ///               DocStatus DR/IP/WC/CO only) across eight facets in fixed
     ///               priority (DO number, customer, contact, contact phone,
     ///               ship-to location, sales order, representative, line item),
-    ///               capped at 7 results, plus a full detail payload (header,
+    ///               paged (scroll for more), plus a full detail payload (header,
     ///               lines with product images, subtotal/tax/total honouring
     ///               C_Order.IsTaxIncluded and C_Tax.Rate) for the drill-down
     ///               modal. Amounts are derived from the DO's own lines
@@ -40,7 +40,8 @@ namespace VAS.Controllers
     /// </summary>
     public class VAS_144_DeliveryOrderSearchWidgetController : Controller
     {
-        private const int MAX_RESULTS = 7;
+        // Page size of the type-ahead list; further pages are fetched on scroll.
+        private const int PAGE_SIZE = 20;
 
         /// <summary>DB-appropriate character literal (Oracle N'..', PostgreSQL '..').</summary>
         private static string NLiteral(string text)
@@ -56,16 +57,17 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// Type-ahead search: at most 7 delivery orders matching the trimmed
+        /// Type-ahead search: delivery orders matching the trimmed
         /// text on any of the eight facets, ranked by the facet priority and
-        /// then newest delivery date. Empty input returns an empty list without
-        /// touching the database.
+        /// then newest delivery date, returned one page at a time. Empty input
+        /// returns an empty list without touching the database.
         /// </summary>
         /// <param name="q">Search text (substring, case-insensitive).</param>
-        /// <returns>JSON { rows[] }.</returns>
+        /// <param name="page">Zero-based page number.</param>
+        /// <returns>JSON { rows[], hasMore }.</returns>
         [AjaxAuthorizeAttribute]
         [AjaxSessionFilterAttribute]
-        public JsonResult SearchDeliveryOrders(string q = "")
+        public JsonResult SearchDeliveryOrders(string q = "", int page = 0)
         {
             if (Session["ctx"] == null)
             {
@@ -74,6 +76,7 @@ namespace VAS.Controllers
 
             Ctx ctx = Session["ctx"] as Ctx;
 
+            if (page < 0) { page = 0; }
             string trimmed = (q ?? "").Trim();
             if (trimmed.Length == 0)
             {
@@ -181,7 +184,7 @@ namespace VAS.Controllers
                        OR m.m_loc=1 OR m.m_so=1 OR m.m_rep=1 OR m.m_line=1
                 ) ranked
                 ORDER BY ranked.matched_priority, ranked.delivery_date DESC, ranked.do_number DESC
-                FETCH FIRST " + MAX_RESULTS + @" ROWS ONLY";
+                OFFSET " + (page * PAGE_SIZE) + @" ROWS FETCH FIRST " + (PAGE_SIZE + 1) + @" ROWS ONLY";
 
             List<SqlParameter> parameters = new List<SqlParameter>();
             parameters.Add(new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()));
@@ -197,8 +200,11 @@ namespace VAS.Controllers
             {
                 dr = DB.ExecuteReader(sql, parameters.ToArray());
 
+                bool hasMore = false;
                 while (dr != null && dr.Read())
                 {
+                    // One row beyond the page size only signals that more pages exist.
+                    if (rows.Count >= PAGE_SIZE) { hasMore = true; break; }
                     rows.Add(new
                     {
                         doId = Util.GetValueOfInt(dr["do_id"]),
@@ -212,7 +218,7 @@ namespace VAS.Controllers
                     });
                 }
 
-                return Ok(new { rows = rows });
+                return Ok(new { rows = rows, hasMore = hasMore });
             }
             catch (Exception ex)
             {
@@ -277,6 +283,7 @@ namespace VAS.Controllers
                        io.VAS_VehicleName AS vehicle_name,
                        io.VAS_VehicleRegistrationNo AS vehicle_registration_no,
                        currency.ISO_Code AS currency_code,
+                       currency.CurSymbol AS currency_symbol,
                        currency.StdPrecision AS currency_precision,
                        so.IsTaxIncluded AS is_tax_included,
                        iol.M_InOutLine_ID AS line_id,
@@ -284,6 +291,8 @@ namespace VAS.Controllers
                        product.Name AS product_name,
                        product.Value AS sku,
                        COALESCE(iol.QtyEntered, iol.MovementQty) AS quantity,
+                       uom.Name AS uom_name,
+                       asi.Description AS attribute_value,
                        order_line.PriceActual AS unit_price,
                        tax.Rate AS tax_rate,
                        product.ImageURL AS product_image_url,
@@ -306,6 +315,8 @@ namespace VAS.Controllers
                 LEFT JOIN M_InOutLine iol ON (iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')
                 LEFT JOIN M_Product product ON (product.M_Product_ID = iol.M_Product_ID)
                 LEFT JOIN AD_Image image ON (image.AD_Image_ID = product.AD_Image_ID)
+                LEFT JOIN C_UOM uom ON (uom.C_UOM_ID = iol.C_UOM_ID)
+                LEFT JOIN M_AttributeSetInstance asi ON (asi.M_AttributeSetInstance_ID = iol.M_AttributeSetInstance_ID AND iol.M_AttributeSetInstance_ID > 0)
                 LEFT JOIN C_OrderLine order_line ON (order_line.C_OrderLine_ID = iol.C_OrderLine_ID)
                 LEFT JOIN C_Tax tax ON (tax.C_Tax_ID = order_line.C_Tax_ID)
                 WHERE io.M_InOut_ID = @DO_ID
@@ -330,7 +341,7 @@ namespace VAS.Controllers
             string doNumber = "", statusCode = "", customerName = "", contactName = "", contactPhone = "";
             string locationText = "", salesOrderNo = "", representativeName = "", warehouseName = "";
             string shipperName = "", deliveryViaRule = "", vehicleName = "", vehicleRegistrationNo = "";
-            string deliveryNotes = "", currencyCode = "", isTaxIncluded = "N";
+            string deliveryNotes = "", currencyCode = "", currencySymbol = "", isTaxIncluded = "N";
             int currencyPrecision = -1;
             DateTime? deliveryDate = null;
 
@@ -368,6 +379,7 @@ namespace VAS.Controllers
                         vehicleName = Util.GetValueOfString(dr["vehicle_name"]);
                         vehicleRegistrationNo = Util.GetValueOfString(dr["vehicle_registration_no"]);
                         currencyCode = Util.GetValueOfString(dr["currency_code"]);
+                        currencySymbol = Util.GetValueOfString(dr["currency_symbol"]);
                         currencyPrecision = dr["currency_precision"] == DBNull.Value ? -1 : Util.GetValueOfInt(dr["currency_precision"]);
                         isTaxIncluded = Util.GetValueOfString(dr["is_tax_included"]);
                         taxIncluded = "Y".Equals(isTaxIncluded, StringComparison.OrdinalIgnoreCase);
@@ -415,7 +427,10 @@ namespace VAS.Controllers
                         lineNo = Util.GetValueOfInt(dr["line_no"]),
                         productName = Util.GetValueOfString(dr["product_name"]),
                         sku = Util.GetValueOfString(dr["sku"]),
+                        // Quantity is QtyEntered, i.e. in the line's own UOM.
                         qty = quantity,
+                        uomName = Util.GetValueOfString(dr["uom_name"]),
+                        attributeValue = (Util.GetValueOfString(dr["attribute_value"]) ?? "").Trim(),
                         unitPrice = hasPrice ? (decimal?)unitPrice : null,
                         lineDisplayTotal = lineTotal,
                         taxRate = taxRate,
@@ -445,11 +460,15 @@ namespace VAS.Controllers
                 try
                 {
                     curReader = DB.ExecuteReader(
-                        @"SELECT ISO_Code, StdPrecision FROM C_Currency WHERE C_Currency_ID=@Currency_ID",
+                        @"SELECT ISO_Code, CurSymbol, StdPrecision FROM C_Currency WHERE C_Currency_ID=@Currency_ID",
                         new SqlParameter[] { new SqlParameter("@Currency_ID", ctx.GetContextAsInt("$C_Currency_ID")) });
                     if (curReader != null && curReader.Read())
                     {
-                        if (string.IsNullOrEmpty(currencyCode)) { currencyCode = Util.GetValueOfString(curReader["ISO_Code"]); }
+                        if (string.IsNullOrEmpty(currencyCode))
+                        {
+                            currencyCode = Util.GetValueOfString(curReader["ISO_Code"]);
+                            currencySymbol = Util.GetValueOfString(curReader["CurSymbol"]);
+                        }
                         if (currencyPrecision < 0) { currencyPrecision = Util.GetValueOfInt(curReader["StdPrecision"]); }
                     }
                 }
@@ -491,6 +510,7 @@ namespace VAS.Controllers
                 deliveryDate = deliveryDate.HasValue ? deliveryDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                 notes = deliveryNotes,
                 currencyCode = currencyCode,
+                currencySymbol = currencySymbol,
                 currencyPrecision = currencyPrecision,
                 subtotal = subtotal,
                 tax = taxTotal,

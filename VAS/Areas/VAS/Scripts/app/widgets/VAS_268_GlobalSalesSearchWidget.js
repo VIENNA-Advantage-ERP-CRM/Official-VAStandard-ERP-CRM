@@ -1,8 +1,9 @@
 /**
  * VAS_268 Global Sales Search Widget (Sales Order dashboard, 9x1)
  * Purpose - the first widget on the Sales Order dashboard: a full-width omni
- *           search band. Empty focus shows "Recent across sales" (the 6 sales
- *           orders most recently updated by the logged-in user); typing (>=2
+ *           search band. Nothing is listed until the user types (Sr 7.1 - the
+ *           old "Recent across sales" list on focus is retired); an (x) button
+ *           clears the search (Sr 7.3); typing (>=2
  *           chars, ~200ms debounce) searches nine field families in a fixed
  *           priority order (Sales order, Customer, Product, Representative,
  *           Warehouse, Quotation, Description, Order reference, Location) and
@@ -21,18 +22,12 @@
  *           height (capped 10/page, minimum 2) so the modal body itself never
  *           scrolls.
  * Routing - Row click opens the preview modal only (no navigation). The
- *           modal's "Open Record" button navigates to the real Sales Order
- *           window (name VAS_SalesOrder) positioned on that exact C_Order_ID
- *           via the shared VAS.ZoomUtil helper (same mechanism VAS_120/078
- *           already use for cross-window record zoom - Prompt_Instructions
- *           "Scenario 2"). "View all N results" is best-effort: it opens the
- *           Sales Order window via the same ZoomUtil path without a record
- *           filter (ZoomUtil only supports a single-column EQUAL restriction,
- *           and reconstructing this widget's 9-category OR predicate as a
- *           client-side TabWhereClause risks the exact "duplicate document"
- *           grid-diagnostic bug already hit and fixed on VAS_181/182 earlier
- *           in this project) - the spec's own fallback clause explicitly
- *           allows this when the router cannot pre-apply the search text.
+ *           modal's "Open Record" button opens that exact C_Order_ID in the
+ *           SAME tab (Sr 7.2): hosted in the Sales Order window it fires the
+ *           host's TabWhereClause channel (VAS_078/203 pattern); on the Home
+ *           page it falls back to VAS.ZoomUtil. "View all N results" (Sr 7.4)
+ *           re-runs the search without the 10-row cap and lists every match
+ *           in the scrollable dropdown instead of opening the landing page.
  *
  * Backend - VAS_268_GlobalSalesSearchWidget/SearchSalesOrders     (GET q,max -> rows + total)
  *           VAS_268_GlobalSalesSearchWidget/GetRecentSalesOrders  (GET -> rows)
@@ -87,6 +82,17 @@
  * 44  | of                                                                    | VAS_268_Of
  * 45  | Showing                                                               | VAS_268_Showing
  * 46  | Esc                                                                   | VAS_268_EscHint
+ * 47  | Warehouse                                                             | VAS_268_Warehouse
+ * 48  | Clear                                                                 | VAS_268_Clear
+ * 49  | Sales order (search category)                                         | VAS_268_CatSalesOrder
+ * 50  | Customer (search category)                                            | VAS_268_CatCustomer
+ * 51  | Product (search category)                                             | VAS_268_CatProduct
+ * 52  | Representative (search category)                                      | VAS_268_CatRepresentative
+ * 53  | Warehouse (search category)                                           | VAS_268_CatWarehouse
+ * 54  | Quotation (search category)                                           | VAS_268_CatQuotation
+ * 55  | Description (search category)                                         | VAS_268_CatDescription
+ * 56  | Order reference (search category)                                     | VAS_268_CatOrderReference
+ * 57  | Location (search category)                                            | VAS_268_CatLocation
  */
 ; VAS = window.VAS || {};
 
@@ -100,6 +106,7 @@
     var MIN_QUERY_LENGTH = 2;
     var DEBOUNCE_MS = 200;
     var DROPDOWN_ROWS = 10;
+    var VIEW_ALL_ROWS = 500;   // server-side cap for "View all" (MaxViewAllRows)
     var MAX_LINES_PER_PAGE = 10;
     var MIN_LINES_PER_PAGE = 2;
     var ZOOM_WINDOW_NAME = 'VAS_SalesOrder';
@@ -111,25 +118,76 @@
 
         var $self = this;
         var $root = $('<div class="vas268-root">');
-        var $input, $results;
-        var $mask, $modal, $mHead, $mTitle, $mSub, $mBack, $mBody, $mFoot;
+        var $input, $clear, $results;
+        var $mask, $modal, $mHead, $mTitle, $mSub, $mBack, $mBody, $mFoot, $mClose;
 
         var SELF_ENDPOINT = 'VAS_268_GlobalSalesSearchWidget/';
+        // Per-instance suffix for the event namespace (Sr 8.28): when the dashboard
+        // re-creates a widget, disposing the OLD instance must not unbind the
+        // document/window handlers the NEW instance (same AD_UserHomeWidgetID) bound.
+        var instanceTag = 'i' + Math.random().toString(36).slice(2, 9);
 
         var searchTimer = null;
         var requestSequence = 0;
         var rows = [];
         var totalMatches = 0;
-        var isRecentState = true;
+        var isRecentState = false;   // "recent" list retired (Sr 7.1) - kept false
         var activeIndex = -1;
         var lastQuery = '';
 
         var lineState = null; // { lines, page, size }
         var zoomWindowId = 0;
 
-        function label(key, fallback) {
-            return VIS.Msg.getMsg(key);
+        var translatedTexts = null;
+
+        /** Loads every message key this widget uses with a single VIS.Msg.translate call. */
+        function loadMessages() {
+            var elements = [
+                'VAS_268_SearchPlaceholder', 'VAS_268_Clear', 'VAS_268_EscHint', 'VAS_268_Back', 'VAS_268_Close',
+                'VAS_268_Searching', 'VAS_268_SearchError', 'VAS_268_RecentAcrossSales', 'VAS_268_NoRecent',
+                'VAS_268_NoMatches', 'VAS_268_ViewAll', 'VAS_268_LineDrafted', 'VAS_268_LineVoided',
+                'VAS_268_LineDelivered', 'VAS_268_LinePartial', 'VAS_268_LineInProcess', 'VAS_268_DatePromised',
+                'VAS_268_SoValue', 'VAS_268_Warehouse', 'VAS_268_DeliveryStatus', 'VAS_268_SalesOrderLines',
+                'VAS_268_LinesSuffix', 'VAS_268_QtyOrderedSuffix', 'VAS_268_QtyShortSuffix', 'VAS_268_OpenRecord',
+                'VAS_268_ColLine', 'VAS_268_ColProduct', 'VAS_268_ColAttribute', 'VAS_268_ColUom',
+                'VAS_268_ColOrdered', 'VAS_268_ColDelivered', 'VAS_268_ColPending', 'VAS_268_ColInStock',
+                'VAS_268_ColRate', 'VAS_268_ColAmount', 'VAS_268_ColLineStatus', 'VAS_268_Showing', 'VAS_268_Of',
+                'VAS_268_PrevPage', 'VAS_268_NextPage',
+                'VAS_268_CatSalesOrder', 'VAS_268_CatCustomer', 'VAS_268_CatProduct', 'VAS_268_CatRepresentative',
+                'VAS_268_CatWarehouse', 'VAS_268_CatQuotation', 'VAS_268_CatDescription', 'VAS_268_CatOrderReference',
+                'VAS_268_CatLocation'
+            ];
+            try { translatedTexts = VIS.Msg.translate(VIS.Env.getCtx(), elements, true) || {}; }
+            catch (e) { translatedTexts = {}; }
         }
+
+        // A missing message key must never render raw ("[KEY]") - fall back to the English text.
+        function label(key, fallback) {
+            if (translatedTexts === null) { loadMessages(); }
+            var text = translatedTexts[key];
+            if (!text || text === key || String(text).charAt(0) === '[') { return fallback || key; }
+            return text;
+        }
+
+        // Server sends the search category in English; show it translated (unknown values pass through).
+        var CATEGORY_LABELS = {
+            'Sales order': ['VAS_268_CatSalesOrder', 'Sales order'],
+            'Customer': ['VAS_268_CatCustomer', 'Customer'],
+            'Product': ['VAS_268_CatProduct', 'Product'],
+            'Representative': ['VAS_268_CatRepresentative', 'Representative'],
+            'Warehouse': ['VAS_268_CatWarehouse', 'Warehouse'],
+            'Quotation': ['VAS_268_CatQuotation', 'Quotation'],
+            'Description': ['VAS_268_CatDescription', 'Description'],
+            'Order reference': ['VAS_268_CatOrderReference', 'Order reference'],
+            'Location': ['VAS_268_CatLocation', 'Location']
+        };
+        function categoryLabel(category) {
+            var entry = CATEGORY_LABELS[category];
+            return entry ? label(entry[0], entry[1]) : category;
+        }
+
+        // Browser culture drives every date / number format (window.navigator.language).
+        function lang() { return window.navigator.language; }
 
         function escapeHtml(value) {
             return String(value == null ? '' : value)
@@ -166,28 +224,49 @@
             return '';
         }
 
-        // Indian-numbering display convention (₹ x.xx Cr / ₹ x.xx L / grouped
-        // integer) - matches the design mock's fmtINR exactly (01-global-search.html).
-        function formatINR(value) {
-            var num = Number(value || 0);
-            if (num >= 1e7) { return '₹ ' + (num / 1e7).toFixed(2) + ' Cr'; }
-            if (num >= 1e5) { return '₹ ' + (num / 1e5).toFixed(2) + ' L'; }
-            return '₹ ' + Math.round(num).toLocaleString('en-IN');
-        }
-
         function formatNum(value) {
-            return Math.round(Number(value || 0)).toLocaleString('en-IN');
+            var num = Math.round(Number(value || 0));
+            try { return num.toLocaleString(lang()); } catch (e) { return String(num); }
         }
 
-        var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        // Sr 8.7: amounts in the order's (price list's) own currency, with that
+        // currency's precision - not a hard-coded rupee sign.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+function formatMoney(value, symbol, precision) {
+    var prec = (typeof precision === 'number' && precision >= 0) ? precision : 2;
+    var text;
+    try { text = Number(value || 0).toLocaleString(lang(), { minimumFractionDigits: prec, maximumFractionDigits: prec }); }
+    catch (e) { text = Number(value || 0).toFixed(prec); }
+    return symbol ? symbol + ' ' + text : text;
+}
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // Sr 7.6: quantities are in the line's selected UOM and can be fractional.
+       function formatQty(value) {
+    try { return Number(value || 0).toLocaleString(lang(), { maximumFractionDigits: 2 }); }
+    catch (e) { return String(Number(value || 0)); }
+}
+
+        // An attribute set instance with no values can still carry a description made
+        // of blanks or separators only (e.g. "-") - that is not an attribute value
+        // (same rule as VAS_203, Sr 8.2).
+        function hasAttributeValue(text) {
+            return !!text && /[^\s\-‐-―_.,:;()\[\]\/\\|]/.test(String(text));
+        }
+
+        //var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatDateShort(iso) {
             if (!iso) { return ''; }
-            var d = new Date(iso + 'T00:00:00');
+            // Take the yyyy-mm-dd part as a LOCAL date (no timezone shift); any time part is ignored.
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+            var d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(NaN);
             if (isNaN(d.getTime())) { return iso; }
-            return (d.getDate() < 10 ? '0' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+            try { return new Intl.DateTimeFormat(lang(), { day: '2-digit', month: 'short', year: 'numeric' }).format(d); }
+            catch (e) { return String(iso); }
         }
 
         this.Initalize = function () {
+            loadMessages();
             createWidget();
             createModal();
             bindEvents();
@@ -201,13 +280,15 @@
                     '<div class="vas268-box">' +
                         '<span class="vas268-icon">' + icon('search') + '</span>' +
                         '<input class="vas268-input" type="text" autocomplete="off" aria-label="' + escapeHtml(placeholder) + '" placeholder="' + escapeHtml(placeholder) + '">' +
-                        '<span class="vas268-kbd">' + escapeHtml(label('VAS_268_EscHint', 'Esc')) + '</span>' +
+                        '<button type="button" class="vas268-clear" tabindex="-1" hidden aria-label="' + escapeHtml(label('VAS_268_Clear', 'Clear')) + '" title="' + escapeHtml(label('VAS_268_Clear', 'Clear')) + '">' + icon('close') + '</button>' +
+                        // VAS163 2026-11-11: row 12 removed the "Esc" keyboard-hint badge (VAS_268_EscHint); Esc key still closes the results.
                     '</div>' +
                     '<div class="vas268-results" role="listbox"></div>' +
                 '</div>'
             );
 
             $input = $root.find('.vas268-input');
+            $clear = $root.find('.vas268-clear');
             $results = $root.find('.vas268-results');
         }
 
@@ -226,8 +307,8 @@
             $mSub = $('<div class="vas268-msub"></div>');
             $titleWrap.append($mTitle, $mSub);
             $htxt.append($mBack, $titleWrap);
-            var $closeBtn = $('<button type="button" class="vas268-xbtn" aria-label="' + escapeHtml(label('VAS_268_Close', 'Close')) + '">' + icon('close') + '</button>');
-            $mHead.append($htxt, $closeBtn);
+            $mClose = $('<button type="button" class="vas268-xbtn" aria-label="' + escapeHtml(label('VAS_268_Close', 'Close')) + '">' + icon('close') + '</button>');
+            $mHead.append($htxt, $mClose);
 
             $mBody = $('<div class="vas268-mbody"></div>');
             $mFoot = $('<div class="vas268-mfoot"></div>');
@@ -235,27 +316,54 @@
             $modal.append($mHead, $mBody, $mFoot);
             $mask.append($modal);
             $('body').append($mask);
-
-            $closeBtn.on('click', closeModal);
+            // The close button is (re)bound in bindEvents with the other handlers.
         }
 
+        // The line table of THIS instance's modal. Looked up inside its own body, never
+        // via document.getElementById: a modal left on <body> by an earlier instance
+        // (e.g. one the host re-created on "refresh all" without disposing) carries the
+        // same id and would be found first.
+        function lineTableEl() {
+            return $mBody ? $mBody.find('#vas268-linetbl')[0] : null;
+        }
+
+        /* Every handler is bound under one namespace and unbound first, so this can
+           run again at any time (Sr 8.28: refreshWidget re-runs it - if the host
+           strips jQuery handlers while re-laying out the mosaic, the search box and
+           the modal would otherwise stay dead until the page is reloaded). */
         function bindEvents() {
-            var ns = '.vas268-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas268-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
 
-            $input.on('focus', function () {
-                if ($input.val().trim().length < MIN_QUERY_LENGTH) { loadRecent(); }
-                else { scheduleSearch(); }
+            $input.off(ns);
+            $clear.off(ns);
+            $results.off(ns);
+            $mBody.off(ns);
+            $mClose.off(ns);
+            $(document).off(ns);
+            $(window).off(ns);
+
+            // Sr 7.1: nothing is listed on focus - results appear only once the user
+            // has typed a search; focusing again just re-opens an existing result list.
+            $input.on('focus' + ns, function () {
+                if ($input.val().trim().length >= MIN_QUERY_LENGTH && rows.length) { renderRows(); }
             });
-            $input.on('input', scheduleSearch);
-            $input.on('keydown', handleKeydown);
+            $input.on('input' + ns, function () { toggleClear(); scheduleSearch(); });
+            $input.on('keydown' + ns, handleKeydown);
 
-            $results.on('mousedown', '.vas268-ritem', function (event) {
+            // Sr 7.3: clear the entered search.
+            $clear.on('mousedown' + ns, function (event) { event.preventDefault(); });
+            $clear.on('click' + ns, function () {
+                clearSearch();
+                $input.focus();
+            });
+
+            $results.on('mousedown' + ns, '.vas268-ritem', function (event) {
                 event.preventDefault();
                 selectRow(Number($(this).attr('data-index')));
             });
-            $results.on('mousedown', '.vas268-rmore', function (event) {
+            $results.on('mousedown' + ns, '.vas268-rmore', function (event) {
                 event.preventDefault();
-                openSalesOrderList();
+                viewAllResults();
             });
 
             $(document).on('mousedown' + ns, function (event) {
@@ -271,10 +379,26 @@
                 if ($mask.hasClass('is-open')) { fitLineTable(); }
             });
 
-            $mBody.on('click', function (event) {
+            $mBody.on('click' + ns, function (event) {
                 var pageBtn = event.target.closest ? event.target.closest('[data-dir]') : null;
                 if (pageBtn) { turnLinePage(Number(pageBtn.getAttribute('data-dir'))); }
             });
+            $mClose.on('click' + ns, closeModal);
+        }
+
+        function toggleClear() {
+            $clear.prop('hidden', !$input.val().length);
+        }
+
+        function clearSearch() {
+            if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+            requestSequence += 1;          // drop any in-flight response
+            $input.val('');
+            lastQuery = '';
+            rows = [];
+            totalMatches = 0;
+            toggleClear();
+            closeResults();
         }
 
         function scheduleSearch() {
@@ -282,41 +406,24 @@
 
             var text = $input.val().trim();
             if (text.length < MIN_QUERY_LENGTH) {
+                // Sr 7.1: an empty / too-short box shows nothing (no default orders).
                 requestSequence += 1;
-                if (text.length === 0) { loadRecent(); }
-                else { closeResults(); }
+                rows = [];
+                closeResults();
                 return;
             }
 
-            searchTimer = setTimeout(function () { doSearch(text); }, DEBOUNCE_MS);
+            searchTimer = setTimeout(function () { doSearch(text, false); }, DEBOUNCE_MS);
         }
 
-        function loadRecent() {
-            var sequence = ++requestSequence;
-            isRecentState = true;
-            lastQuery = '';
-            renderState(label('VAS_268_Searching', 'Searching…'));
-
-            $.ajax({
-                url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetRecentSalesOrders',
-                type: 'GET', dataType: 'json', cache: false,
-                success: function (res) {
-                    if (sequence !== requestSequence) { return; }
-                    var parsed = parseResponse(res);
-                    if (parsed.Error) { renderState(label('VAS_268_SearchError', 'Search is unavailable right now. Try again in a moment.')); return; }
-                    rows = (parsed.Rows || []).map(normalizeRow);
-                    totalMatches = rows.length;
-                    activeIndex = rows.length ? 0 : -1;
-                    renderRows();
-                },
-                error: function () {
-                    if (sequence !== requestSequence) { return; }
-                    renderState(label('VAS_268_SearchError', 'Search is unavailable right now. Try again in a moment.'));
-                }
-            });
+        // Sr 7.4: "View all N results" lists every match for the typed text right
+        // here in the (scrollable) results dropdown instead of leaving the dashboard.
+        function viewAllResults() {
+            if (!lastQuery) { return; }
+            doSearch(lastQuery, true);
         }
 
-        function doSearch(text) {
+        function doSearch(text, all) {
             var sequence = ++requestSequence;
             isRecentState = false;
             lastQuery = text;
@@ -325,7 +432,7 @@
             $.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'SearchSalesOrders',
                 type: 'GET', dataType: 'json', cache: false,
-                data: { q: text, max: DROPDOWN_ROWS },
+                data: { q: text, max: all ? VIEW_ALL_ROWS : DROPDOWN_ROWS },
                 success: function (res) {
                     // Stale-response guard: a newer keystroke already fired.
                     if (sequence !== requestSequence) { return; }
@@ -335,6 +442,7 @@
                     totalMatches = Number(parsed.Total || rows.length);
                     activeIndex = rows.length ? 0 : -1;
                     renderRows();
+                    if (all) { $results.scrollTop(0); }
                 },
                 error: function () {
                     if (sequence !== requestSequence) { return; }
@@ -352,7 +460,8 @@
                 SalesOrderDate: row.SalesOrderDate || '',
                 CustomerName: row.CustomerName || '',
                 DocumentStatus: row.DocumentStatus || '',
-                OrderValue: Number(row.OrderValue) || 0
+                OrderValue: Number(row.OrderValue) || 0,
+                CurrencySymbol: row.CurrencySymbol || ''
             };
         }
 
@@ -386,14 +495,14 @@
             rows.forEach(function (row, index) {
                 if (!isRecentState && row.Category !== lastGroup) {
                     lastGroup = row.Category;
-                    html += '<div class="vas268-rgroup">' + escapeHtml(row.Category) + '</div>';
+                    html += '<div class="vas268-rgroup">' + escapeHtml(categoryLabel(row.Category)) + '</div>';
                 }
 
                 var secondary = [row.SalesOrderNumber, formatDateShort(row.SalesOrderDate), row.CustomerName, row.DocumentStatus]
                     .filter(function (part) { return part; }).join(' · ');
                 var primary = isRecentState ? row.SalesOrderNumber : row.MatchedText;
                 var tint = CATEGORY_TINT[row.Category] || '#F1F4F8';
-                var badgeLetter = isRecentState ? 'S' : (row.Category.charAt(0) || 'S');
+                var badgeLetter = isRecentState ? 'S' : (categoryLabel(row.Category).charAt(0) || 'S');
 
                 html += '<button type="button" class="vas268-ritem' + (index === activeIndex ? ' is-active' : '') + '" role="option" data-index="' + index + '">' +
                     '<span class="vas268-ico" style="background:' + tint + '">' + escapeHtml(badgeLetter) + '</span>' +
@@ -401,12 +510,12 @@
                         '<span class="vas268-t1" title="' + escapeHtml(primary) + '">' + escapeHtml(primary) + '</span>' +
                         '<span class="vas268-t2" title="' + escapeHtml(secondary) + '">' + escapeHtml(secondary) + '</span>' +
                     '</span>' +
-                    '<span class="vas268-t3">' + escapeHtml(formatINR(row.OrderValue)) + '</span>' +
+                    '<span class="vas268-t3">' + escapeHtml(formatMoney(row.OrderValue, row.CurrencySymbol)) + '</span>' +
                 '</button>';
             });
 
             if (!isRecentState && totalMatches > rows.length) {
-                var moreText = label('VAS_268_ViewAll', 'View all {n} results').replace('{n}', totalMatches);
+                var moreText = label('VAS_268_ViewAll', 'View all {n} results').replace('{n}', formatNum(totalMatches));
                 html += '<div class="vas268-rmore" role="button" tabindex="0">' + escapeHtml(moreText) + ' ' + icon('arrow') + '</div>';
             }
 
@@ -424,9 +533,9 @@
                 if (activeIndex >= 0 && rows[activeIndex]) {
                     event.preventDefault();
                     selectRow(activeIndex);
-                } else if (!isRecentState && totalMatches > 0) {
+                } else if (!isRecentState && totalMatches > rows.length) {
                     event.preventDefault();
-                    openSalesOrderList();
+                    viewAllResults();
                 }
                 return;
             }
@@ -449,16 +558,6 @@
             if (!row) { return; }
             closeResults();
             openOrderModal(row.SalesOrderId);
-        }
-
-        // Best-effort: opens the Sales Order window without pre-applying the typed
-        // search text (see the file header note on why a TabWhereClause
-        // reconstruction of the 9-category predicate is deliberately avoided).
-        function openSalesOrderList() {
-            closeResults();
-            if (!window.VAS || !VAS.ZoomUtil) { return; }
-            VAS.ZoomUtil.zoomToRecord('C_Order_ID', 0, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
-                .done(function (id) { if (id > 0) { zoomWindowId = id; } });
         }
 
         /* ============================================================
@@ -516,14 +615,12 @@
             $mTitle.text(order.SalesOrderNumber);
             $mSub.text([order.CustomerName, formatDateShort(order.SalesOrderDate), order.DocumentStatus].filter(function (p) { return p; }).join(' · '));
 
+            // Sr 8.8: Customer / SO date / Delivery mode / Document status cards removed
+            // (already in the subtitle). Sr 7.9: "Ship from" is now "Warehouse".
             var statsHtml = '<div class="vas268-mstats">' +
-                statTile(label('VAS_268_Customer', 'Customer'), order.CustomerName) +
-                statTile(label('VAS_268_SoDate', 'SO date'), formatDateShort(order.SalesOrderDate)) +
                 statTile(label('VAS_268_DatePromised', 'Date promised'), formatDateShort(order.DatePromised)) +
-                statTile(label('VAS_268_SoValue', 'SO value'), formatINR(order.OrderValue)) +
-                statTile(label('VAS_268_ShipFrom', 'Ship from'), order.WarehouseName) +
-                statTile(label('VAS_268_DeliveryMode', 'Delivery mode'), order.DeliveryMode) +
-                statTile(label('VAS_268_DocumentStatus', 'Document status'), order.DocumentStatus) +
+                statTile(label('VAS_268_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision)) +
+                statTile(label('VAS_268_Warehouse', 'Warehouse'), order.WarehouseName) +
                 statTile(label('VAS_268_DeliveryStatus', 'Delivery status'), order.DeliveryStatus) +
             '</div>';
 
@@ -531,21 +628,25 @@
 
             $mBody.html(statsHtml + secHtml + '<div class="vas268-mtwrap"><div class="vas268-mtbl" id="vas268-linetbl"></div></div>');
 
+            // Ordered / shortage totals count Item-type product lines only (Sr 7.11 /
+            // 8.1). Shortage = pending - on hand per line (Sr 8.3), never negative - the
+            // server states it in the line's UOM (QtyShort), since on hand is now in the
+            // product's base UOM (5-Nov Row 26).
             var qtyOrdered = 0, qtyShort = 0;
             lines.forEach(function (line) {
+                if (!line.IsItem) { return; }
                 qtyOrdered += Number(line.QtyOrdered) || 0;
-                var pending = Number(line.QtyPending) || 0;
-                var freeStock = Number(line.FreeStock) || 0;
-                if (pending > freeStock) { qtyShort += (pending - freeStock); }
+                qtyShort += Math.max(0, Number(line.QtyShort) || 0);
             });
 
-            lineState = { order: order, lines: lines, page: 0, size: MAX_LINES_PER_PAGE };
+            var showAttribute = lines.some(function (line) { return hasAttributeValue(line.AttributeText); });
+            lineState = { order: order, lines: lines, page: 0, size: MAX_LINES_PER_PAGE, showAttribute: showAttribute };
             drawLineTable();
 
-            var footNote = lines.length + ' ' + label('VAS_268_LinesSuffix', 'lines') +
-                ' · ' + formatNum(qtyOrdered) + ' ' + label('VAS_268_QtyOrderedSuffix', 'qty ordered') +
+            var footNote = formatNum(lines.length) + ' ' + label('VAS_268_LinesSuffix', 'lines') +
+                ' · ' + formatQty(qtyOrdered) + ' ' + label('VAS_268_QtyOrderedSuffix', 'qty ordered') +
                 ' · ' + order.DeliveryStatus +
-                (qtyShort > 0 ? ' · ' + formatNum(qtyShort) + ' ' + label('VAS_268_QtyShortSuffix', 'qty short of stock') : '');
+                (qtyShort > 0 ? ' · ' + formatQty(qtyShort) + ' ' + label('VAS_268_QtyShortSuffix', 'qty short of stock') : '');
 
             $mFoot.html(
                 '<span class="vas268-foot-note">' + escapeHtml(footNote) + '</span>' +
@@ -560,23 +661,36 @@
             requestAnimationFrame(function () { fitLineTable(); requestAnimationFrame(fitLineTable); });
         }
 
+        // 5-Nov Row 26: on hand is in the product's base UOM; its name is shown with the
+        // figure when the line was entered in another UOM.
+        function inStockText(line) {
+            var text = formatQty(line.FreeStock);
+            if (line.BaseUomName && line.BaseUomName !== line.UomName) { text += ' ' + line.BaseUomName; }
+            return text;
+        }
+
         function drawLineTable() {
-            var el = document.getElementById('vas268-linetbl');
+            var el = lineTableEl();
             if (!el || !lineState) { return; }
 
+            // Sr 8.2: the Attribute column is drawn only when at least one line of the
+            // order carries an attribute value (decided over ALL lines, not the page).
+            var showAttribute = !!lineState.showAttribute;
             var cols = [
-                { label: label('VAS_268_ColLine', 'Line'), w: .35, align: 'right' },
-                { label: label('VAS_268_ColProduct', 'Product'), w: 1.5 },
-                { label: label('VAS_268_ColAttribute', 'Attribute'), w: 1.1 },
-                { label: label('VAS_268_ColUom', 'UoM'), w: .5 },
-                { label: label('VAS_268_ColOrdered', 'Ordered'), w: .7, align: 'right' },
-                { label: label('VAS_268_ColDelivered', 'Delivered'), w: .7, align: 'right' },
-                { label: label('VAS_268_ColPending', 'Pending'), w: .7, align: 'right' },
-                { label: label('VAS_268_ColInStock', 'In stock'), w: .7, align: 'right' },
-                { label: label('VAS_268_ColRate', 'Rate'), w: .7, align: 'right' },
-                { label: label('VAS_268_ColAmount', 'Amount'), w: .9, align: 'right' },
-                { label: label('VAS_268_ColLineStatus', 'Line status'), w: 1 }
-            ];
+                { key: 'line', label: label('VAS_268_ColLine', 'Line'), w: .35, align: 'right' },
+                { key: 'product', label: label('VAS_268_ColProduct', 'Product'), w: 1.5 },
+                { key: 'attr', label: label('VAS_268_ColAttribute', 'Attribute'), w: 1.1 },
+                { key: 'uom', label: label('VAS_268_ColUom', 'UoM'), w: .5 },
+                { key: 'ordered', label: label('VAS_268_ColOrdered', 'Ordered'), w: .7, align: 'right' },
+                { key: 'delivered', label: label('VAS_268_ColDelivered', 'Delivered'), w: .7, align: 'right' },
+                { key: 'pending', label: label('VAS_268_ColPending', 'Pending'), w: .7, align: 'right' },
+                { key: 'instock', label: label('VAS_268_ColInStock', 'In stock'), w: .7, align: 'right' },
+                { key: 'rate', label: label('VAS_268_ColRate', 'Rate'), w: .8, align: 'right' },
+                { key: 'amount', label: label('VAS_268_ColAmount', 'Amount'), w: .9, align: 'right' },
+                { key: 'status', label: label('VAS_268_ColLineStatus', 'Line status'), w: 1 }
+            ].filter(function (c) { return showAttribute || c.key !== 'attr'; });
+            var cur = lineState.order.CurrencySymbol;
+            var prec = lineState.order.CurrencyPrecision;
             var tpl = cols.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
 
             var pages = Math.max(1, Math.ceil(lineState.lines.length / lineState.size));
@@ -589,32 +703,41 @@
             '</div>';
 
             var body = slice.map(function (line) {
-                var st = lineStatus(lineState.order, line);
+                // Delivered / pending / in-stock are shown for Item-type products only
+                // (Sr 7.11 / 8.1); charges and other product types show a dash.
+                var isItem = !!line.IsItem;
+                // 5-Nov Row 38: a line status only for Item-type product lines - blank
+                // for charges and other product types.
+                var st = isItem ? lineStatus(lineState.order, line) : null;
                 var cells = [
                     { v: String(line.LineNo), cls: 'vas268-c-std', align: 'right' },
-                    { v: line.ProductName, cls: 'vas268-c-prim' },
-                    { v: line.AttributeText, cls: 'vas268-c-std' },
-                    { v: line.UomName, cls: 'vas268-c-std' },
-                    { v: formatNum(line.QtyOrdered), cls: 'vas268-c-std', align: 'right' },
-                    { v: formatNum(line.QtyDelivered), cls: 'vas268-c-std', align: 'right' },
-                    { v: formatNum(line.QtyPending), cls: 'vas268-c-prim', align: 'right' },
-                    { v: formatNum(line.FreeStock), cls: (line.FreeStock < line.QtyPending ? 'vas268-c-short' : 'vas268-c-ok'), align: 'right' },
-                    { v: '₹ ' + formatNum(line.Rate), cls: 'vas268-c-std', align: 'right' },
-                    { v: formatINR(line.Amount), cls: 'vas268-c-emph', align: 'right' }
+                    { v: line.ProductName, cls: 'vas268-c-prim' }
                 ];
+                if (showAttribute) { cells.push({ v: hasAttributeValue(line.AttributeText) ? line.AttributeText : '', cls: 'vas268-c-std' }); }
+                cells = cells.concat([
+                    { v: line.UomName, cls: 'vas268-c-std' },
+                    { v: formatQty(line.QtyOrdered), cls: 'vas268-c-std', align: 'right' },
+                    { v: isItem ? formatQty(line.QtyDelivered) : '—', cls: 'vas268-c-std', align: 'right' },
+                    { v: isItem ? formatQty(line.QtyPending) : '—', cls: 'vas268-c-prim', align: 'right' },
+                    { v: isItem ? inStockText(line) : '—', cls: (isItem && Number(line.QtyShort) > 0 ? 'vas268-c-short' : 'vas268-c-ok'), align: 'right' },
+                    { v: formatMoney(line.Rate, cur, 2), cls: 'vas268-c-std', align: 'right' },
+                    { v: formatMoney(line.Amount, cur, prec), cls: 'vas268-c-emph', align: 'right' }
+                ]);
                 var rowHtml = cells.map(function (c, ci) {
                     return '<span class="vas268-cell' + (cols[ci].align === 'right' ? ' right' : '') + ' ' + c.cls + '" title="' + escapeHtml(c.v) + '">' + escapeHtml(c.v) + '</span>';
-                }).join('') + '<span class="vas268-cell"><span class="vas268-chip ' + st.cls + '" title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>';
+                }).join('') + (st
+                    ? '<span class="vas268-cell"><span class="vas268-chip ' + st.cls + '" title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>'
+                    : '<span class="vas268-cell"></span>');
                 return '<div class="vas268-mrow" style="grid-template-columns:' + tpl + '">' + rowHtml + '</div>';
             }).join('');
 
-            var showingLabel = label('VAS_268_Showing', 'Showing') + ' ' + (start + 1) + '–' + (start + slice.length) + ' ' + label('VAS_268_Of', 'of') + ' ' + lineState.lines.length;
+            var showingLabel = label('VAS_268_Showing', 'Showing') + ' ' + formatNum(start + 1) + '–' + formatNum(start + slice.length) + ' ' + label('VAS_268_Of', 'of') + ' ' + formatNum(lineState.lines.length);
 
             var foot = '<div class="vas268-mtfoot"><span class="vas268-helper">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas268-pager">' +
                         '<button type="button" class="vas268-pbtn" data-dir="-1"' + (lineState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_268_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas268-ptxt">' + (lineState.page + 1) + ' ' + escapeHtml(label('VAS_268_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<span class="vas268-ptxt">' + formatNum(lineState.page + 1) + ' ' + escapeHtml(label('VAS_268_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
                         '<button type="button" class="vas268-pbtn" data-dir="1"' + (lineState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_268_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
@@ -632,7 +755,7 @@
         // Sizes the line table's rows-per-page to the space actually left in the
         // modal body, so the body never grows an inner scrollbar (spec §7 / §9).
         function fitLineTable() {
-            var el = document.getElementById('vas268-linetbl');
+            var el = lineTableEl();
             if (!el || !lineState) { return; }
             var avail = el.clientHeight;
             if (avail < 40) { return; }
@@ -652,11 +775,22 @@
             lineState = null;
         }
 
-        // "Open Record" - navigates to the real Sales Order window positioned on
-        // this exact record, via the shared cross-window zoom helper
-        // (Prompt_Instructions "Scenario 2: Open Another Screen from Widget").
+        // "Open Record" (Sr 7.2) - navigates to the Sales Order record in the SAME tab.
+        // Hosted inside the Sales Order window (windowNo >= 0) the host's value-changed
+        // channel re-queries the window it is already in (TabWhereClause) - nothing new
+        // is opened (same pattern as VAS_078 / VAS_203). Only on the Home page, where
+        // there is no host window, the shared cross-window zoom helper is used.
         function openRecordInWindow(orderId) {
             closeModal();
+            if (!orderId) { return; }
+            if ($self.windowNo >= 0) {
+                $self.widgetFirevalueChanged({
+                    "TabWhereClause": "C_Order.C_Order_ID=" + Number(orderId),
+                    "TabLayout": "Y",
+                    "TabIndex": "0"
+                });
+                return;
+            }
             if (!window.VAS || !VAS.ZoomUtil) { return; }
             VAS.ZoomUtil.zoomToRecord('C_Order_ID', orderId, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
                 .done(function (id) { if (id > 0) { zoomWindowId = id; } });
@@ -665,14 +799,19 @@
         this.getRoot = function () { return $root; };
 
         this.disposeComponent = function () {
-            var ns = '.vas268-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas268-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
             $(document).off(ns);
             $(window).off(ns);
             if ($mask) { $mask.remove(); }
             $root.remove();
         };
 
-        this.refreshWidget = function () { /* stateless search widget - nothing to refresh */ };
+        // Stateless search widget - a refresh only re-binds the handlers (Sr 8.28) and
+        // re-attaches the modal shell if the host removed it from <body>.
+        this.refreshWidget = function () {
+            if (!$mask || !$.contains(document.body, $mask[0])) { createModal(); }
+            bindEvents();
+        };
     };
 
     VAS.VAS_268_GlobalSalesSearchWidget.prototype.widgetFirevalueChanged = function (value) {

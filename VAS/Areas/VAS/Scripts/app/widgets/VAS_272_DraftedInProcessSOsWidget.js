@@ -41,7 +41,7 @@
  *  5  | Figures unavailable                                                   | VAS_272_ErrorState
  *  6  | Total documents                                                       | VAS_272_StatTotalDocuments
  *  7  | Drafted                                                               | VAS_272_StatDrafted
- *  8  | In process                                                            | VAS_272_StatInProcess
+ *  8  | In Progress (Sr 8.22; was VAS_272_StatInProcess)                       | VAS_272_StatInProgress
  *  9  | Value                                                                 | VAS_272_StatValue
  * 10  | Documents                                                             | VAS_272_SectionHeading
  * 11  | newest first                                                          | VAS_272_NewestFirst
@@ -53,7 +53,7 @@
  * 17  | Value                                                                 | VAS_272_ColValue
  * 18  | Stage                                                                 | VAS_272_ColStage
  * 19  | Drafted                                                               | VAS_272_StageDrafted
- * 20  | In process                                                            | VAS_272_StageInProcess
+ * 20  | In Progress (Sr 8.22; was VAS_272_StageInProcess)                      | VAS_272_StageInProgress
  * 21  | Back                                                                  | VAS_272_Back
  * 22  | Close                                                                 | VAS_272_Close
  * 23  | Date promised                                                         | VAS_272_DatePromised
@@ -77,9 +77,10 @@
  * 41  | Delivered                                                             | VAS_272_DeliveryFull
  * 42  | Partially delivered                                                   | VAS_272_DeliveryPartial
  * 43  | Not delivered                                                         | VAS_272_DeliveryNone
- * 44  | Not applicable                                                        | VAS_272_DeliveryNA
+ * 44  | (retired - a Drafted order's delivery status is shown blank, Sr 8.27)  | VAS_272_DeliveryNA
  * 45  | Partly delivered                                                      | VAS_272_LinePartial
- * 46  | In process                                                            | VAS_272_LineInProcess
+ * 46  | In Progress (Sr 8.22; was VAS_272_LineInProcess)                       | VAS_272_LineInProgress
+ * --  | in progress (tile side label, was VAS_272_SideLabelLine2)             | VAS_272_SideLabelInProgress
  * 47  | Drafted                                                               | VAS_272_LineDrafted
  * 48  | Sales order                                                           | VAS_272_SalesOrderPrefix
  * 49  | lines                                                                 | VAS_272_LinesSuffix
@@ -95,8 +96,86 @@
 
 ; (function (VAS, $) {
 
+    /* Sales Order dashboard request queue (shared by VAS_270-289).
+       The dashboard starts ~20 widget calls at once on one login session and the server
+       answers the overflow with HTTP 500 ("request queue limit of the session exceeded").
+       GET calls are therefore run at most 3 at a time and retried (up to 2 times, with a
+       short back-off) when the server answers 500/503/0. The first widget file loaded
+       creates the singleton; every other widget reuses it. A failed card also gets a
+       Retry button so the user never has to close and re-open the screen. */
+    var VASSONet = window.__vasSONet = window.__vasSONet || (function () {
+        var MAX_PARALLEL = 3, MAX_RETRIES = 2, running = 0, waiting = [];
+
+        function pump() {
+            while (running < MAX_PARALLEL && waiting.length) { start(waiting.shift()); }
+        }
+
+        function start(job) {
+            running++;
+            var o = job.opts;
+            $.ajax($.extend({}, o, {
+                success: function () {
+                    running--;
+                    if (o.success) { o.success.apply(this, arguments); }
+                    pump();
+                },
+                error: function (xhr) {
+                    var self = this, args = arguments;
+                    running--;
+                    var st = xhr ? xhr.status : 0;
+                    if (job.tries < MAX_RETRIES && (st === 500 || st === 503 || st === 0) && xhr.statusText !== 'abort') {
+                        job.tries++;
+                        setTimeout(function () { waiting.push(job); pump(); }, 400 * job.tries + Math.floor(Math.random() * 300));
+                    } else if (o.error) {
+                        o.error.apply(self, args);
+                    }
+                    pump();
+                }
+            }));
+        }
+
+        function injectStyle() {
+            if (document.getElementById('vasso-retry-style')) { return; }
+            var st = document.createElement('style');
+            st.id = 'vasso-retry-style';
+            st.textContent = '.vasso-retry{position:absolute;right:10px;bottom:8px;z-index:3;border:1px solid currentColor;' +
+                'background:rgba(255,255,255,.85);color:#1a5fb4;border-radius:12px;padding:2px 12px;font-size:12px;' +
+                'line-height:18px;cursor:pointer}.vasso-retry:hover,.vasso-retry:focus{background:#fff;outline:2px solid #1a5fb4}';
+            document.head.appendChild(st);
+        }
+
+        return {
+            // GET calls are queued/retried; anything else (e.g. a POST that creates a record) runs untouched.
+            ajax: function (o) {
+                if (o && o.type && String(o.type).toUpperCase() !== 'GET') { return $.ajax(o); }
+                waiting.push({ opts: o, tries: 0 });
+                pump();
+            },
+            // Adds a Retry button to a widget root that is showing its error state.
+            retry: function ($root, widget) {
+                injectStyle();
+                $root.find('.vasso-retry').remove();
+                if ($root.css('position') === 'static') { $root.css('position', 'relative'); }
+                var text = '';
+                try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'VAS_SO_Retry'); } catch (e) { text = ''; }
+                if (!text || text === 'VAS_SO_Retry' || String(text).charAt(0) === '[') { text = 'Retry'; }
+                $('<button type="button" class="vasso-retry"></button>').text(text)
+                    .attr('title', text)
+                    .on('click', function (e) {
+                        e.stopPropagation();
+                        $(this).remove();
+                        widget.refreshWidget();
+                    })
+                    .appendTo($root);
+            }
+        };
+    })();
+
+
     var MAX_ROWS_PER_PAGE = 10;
     var MIN_ROWS_PER_PAGE = 2;
+    // VAS163 2026-11-11: Row 31 Sales Order window opened by the document number (as VAS_270/271).
+    var ZOOM_WINDOW_NAME = 'VAS_SalesOrder';
     var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     /* design.md §Widget Header / §Measurement Setup: keep --dash-inline-size on
@@ -130,17 +209,52 @@
         var $mask, $modal, $mHead, $mTitle, $mSub, $mBack, $mBody, $mFoot;
 
         var SELF_ENDPOINT = 'VAS_272_DraftedInProcessSOsWidget/';
+        var zoomWindowId = 0; // VAS163 2026-11-11: Row 31 cached Sales Order window id
+        // Per-instance event-namespace suffix (Sr 8.28): disposing an old instance must
+        // not unbind the window handlers of a re-created one with the same widget id.
+        var instanceTag = 'i' + Math.random().toString(36).slice(2, 9);
 
         var summary = null;           // last fetched GetSummary payload
+        var currency = { iso: '', symbol: '', precision: null }; // VAS163: base currency from GetSummary
         var summaryState = 'loading'; // 'loading' | 'ready' | 'error'
         var docsState = { page: 0, size: MAX_ROWS_PER_PAGE, total: 0, rows: [] };
         var lineState = null;         // { order, lines, page, size, tableId }
         var cfgStack = [];
         var currentCfg = null;
 
-        function label(key, fallback) {
-            return VIS.Msg.getMsg(key);
+        var translatedTexts = null;
+
+        /** Loads every message key this widget uses with a single VIS.Msg.translate call. */
+        function loadMessages() {
+            var elements = [
+                'VAS_272_Title', 'VAS_272_SideLabelLine1', 'VAS_272_SideLabelInProgress', 'VAS_272_ErrorState',
+                'VAS_272_ZeroState', 'VAS_272_Back', 'VAS_272_Close', 'VAS_272_LoadError',
+                'VAS_272_StatTotalDocuments', 'VAS_272_StatDrafted', 'VAS_272_StatInProgress', 'VAS_272_StatValue',
+                'VAS_272_SectionHeading', 'VAS_272_ColSoNo', 'VAS_272_SoDate', 'VAS_272_Customer',
+                'VAS_272_Representative', 'VAS_272_ColLines', 'VAS_272_ColValue', 'VAS_272_ColStage',
+                'VAS_272_Showing', 'VAS_272_Of', 'VAS_272_NewestFirst', 'VAS_272_PrevPage', 'VAS_272_NextPage',
+                'VAS_272_LineDrafted', 'VAS_272_DeliveryFull', 'VAS_272_LinePartial', 'VAS_272_LineInProgress',
+                'VAS_272_DatePromised', 'VAS_272_SoValue', 'VAS_272_ShipFrom', 'VAS_272_DeliveryMode',
+                'VAS_272_DocumentStatus', 'VAS_272_DeliveryStatus', 'VAS_272_SalesOrderLines',
+                'VAS_272_LinesSuffix', 'VAS_272_QtyOrderedSuffix', 'VAS_272_QtyShortSuffix',
+                'VAS_272_SalesOrderPrefix', 'VAS_272_ColLine', 'VAS_272_ColOrdered', 'VAS_272_ColPending',
+                'VAS_272_ColProduct', 'VAS_272_ColAttribute', 'VAS_272_ColUom', 'VAS_272_ColDelivered',
+                'VAS_272_ColInStock', 'VAS_272_ColRate', 'VAS_272_ColAmount', 'VAS_272_ColLineStatus'
+            ];
+            try { translatedTexts = VIS.Msg.translate(VIS.Env.getCtx(), elements, true) || {}; }
+            catch (e) { translatedTexts = {}; }
         }
+
+        // A missing message key must never render raw ("[KEY]") - fall back to the English text.
+        function label(key, fallback) {
+            if (translatedTexts === null) { loadMessages(); }
+            var text = translatedTexts[key];
+            if (!text || text === key || String(text).charAt(0) === '[') { return fallback || key; }
+            return text;
+        }
+
+        // Browser culture drives every date / number format (window.navigator.language).
+        function lang() { return window.navigator.language; }
 
         function escapeHtml(value) {
             return String(value == null ? '' : value)
@@ -172,33 +286,67 @@
 
         // Indian-numbering display convention (₹ x.xx Cr / ₹ x.xx L / grouped
         // integer), matching every other widget on this dashboard.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // Base (accounting-schema) currency sent by the server with the summary payload.
+        function applyCurrency(data) {
+            if (!data) { return; }
+            currency.iso = data.CurrencyIso || '';
+            currency.symbol = data.CurrencySymbol || '';
+            currency.precision = (typeof data.CurrencyPrecision === 'number') ? data.CurrencyPrecision : null;
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatINR(value) {
             var num = Number(value || 0);
-            if (num >= 1e7) { return '₹ ' + (num / 1e7).toFixed(2) + ' Cr'; }
-            if (num >= 1e5) { return '₹ ' + (num / 1e5).toFixed(2) + ' L'; }
-            return '₹ ' + Math.round(num).toLocaleString('en-IN');
+            var sym = currency.symbol || currency.iso || '';
+            var text = (num < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(num), currency.iso, currency.precision);
+            return sym ? sym + ' ' + text : text;
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatNum(value) {
-            return Math.round(Number(value || 0)).toLocaleString('en-IN');
+            return Math.round(Number(value || 0)).toLocaleString(window.navigator.language);
         }
 
+        // Sr 8.26: amounts in the order's (price list's) own currency and precision.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        function formatMoney(value, symbol, precision) {
+            var prec = (typeof precision === 'number' && precision >= 0) ? precision : 2;
+            var text = Number(value || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: prec, maximumFractionDigits: prec });
+            return symbol ? symbol + ' ' + text : text;
+        }
+
+        // Line quantities are in the selected UOM and can be fractional.
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        function formatQty(value) {
+            return Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 2 });
+        }
+
+        // A description made only of blanks / separators is not an attribute value (VAS_203 rule).
+        function hasAttributeValue(text) {
+            return !!text && /[^\s\-‐-―_.,:;()\[\]\/\\|]/.test(String(text));
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function parseIso(iso) {
-            if (!iso) { return null; }
-            var d = new Date(iso + 'T00:00:00');
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+            if (!m) { return null; }
+            var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
             return isNaN(d.getTime()) ? null : d;
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatDateShort(iso) {
             var d = parseIso(iso);
             if (!d) { return ''; }
-            return (d.getDate() < 10 ? '0' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()];
+            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short' });
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatDateFull(iso) {
             var d = parseIso(iso);
             if (!d) { return ''; }
-            return (d.getDate() < 10 ? '0' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
         function parseResponse(res) {
@@ -235,12 +383,21 @@
                     '</div>' +
                 '</button>'
             );
-            $tile.on('click', function () { openDocumentsModal(); });
             $root.append($tile);
+            bindTile();
+        }
+
+        /* Sr 8.28: (re)binds the tile click. Run on init AND on every refresh - after a
+           "refresh all" from the mosaic panel the host can strip jQuery handlers from
+           the widget's DOM (re-attaching the same nodes), which left a tile that
+           rendered fine but opened nothing. off() first keeps it to one handler. */
+        function bindTile() {
+            if (!$tile) { return; }
+            $tile.off('click.vas272').on('click.vas272', function () { openDocumentsModal(); });
         }
 
         function sideLabelHtml() {
-            return escapeHtml(label('VAS_272_SideLabelLine1', 'drafted ·')) + '<br/>' + escapeHtml(label('VAS_272_SideLabelLine2', 'in process'));
+            return escapeHtml(label('VAS_272_SideLabelLine1', 'drafted ·')) + '<br/>' + escapeHtml(label('VAS_272_SideLabelInProgress', 'in progress'));
         }
 
         function renderTile() {
@@ -261,6 +418,7 @@
             if (summaryState === 'error' || !summary) {
                 $val.removeClass().addClass('vas272-val error').text('—');
                 $meta.text(label('VAS_272_ErrorState', 'Figures unavailable'));
+                VASSONet.retry($root, $self);
                 $sideV.text('—');
                 $tile.attr('aria-disabled', 'true');
                 return;
@@ -275,7 +433,7 @@
                 return;
             }
 
-            var meta = formatINR(summary.TotalValue);
+            var meta = formatAmount(summary.TotalValue);
             $meta.attr('title', meta).text(meta);
         }
 
@@ -283,13 +441,13 @@
             summaryState = 'loading';
             renderTile();
 
-            $.ajax({
+            VASSONet.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetSummary',
                 type: 'GET', dataType: 'json', cache: false,
                 success: function (res) {
                     var parsed = parseResponse(res);
                     if (parsed.Error) { summaryState = 'error'; summary = null; }
-                    else { summaryState = 'ready'; summary = parsed; }
+                    else { summaryState = 'ready'; summary = parsed; applyCurrency(parsed); }
                     renderTile();
                     if (done) { done(!!summary); }
                 },
@@ -335,15 +493,41 @@
             $mBody.on('click', function (event) {
                 var pageBtn = event.target.closest ? event.target.closest('[data-dir]') : null;
                 if (pageBtn) { turnPage(pageBtn.getAttribute('data-table'), Number(pageBtn.getAttribute('data-dir'))); return; }
+                // VAS163 2026-11-11: Row 24 Back / Close buttons on the lines table's pager row.
+                var actBtn = event.target.closest ? event.target.closest('[data-mact]') : null;
+                if (actBtn) { if (actBtn.getAttribute('data-mact') === 'back') { backModal(); } else { closeModal(); } return; }
+                // VAS163 2026-11-11: Row 31 the document number opens that record on the Sales
+                // Order screen (same behaviour as VAS_270/271) instead of the preview pop-up.
                 var soBtn = event.target.closest ? event.target.closest('[data-so]') : null;
-                if (soBtn) { openRecordModal(Number(soBtn.getAttribute('data-so'))); return; }
+                if (soBtn) { openRecordInWindow(Number(soBtn.getAttribute('data-so'))); return; }
                 var linesBtn = event.target.closest ? event.target.closest('[data-lines]') : null;
                 if (linesBtn) { openLinesModal(Number(linesBtn.getAttribute('data-lines'))); return; }
             });
         }
 
+        /* VAS163 2026-11-11: Row 31 - copied from VAS_270/271 (5-Nov Row 41): navigates to the
+           Sales Order record in the SAME tab. Hosted inside the Sales Order window
+           (windowNo >= 0) the host's value-changed channel re-queries the window it is
+           already in (TabWhereClause); on the Home page the shared zoom helper opens the
+           Sales Order window. */
+        function openRecordInWindow(orderId) {
+            closeModal();
+            if (!orderId) { return; }
+            if ($self.windowNo >= 0) {
+                $self.widgetFirevalueChanged({
+                    "TabWhereClause": "C_Order.C_Order_ID=" + Number(orderId),
+                    "TabLayout": "Y",
+                    "TabIndex": "0"
+                });
+                return;
+            }
+            if (!window.VAS || !VAS.ZoomUtil) { return; }
+            VAS.ZoomUtil.zoomToRecord('C_Order_ID', orderId, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
+                .done(function (id) { if (id > 0) { zoomWindowId = id; } });
+        }
+
         function bindDocumentLevelEvents() {
-            var ns = '.vas272-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas272-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
 
             $(window).on('resize' + ns, function () {
                 if ($mask.hasClass('is-open')) { fitAllTables(); }
@@ -400,11 +584,13 @@
          * Documents list (top-level modal)
          * ============================================================ */
         function buildDocsCfg() {
-            return { title: label('VAS_272_Title', 'Drafted / In-Process SOs'), subtitle: formatINR(summary.TotalValue), size: '', render: renderDocumentsBody };
+            return { title: label('VAS_272_Title', 'Drafted / In-Process SOs'), subtitle: formatAmount(summary.TotalValue), size: '', render: renderDocumentsBody };
         }
 
         function openDocumentsModal() {
-            if (summaryState === 'error') { return; }
+            // Sr 8.28: never swallow the click - when the tile's last load failed
+            // (e.g. the request burst of a "refresh all"), the modal opens and loads
+            // the figures again instead of doing nothing.
             showLoading(label('VAS_272_Title', 'Drafted / In-Process SOs'));
 
             function loadAndShow() {
@@ -420,7 +606,7 @@
         }
 
         function fetchOrders(page, size, cb) {
-            $.ajax({
+            VASSONet.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetOrders',
                 type: 'GET', dataType: 'json', cache: false,
                 data: { page: page, size: size },
@@ -446,21 +632,24 @@
                 RepresentativeName: row.RepresentativeName || '',
                 LineCount: Number(row.LineCount) || 0,
                 OrderValue: Number(row.OrderValue) || 0,
+                CurrencySymbol: row.CurrencySymbol || '',
+                CurrencyPrecision: (row.CurrencyPrecision === null || row.CurrencyPrecision === undefined) ? 2 : Number(row.CurrencyPrecision),
                 StageCode: row.StageCode || '',
                 Stage: row.Stage || ''
             };
         }
 
+        // Sr 8.23: the Drafted badge is orange (was grey); In Progress keeps its tint.
         function stageChipClass(stageCode) {
-            return stageCode === 'IP' ? 'vas272-chip-prop' : 'vas272-chip-neutral';
+            return stageCode === 'IP' ? 'vas272-chip-prop' : 'vas272-chip-drafted';
         }
 
         function renderDocumentsBody() {
             var statsHtml = '<div class="vas272-mstats">' +
                 statTile(label('VAS_272_StatTotalDocuments', 'Total documents'), formatNum(summary.TotalCount)) +
                 statTile(label('VAS_272_StatDrafted', 'Drafted'), formatNum(summary.DraftedCount)) +
-                statTile(label('VAS_272_StatInProcess', 'In process'), formatNum(summary.InProcessCount)) +
-                statTile(label('VAS_272_StatValue', 'Value'), formatINR(summary.TotalValue)) +
+                statTile(label('VAS_272_StatInProgress', 'In Progress'), formatNum(summary.InProcessCount)) +
+                statTile(label('VAS_272_StatValue', 'Value'), formatAmount(summary.TotalValue)) +
             '</div>';
 
             var secHtml = '<div class="vas272-msec">' + escapeHtml(label('VAS_272_SectionHeading', 'Documents')) + '</div>';
@@ -504,20 +693,20 @@
                     cellHtml(row.CustomerName, 'vas272-c-prim'),
                     cellHtml(row.RepresentativeName || '—', 'vas272-c-std'),
                     cellHtml(formatNum(row.LineCount), 'vas272-c-std', 'right'),
-                    cellHtml(formatINR(row.OrderValue), 'vas272-c-emph', 'right'),
+                    cellHtml(formatMoney(row.OrderValue, row.CurrencySymbol, row.CurrencyPrecision), 'vas272-c-emph', 'right'),
                     '<span class="vas272-cell" title="' + escapeHtml(row.Stage) + '"><span class="vas272-chip ' + stageChipClass(row.StageCode) + '">' + escapeHtml(row.Stage) + '</span></span>'
                 ];
                 return '<div class="vas272-mrow" style="grid-template-columns:' + tpl + '">' + cells.join('') + '</div>';
             }).join('');
 
             var start = docsState.page * docsState.size;
-            var showingLabel = label('VAS_272_Showing', 'Showing') + ' ' + (docsState.total ? (start + 1) : 0) + '–' + (start + docsState.rows.length) + ' ' + label('VAS_272_Of', 'of') + ' ' + docsState.total + ' · ' + label('VAS_272_NewestFirst', 'newest first');
+            var showingLabel = label('VAS_272_Showing', 'Showing') + ' ' + formatNum(docsState.total ? (start + 1) : 0) + '–' + formatNum(start + docsState.rows.length) + ' ' + label('VAS_272_Of', 'of') + ' ' + formatNum(docsState.total) + ' · ' + label('VAS_272_NewestFirst', 'newest first');
 
             var foot = '<div class="vas272-mtfoot"><span class="vas272-helper">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas272-pager">' +
                         '<button type="button" class="vas272-pbtn" data-table="docs" data-dir="-1"' + (docsState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_272_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas272-ptxt">' + (docsState.page + 1) + ' ' + escapeHtml(label('VAS_272_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<span class="vas272-ptxt">' + formatNum(docsState.page + 1) + ' ' + escapeHtml(label('VAS_272_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
                         '<button type="button" class="vas272-pbtn" data-table="docs" data-dir="1"' + (docsState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_272_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
@@ -545,14 +734,14 @@
          * GetSalesOrderDetail fetch (order header + full line list).
          * ============================================================ */
         function lineStatus(order, line) {
-            if (order.DocumentStatusCode === 'DR') { return { text: label('VAS_272_LineDrafted', 'Drafted'), cls: 'vas272-chip-neutral' }; }
+            if (order.DocumentStatusCode === 'DR') { return { text: label('VAS_272_LineDrafted', 'Drafted'), cls: 'vas272-chip-drafted' }; }
             if (line.QtyDelivered >= line.QtyOrdered && line.QtyOrdered > 0) { return { text: label('VAS_272_DeliveryFull', 'Delivered'), cls: 'vas272-chip-info' }; }
             if (line.QtyDelivered > 0) { return { text: label('VAS_272_LinePartial', 'Partly delivered'), cls: 'vas272-chip-warn' }; }
-            return { text: label('VAS_272_LineInProcess', 'In process'), cls: 'vas272-chip-prop' };
+            return { text: label('VAS_272_LineInProgress', 'In Progress'), cls: 'vas272-chip-prop' };
         }
 
         function fetchOrderDetail(orderId, cb) {
-            $.ajax({
+            VASSONet.ajax({
                 url: VIS.Application.contextUrl + SELF_ENDPOINT + 'GetSalesOrderDetail',
                 type: 'GET', dataType: 'json', cache: false,
                 data: { id: orderId },
@@ -588,7 +777,7 @@
                 statTile(label('VAS_272_Customer', 'Customer'), order.CustomerName) +
                 statTile(label('VAS_272_SoDate', 'SO date'), formatDateFull(order.SalesOrderDate)) +
                 statTile(label('VAS_272_DatePromised', 'Date promised'), formatDateFull(order.DatePromised)) +
-                statTile(label('VAS_272_SoValue', 'SO value'), formatINR(order.OrderValue)) +
+                statTile(label('VAS_272_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision)) +
                 statTile(label('VAS_272_ShipFrom', 'Ship from'), order.WarehouseName) +
                 statTile(label('VAS_272_DeliveryMode', 'Delivery mode'), order.DeliveryMode) +
                 statTile(label('VAS_272_DocumentStatus', 'Document status'), order.DocumentStatus) +
@@ -600,30 +789,19 @@
             var secHtml = '<div class="vas272-msec">' + escapeHtml(label('VAS_272_SalesOrderLines', 'Sales order lines')) + '</div>';
             $mBody.html(soHeaderStats(order) + secHtml + '<div class="vas272-mtwrap"><div class="vas272-mtbl" id="vas272-linetbl-record"></div></div>');
 
-            lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas272-linetbl-record' };
+            lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas272-linetbl-record', showAttribute: lines.some(function (l) { return hasAttributeValue(l.AttributeText); }) };
             drawLineTable('vas272-linetbl-record');
 
-            $mFoot.html(lineFootHtml(order, lines));
-            $mFoot.find('#vas272-mback').on('click', backModal);
-            $mFoot.find('#vas272-mclose').on('click', closeModal);
+            // VAS163 2026-11-11: Row 24 no separate footer bar (buttons are on the pager row).
+            $mFoot.html('');
         }
 
-        function lineFootHtml(order, lines) {
-            var qtyOrdered = 0, qtyShort = 0;
-            lines.forEach(function (line) {
-                qtyOrdered += Number(line.QtyOrdered) || 0;
-                var pending = Number(line.QtyPending) || 0;
-                var freeStock = Number(line.FreeStock) || 0;
-                if (pending > freeStock) { qtyShort += (pending - freeStock); }
-            });
-            var footNote = lines.length + ' ' + label('VAS_272_LinesSuffix', 'lines') +
-                ' · ' + formatNum(qtyOrdered) + ' ' + label('VAS_272_QtyOrderedSuffix', 'qty ordered') +
-                ' · ' + order.DeliveryStatus +
-                (qtyShort > 0 ? ' · ' + formatNum(qtyShort) + ' ' + label('VAS_272_QtyShortSuffix', 'qty short of stock') : '');
-
-            return '<span class="vas272-foot-note">' + escapeHtml(footNote) + '</span>' +
-                '<span><button type="button" class="vas272-btn" id="vas272-mback">' + escapeHtml(label('VAS_272_Back', 'Back')) + '</button> ' +
-                '<button type="button" class="vas272-btn" id="vas272-mclose">' + escapeHtml(label('VAS_272_Close', 'Close')) + '</button></span>';
+        /* VAS163 2026-11-11: Row 24 the footer summary text is removed; Back / Close sit on
+           the table's "Showing x-y of n" / pager row (see drawLineTable). */
+        function lineActionsHtml() {
+            return '<span class="vas272-mtfoot-actions">' +
+                '<button type="button" class="vas272-btn" data-mact="back">' + escapeHtml(label('VAS_272_Back', 'Back')) + '</button>' +
+                '<button type="button" class="vas272-btn" data-mact="close">' + escapeHtml(label('VAS_272_Close', 'Close')) + '</button></span>';
         }
 
         function openLinesModal(orderId) {
@@ -644,29 +822,41 @@
         }
 
         function renderLinesBody(order, lines) {
+            // Sr 8.25: "Qty Ordered" / "Qty Pending" cards count Item-type product lines only.
             var qtyOrdered = 0, qtyPending = 0;
-            lines.forEach(function (l) { qtyOrdered += Number(l.QtyOrdered) || 0; qtyPending += Number(l.QtyPending) || 0; });
+            lines.forEach(function (l) {
+                if (!l.IsItem) { return; }
+                qtyOrdered += Number(l.QtyOrdered) || 0;
+                qtyPending += Number(l.QtyPending) || 0;
+            });
 
-            var breadcrumb = '<div class="vas272-polink">' + escapeHtml(label('VAS_272_SalesOrderPrefix', 'Sales order')) +
-                ' <button type="button" class="vas272-lnk" data-so="' + order.SalesOrderId + '">' + escapeHtml(order.SalesOrderNumber) + '</button>' +
-                ' · ' + escapeHtml(formatDateFull(order.SalesOrderDate)) + ' · ' + escapeHtml(order.DocumentStatus) + '</div>';
+            // VAS163 2026-11-11: Row 32 the "Sales order <no> · <date> · <status>" line above the
+            // summary cards is removed.
+            var breadcrumb = '';
 
             var stats = '<div class="vas272-mstats">' +
-                statTile(label('VAS_272_ColLine', 'Line') + 's', String(lines.length)) +
-                statTile(label('VAS_272_SoValue', 'SO value'), formatINR(order.OrderValue)) +
-                statTile(label('VAS_272_ColOrdered', 'Ordered'), formatNum(qtyOrdered)) +
-                statTile(label('VAS_272_ColPending', 'Pending'), formatNum(qtyPending)) +
+                statTile(label('VAS_272_ColLines', 'Lines'), formatNum(lines.length)) +
+                statTile(label('VAS_272_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision)) +
+                statTile(label('VAS_272_ColOrdered', 'Ordered'), formatQty(qtyOrdered)) +
+                statTile(label('VAS_272_ColPending', 'Pending'), formatQty(qtyPending)) +
             '</div>';
 
             var secHtml = '<div class="vas272-msec">' + escapeHtml(label('VAS_272_SalesOrderLines', 'Sales order lines')) + '</div>';
             $mBody.html(breadcrumb + stats + secHtml + '<div class="vas272-mtwrap"><div class="vas272-mtbl" id="vas272-linetbl-lines"></div></div>');
 
-            lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas272-linetbl-lines' };
+            lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas272-linetbl-lines', showAttribute: lines.some(function (l) { return hasAttributeValue(l.AttributeText); }) };
             drawLineTable('vas272-linetbl-lines');
 
-            $mFoot.html(lineFootHtml(order, lines));
-            $mFoot.find('#vas272-mback').on('click', backModal);
-            $mFoot.find('#vas272-mclose').on('click', closeModal);
+            // VAS163 2026-11-11: Row 24 no separate footer bar (buttons are on the pager row).
+            $mFoot.html('');
+        }
+
+        // VAS163 2026-11-11: Rows 33/58 on hand is in the product's base UOM and never negative;
+        // the base UOM name is shown with the figure when the line was entered in another UOM.
+        function inStockText(line) {
+            var text = formatQty(Math.max(0, Number(line.FreeStock) || 0));
+            if (line.BaseUomName && line.BaseUomName !== line.UomName) { text += ' ' + line.BaseUomName; }
+            return text;
         }
 
         var LINE_COLS = [
@@ -687,42 +877,54 @@
             var el = document.getElementById(tableId);
             if (!el || !lineState) { return; }
 
-            var tpl = LINE_COLS.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
+            // The Attribute column is shown only when some line has an attribute value.
+            var showAttribute = !!lineState.showAttribute;
+            var cols = LINE_COLS.filter(function (c) { return showAttribute || c.key !== 'attr'; });
+            var cur = lineState.order.CurrencySymbol;
+            var prec = lineState.order.CurrencyPrecision;
+
+            var tpl = cols.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
             var pages = Math.max(1, Math.ceil(lineState.lines.length / lineState.size));
             if (lineState.page > pages - 1) { lineState.page = pages - 1; }
             var start = lineState.page * lineState.size;
             var slice = lineState.lines.slice(start, start + lineState.size);
 
             var head = '<div class="vas272-mrow vas272-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                LINE_COLS.map(function (c) { return '<span class="vas272-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                cols.map(function (c) { return '<span class="vas272-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = slice.map(function (line) {
                 var st = lineStatus(lineState.order, line);
+                // Delivered / pending / in stock only for Item-type products (Sr 8.25).
+                var isItem = !!line.IsItem;
                 var cells = [
                     cellHtml(String(line.LineNo), 'vas272-c-std', 'right'),
                     cellHtml(line.ProductName, 'vas272-c-prim'),
-                    cellHtml(line.AttributeText, 'vas272-c-std'),
+                    showAttribute ? cellHtml(hasAttributeValue(line.AttributeText) ? line.AttributeText : '', 'vas272-c-std') : '',
                     cellHtml(line.UomName, 'vas272-c-std'),
-                    cellHtml(formatNum(line.QtyOrdered), 'vas272-c-std', 'right'),
-                    cellHtml(formatNum(line.QtyDelivered), 'vas272-c-std', 'right'),
-                    cellHtml(formatNum(line.QtyPending), 'vas272-c-prim', 'right'),
-                    cellHtml(formatNum(line.FreeStock), (line.FreeStock < line.QtyPending ? 'vas272-c-short' : 'vas272-c-ok'), 'right'),
-                    cellHtml('₹ ' + formatNum(line.Rate), 'vas272-c-std', 'right'),
-                    cellHtml(formatINR(line.Amount), 'vas272-c-emph', 'right')
+                    cellHtml(formatQty(line.QtyOrdered), 'vas272-c-std', 'right'),
+                    cellHtml(isItem ? formatQty(line.QtyDelivered) : '—', 'vas272-c-std', 'right'),
+                    cellHtml(isItem ? formatQty(line.QtyPending) : '—', 'vas272-c-prim', 'right'),
+                    // VAS163 2026-11-11: Rows 33/58 base UOM, never negative; shortage judged by the server in the line's UOM.
+                    cellHtml(isItem ? inStockText(line) : '—', (isItem && Number(line.QtyShort) > 0 ? 'vas272-c-short' : 'vas272-c-ok'), 'right'),
+                    cellHtml(formatMoney(line.Rate, cur, 2), 'vas272-c-std', 'right'),
+                    cellHtml(formatMoney(line.Amount, cur, prec), 'vas272-c-emph', 'right')
                 ].join('') + '<span class="vas272-cell"><span class="vas272-chip ' + st.cls + '" title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>';
                 return '<div class="vas272-mrow" style="grid-template-columns:' + tpl + '">' + cells + '</div>';
             }).join('');
 
-            var showingLabel = label('VAS_272_Showing', 'Showing') + ' ' + (lineState.lines.length ? (start + 1) : 0) + '–' + (start + slice.length) + ' ' + label('VAS_272_Of', 'of') + ' ' + lineState.lines.length;
+            var showingLabel = label('VAS_272_Showing', 'Showing') + ' ' + formatNum(lineState.lines.length ? (start + 1) : 0) + '–' + formatNum(start + slice.length) + ' ' + label('VAS_272_Of', 'of') + ' ' + formatNum(lineState.lines.length);
 
+            // VAS163 2026-11-11: Row 24 Back / Close on the right of the pager row.
             var foot = '<div class="vas272-mtfoot"><span class="vas272-helper">' + escapeHtml(showingLabel) + '</span>' +
+                '<span class="vas272-mtfoot-right">' +
                 (pages > 1 ?
                     '<span class="vas272-pager">' +
                         '<button type="button" class="vas272-pbtn" data-table="lines" data-dir="-1"' + (lineState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_272_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas272-ptxt">' + (lineState.page + 1) + ' ' + escapeHtml(label('VAS_272_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<span class="vas272-ptxt">' + formatNum(lineState.page + 1) + ' ' + escapeHtml(label('VAS_272_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
                         '<button type="button" class="vas272-pbtn" data-table="lines" data-dir="1"' + (lineState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_272_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
-                    '</span>' : '<span></span>') +
+                    '</span>' : '') +
+                lineActionsHtml() + '</span>' +
             '</div>';
 
             el.innerHTML = head + '<div class="vas272-mbody-rows">' + body + '</div>' + foot;
@@ -767,6 +969,7 @@
         }
 
         this.Initalize = function () {
+            loadMessages();
             createWidget();
             createModal();
             bindDocumentLevelEvents();
@@ -776,14 +979,21 @@
         this.getRoot = function () { return $root; };
 
         this.disposeComponent = function () {
-            var ns = '.vas272-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
+            var ns = '.vas272-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget') + '-' + instanceTag;
             $(document).off(ns);
             $(window).off(ns);
             if ($mask) { $mask.remove(); }
             $root.remove();
         };
 
-        this.refreshWidget = function () { loadSummary(); };
+        // Sr 8.28: a refresh also re-arms the tile and re-creates the modal shell if
+        // the host removed it, so the widget stays clickable after "refresh all".
+        this.refreshWidget = function () {
+            if (!$mask || !$.contains(document.body, $mask[0])) { createModal(); }
+            if ($tile && !$.contains($root[0], $tile[0])) { $root.append($tile); }
+            bindTile();
+            loadSummary();
+        };
     };
 
     VAS.VAS_272_DraftedInProcessSOsWidget.prototype.widgetFirevalueChanged = function (value) {

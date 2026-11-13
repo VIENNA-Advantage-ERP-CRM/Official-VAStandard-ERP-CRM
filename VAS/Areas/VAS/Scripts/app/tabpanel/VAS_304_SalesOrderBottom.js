@@ -90,6 +90,13 @@
  *                        - CSS: "..." white (explicit fill) when empty, light blue with
  *                          values; no grey field wrappers; captions black in the
  *                          view-only modal.
+ *   VAI163   2026-10-08  Picking a different product / charge clears the line's UOM
+ *                        (commitCatalogItem) so the callout applies the new item's own
+ *                        default unit (Sales UOM, else primary) instead of keeping the
+ *                        previous product's.
+ *   VAI163   2026-10-09  Price is locked on a saved product line of a release against a
+ *                        price-controlled blanket order (IsBlanketPriceFixed), which the
+ *                        framework would refuse to save ("PriceCantChange").
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -546,6 +553,9 @@
                     render();
                     if ($root && $root[0]) $root.scrollTop(0);
                     refreshSummary();
+                    // Loaded while another user's document action holds the order: say why
+                    // the lines are read-only (not again on a page change).
+                    if (!isPageChange && parent && parent.IsProcessingByOther) showLockedByOtherToast();
                 },
                 error: function (err) {
                     console.log(err);
@@ -1082,6 +1092,9 @@
            When false the whole panel is read-only: no Add / Save / Delete and no cell edit. */
         function panelEditable() {
             if (!parent) return false;
+            // Another user's document action holds the order (C_Order.Processing = 'Y',
+            // 26-Oct-2026): read-only until it finishes, whatever DocStatus still reads.
+            if (parent.IsProcessingByOther) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
@@ -1174,6 +1187,14 @@
                 moreOpenEditable = false;
                 closeDialogs(); render();
             }
+            applyLockState();
+            checkProcessingLock();
+        }
+
+        /* Repaints on a real lock transition. The "no longer editable" notice is shown
+           ONLY when another user's document action has locked the order (C_Order.Processing
+           = 'Y', 26-Oct-2026) - the user's own Complete / Close / Void needs no telling. */
+        function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
             // Any open dialog was built against the previous state (the "..." modal's
@@ -1182,10 +1203,39 @@
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
             render();                                // rebuilds rows + toolbar for the new state
-            if (locked) {
-                showToast(docMsg("VAS_107_DocLockedNow",
-                    "This {0} is no longer editable - the lines are now read-only"));
-            }
+            if (locked && parent.IsProcessingByOther) showLockedByOtherToast();
+        }
+        function showLockedByOtherToast() {
+            showToast(docMsg("VAS_107_DocLockedNow",
+                "This {0} is no longer editable - the lines are now read-only"));
+        }
+
+        /* C_Order.Processing is not on the tab, so on a data-status event (refresh,
+           navigation, save) the server is asked whether another user's processing now
+           holds the order. Debounced, skipped while the header has unsaved edits, and a
+           stale answer (newer check, other order) is dropped. */
+        var lockCheckTimer = null, lockCheckSeq = 0;
+        function checkProcessingLock() {
+            if (!parent || !(parent.C_Order_ID > 0) || isHeaderDirty()) return;
+            clearTimeout(lockCheckTimer);
+            lockCheckTimer = setTimeout(function () {
+                var id = parent && parent.C_Order_ID;
+                if ($self._disposed || !(id > 0)) return;
+                var mySeq = ++lockCheckSeq;
+                $.ajax({
+                    url: VIS.Application.contextUrl + "VAS_304_SalesOrderBottom/GetProcessingLock",
+                    type: "GET", dataType: "json", data: { C_Order_ID: id },
+                    success: function (raw) {
+                        if (mySeq !== lockCheckSeq || !parent || parent.C_Order_ID !== id) return;
+                        var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
+                        v = (v === true);
+                        if (!!parent.IsProcessingByOther === v) return;
+                        parent.IsProcessingByOther = v;
+                        applyLockState();
+                    },
+                    error: function (err) { if (window.console) console.log(err); }
+                });
+            }, 300);
         }
         /* True when a header value the panel was loaded against now reads differently on
            the hosting tab - the tab sitting on the very record the panel shows:
@@ -1207,10 +1257,9 @@
                 // A blanket may be set OR cleared, so 0 on either side is a real value here.
                 if (idChanged(t, "C_Order_Blanket", +(parent.C_Order_Blanket || lg.C_Order_Blanket || 0), true)) return true;
                 if (flagChanged(t, "IsDropShip", !!parent.IsDropShip)) return true;
-                // NOT C_Order.IsTaxIncluded: the panel follows the PRICE LIST's flag, and the
-                // order's own copy can legitimately disagree with it (see renderTotals) - a
-                // permanent mismatch would re-fetch on every tab event. A price-list change
-                // is caught by M_PriceList_ID above.
+                // The panel follows the ORDER's own Prices-Include-Tax flag (C_Order.IsTaxIncluded,
+                // 21-Oct-2026, no longer the price list's), so a change of it re-fetches.
+                if (flagChanged(t, "IsTaxIncluded", !!parent.IsTaxIncluded)) return true;
                 return false;
             } catch (e) { return false; }
         }
@@ -1500,7 +1549,14 @@
                 setTimeout(function () { $inp.focus(); if (opts.amount) $inp.select(); }, 0);
             } else {
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
-                wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
+                // Price fixed by the blanket order: shown locked, with the reason on hover.
+                var priceLocked = field === "price" && blanketPriceFixed(line);
+                var $disp = dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
+                if (priceLocked) {
+                    $disp.attr("title", lbl("VAS_107_BlanketPriceLocked", "Price is fixed by the blanket order"));
+                    cell.attr("title", $disp.attr("title"));   // a disabled input shows no tooltip of its own
+                }
+                wrap.append($disp);
             }
             return cell;
         }
@@ -1695,8 +1751,10 @@
             // X = Cancel (discard; a plain close when view-only), Done = commit (a plain
             // close when view-only). One footer button in both modes.
             var footerBtn = '<button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="close-more">' + esc(lbl("VAS_107_Done", "Done")) + "</button>";
-            var lockNote = isRO
-                ? '<div class="vas-so304-more-note" role="status">' + esc(lbl("VAS_107_DocLockedViewOnly", "View only – this document is no longer editable.")) + "</div>"
+            // The "View only" note at the bottom shows on a Completed / Closed order only (23-Oct-2026).
+            var lockSt = docStatusNow();
+            var lockNote = (isRO && (lockSt === "CO" || lockSt === "CL"))
+                ? '<div class="vas-so304-more-note" role="status">' + esc(lbl("VAS_107_DocViewOnly", "View only - this document is no longer editable")) + "</div>"
                 : "";
             $dialog.html(
                 '<header class="vas-so304-dialog__header"><div class="vas-so304-dialog__header-row">' +
@@ -2234,6 +2292,16 @@
 
         function commitCatalogItem(line, item) {
             var v = line.values, d = line.display;
+            // A DIFFERENT product / charge brings its own default unit (08-Oct-2026): the
+            // server callout keeps any C_UOM_ID it is sent, so switching a Litre product
+            // for an Each one used to leave the line in Litre. Clear the unit (and the old
+            // product's base quantity) so the callout picks the new item's Sales UOM, else
+            // its primary unit. Re-picking the same item keeps a unit the user chose.
+            var prevId = item.Kind === "C" ? v.C_Charge_ID : v.M_Product_ID;
+            if (!sameVal(prevId, item.RecordId)) {
+                v.C_UOM_ID = 0; d.uomName = "";
+                v.QtyOrdered = v.QtyEntered;
+            }
             if (item.Kind === "C") {
                 v.C_Charge_ID = item.RecordId; v.M_Product_ID = 0; v.M_AttributeSetInstance_ID = 0;
                 d.chargeName = item.DisplayName; d.productName = ""; d.hasAttributeSet = false; d.attrName = "";
@@ -2683,8 +2751,14 @@
             }
             // QtyEntered/QtyOrdered must remain editable whenever the panel is editable;
             // the DB ReadOnlyLogic (e.g. @Processed@=Y) is guarded at the header level
-            // by panelEditable() in startEdit, so we skip column-level locking here.
-            if (col === "QtyEntered" || col === "QtyOrdered") return false;
+            // by panelEditable() in startEdit, so we skip column-level locking here -
+            // except on a Contract line (19-Oct-2026): its quantity follows the contract
+            // (cycles x quantity per cycle), so it is read-only while Contract is ticked.
+            if (col === "QtyEntered" || col === "QtyOrdered") return isContractLine(line);
+            // A saved product line of a release against a price-controlled blanket order
+            // (VAS_ControlType PRC / PAQ) keeps its price: MOrderLine.BeforeSave refuses the
+            // update with "PriceCantChange" otherwise (09-Oct-2026).
+            if (col === "PriceEntered" && blanketPriceFixed(line)) return true;
             var m = columnMeta[col];
             if (!m) return false;
             if (m.IsReadOnly) return true;
@@ -2694,7 +2768,21 @@
             if (m.IsUpdateable === false && line && line.values && (+line.values.C_OrderLine_ID || 0) > 0) return true;
             return !!(m.ReadOnlyLogic && evalLogic(line, m.ReadOnlyLogic));
         }
+        /* The line's Contract box (IsContract) is ticked. A saved line's bag holds 'Y' /
+           'N'; the modal's checkbox writes a boolean. */
+        function isContractLine(line) {
+            if (!line || !line.values) return false;
+            var v = lineVal(line, "IsContract");
+            return v === true || v === "Y" || v === "true";
+        }
         var FIELD_COL = { product: "M_Product_ID", charge: "C_Charge_ID", uom: "C_UOM_ID", tax: "C_Tax_ID", quantity: "QtyEntered", price: "PriceEntered", description: "Description" };
+        /* The server's IsBlanketPriceFixed (release document, blanket order PRC / PAQ),
+           for a SAVED PRODUCT line - the framework forces a new line's price from the
+           blanket itself and does not check charge lines. */
+        function blanketPriceFixed(line) {
+            return !!(parent && parent.IsBlanketPriceFixed) && !!(line && line.values)
+                && (+line.values.C_OrderLine_ID || 0) > 0 && (+line.values.M_Product_ID || 0) > 0;
+        }
         function fieldReadOnly(line, field) {
             var col = FIELD_COL[field];
             return col ? isColumnReadOnly(line, col) : false;
@@ -2750,6 +2838,13 @@
                 // tuple defaulting to SHOW. Login/global gates fail CLOSED when absent.
                 return "";
             }
+            // @ProductType@ (e.g. the Contract box's ReadOnlyLogic) is the window's
+            // product-callout value: the panel keeps it in line._productType, set on every
+            // product pick. A line not saved yet has no ProductType in its bag, so the token
+            // read "" and the Contract box stayed locked for a service product until the
+            // line was saved (19-Oct-2026); a saved line's bag can also be stale after a
+            // product change. _productType is right in both cases.
+            if (key.toLowerCase() === "producttype" && line && line._productType !== undefined) return String(line._productType || "");
             var rv = lineVal(line, key);
             if (rv !== undefined && rv !== null && rv !== "") return String(rv);
             switch (key) {
@@ -3659,6 +3754,7 @@
             // in place: they appear under the checkbox, and disappear when it is cleared.
             if (String(col).toLowerCase() === "iscontract") {
                 refreshMoreDialog(line);
+                render();   // the grid's Qty cell locks / unlocks with the box (isContractLine)
                 return;
             }
             if (m && m.Callout) {
@@ -4847,12 +4943,19 @@
            single toast - so every failing record in a multi-row save is flagged in place.
            Falls back to the first row (then a toast) for a batch-level error with no per-line
            mapping. */
+        /* A save error the server sends as a message KEY (FriendlySaveError's
+           VAS_304_PriceCantbeChanged) is shown through VIS.Msg; any other text is as it came. */
+        function saveErrorText(msg) {
+            if (!msg) return lbl("VAS_107_SaveFailed", "Save failed");
+            if (msg === "VAS_304_PriceCantbeChanged") return lbl(msg, "Price Can't be Changed.");
+            return msg;
+        }
         function showServerSaveErrors(batch, res) {
             var errs = (res && res.LineErrors) || [];
             var mapped = 0;
             for (var i = 0; i < errs.length; i++) {
                 var l = findBatchLine(batch, errs[i]);
-                if (l) { l._error = errs[i].Message || lbl("VAS_107_SaveFailed", "Save failed"); mapped++; }
+                if (l) { l._error = saveErrorText(errs[i].Message); mapped++; }
             }
             if (!mapped) {
                 // No per-line info (e.g. a batch-level exception) - still show it in place on

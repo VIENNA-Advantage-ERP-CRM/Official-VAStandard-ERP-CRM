@@ -8,6 +8,30 @@
 
 ; (function (VAS, $) {
 
+    // Material Transfer window (new name first, legacy name as the zoom fallback).
+    var TRANSFER_ZOOM_WINDOW_NEW = 'VAS_MaterialTransfer';
+    var TRANSFER_ZOOM_WINDOW_OLD = 'Material Transfer';
+
+    // Material Transfer Confirmation window (M_MovementConfirm) - where Open Record goes.
+    var CONFIRM_ZOOM_WINDOW_NEW = 'VAS_MoveConfirmation';
+    var CONFIRM_ZOOM_WINDOW_OLD = 'Material Transfer Confirmation';
+
+    // The number shown for a pending item is the confirmation's own document number; the
+    // transfer's number stands in only when no open confirmation was found.
+    function confirmNo(tr) {
+        return (tr && (tr.ConfirmNo || tr.TransferNo)) || '—';
+    }
+
+    // The Material Transfer's own document number, as a link to that transfer.
+    function transferLink(tr) {
+        if (!tr || !tr.TransferNo || !tr.TransferID) { return ''; }
+        return '<button type="button" class="vas-172-mtlink" title="' + escapeHtml(lbl('VAS_172_MaterialTransfer', 'Material Transfer')) + '">' +
+            escapeHtml(tr.TransferNo) + '</button>';
+    }
+
+    // Longest Description the line takes (the controller truncates to the same).
+    var DESCRIPTION_MAX = 255;
+
     function ensureDashInlineSizeVar($el) {
         if (window.__vasDashInlineSizeObserver) { return; }
         if (typeof ResizeObserver === 'undefined') { return; }
@@ -21,8 +45,13 @@
         write();
     }
 
+    // A message the framework does not know comes back empty, as the key, or as "[key]" - in
+    // any of those cases the English fallback is what the user must see.
     function lbl(key, fallback) {
-        return VIS.Msg.getMsg(key);
+        var t = '';
+        try { t = VIS.Msg.getMsg(key); } catch (e) { t = ''; }
+        if (t && String(t).charAt(0) !== '[' && t !== key) { return t; }
+        return (fallback !== undefined) ? fallback : key;
     }
 
     function escapeHtml(v) {
@@ -31,15 +60,26 @@
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     }
 
+    // Quantities are shown without floating-point noise (0.1 + 0.2 must read 0.3).
+    function fmtQty(n) {
+        var v = Number(n);
+        if (isNaN(v)) { return '0'; }
+        return String(parseFloat(v.toFixed(6)));
+    }
+
+    function roundQty(n) { return parseFloat(Number(n).toFixed(6)); }
+
     function monthNames() {
         return lbl('VAS_172_Months', 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec').split(',');
     }
 
+    // VAS163 2026-11-10: browser locale (6-Nov retest2).
     function formatDate(iso) {
         if (!iso) { return '—'; }
-        var d = new Date(iso);
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+        var d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(iso);
         if (isNaN(d)) { return iso; }
-        return d.getDate() + ' ' + monthNames()[d.getMonth()] + ' ' + d.getFullYear();
+        return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
     }
 
     // ===== NEW CODE START — currency format (agent C06, 2026-08-19) =====
@@ -74,17 +114,54 @@
 
     function deriveLineStatus(confirmed, target) {
         if (confirmed === null || confirmed === undefined) {
-            return { status: 'Pending', cls: 'vas-172-pill--amber', text: lbl('VAS_172_Pending') };
+            return { status: 'Pending', cls: 'vas-172-pill--amber', text: lbl('VAS_172_Pending', 'Pending') };
         }
         var c = Number(confirmed);
         var t = Number(target);
         if (c === t) {
-            return { status: 'Matched', cls: 'vas-172-pill--ok', text: lbl('VAS_172_Matched') };
+            return { status: 'Matched', cls: 'vas-172-pill--ok', text: lbl('VAS_172_Matched', 'Matched') };
         } else if (c < t) {
-            return { status: 'Short', cls: 'vas-172-pill--bad', text: lbl('VAS_172_Short') + ' (' + (t - c) + ')' };
+            return { status: 'Short', cls: 'vas-172-pill--bad', text: lbl('VAS_172_Short', 'Short') + ' (' + fmtQty(t - c) + ')' };
         } else {
-            return { status: 'Over', cls: 'vas-172-pill--amber', text: lbl('VAS_172_Over') + ' (+' + (c - t) + ')' };
+            return { status: 'Over', cls: 'vas-172-pill--amber', text: lbl('VAS_172_Over', 'Over') + ' (+' + fmtQty(c - t) + ')' };
         }
+    }
+
+    // Quantity precision: the UOM's StdPrecision decides how many decimals may be typed
+    // (0 = whole numbers only). Anything else typed is stripped.
+    function sanitizeQty(raw, prec) {
+        var s = String(raw == null ? '' : raw).replace(/[^0-9.]/g, '');
+        var dot = s.indexOf('.');
+        if (prec <= 0) { return dot >= 0 ? s.substring(0, dot) : s; }
+        if (dot >= 0) {
+            s = s.substring(0, dot + 1) + s.substring(dot + 1).replace(/\./g, '').substring(0, prec);
+        }
+        return s;
+    }
+
+    function numOf(s) {
+        var v = parseFloat(s);
+        return isNaN(v) ? 0 : v;
+    }
+
+    var infoTimer = null;
+
+    function showInfo(key, fallback) {
+        var msg = lbl(key, fallback);
+        // While the Review Confirmation Line pop-up is open the message is shown inside it: the
+        // framework dialog can end up under the pop-up's fixed overlay, so a quantity was reset
+        // with no visible reason (30-Oct test pass).
+        var box = document.getElementById('vas172-msg');
+        if (box) {
+            box.textContent = msg;
+            box.hidden = false;
+            clearTimeout(infoTimer);
+            infoTimer = setTimeout(function () { box.hidden = true; }, 6000);
+            return;
+        }
+        // Already-resolved text goes in the raw-text argument with an empty key (as VAS_090 does).
+        try { VIS.ADialog.info("", true, msg); }
+        catch (e) { alert(msg); }
     }
 
     VAS.VAS_172_PendingTransferConfirmationWidget = function () {
@@ -97,7 +174,7 @@
         var $root = $('<div class="vas-172-root vas-172-card">');
 
         var allQueueRecords = [];
-        var PAGE_SIZE = 4;
+        var PAGE_SIZE = 3;
         var currentPage = 1;
 
         var $modal = null;
@@ -146,16 +223,20 @@
             var html = '<div class="vas-172-queue">';
             for (var i = 0; i < slice.length; i++) {
                 var item = slice[i];
-                var routeStr = (item.SourceLocator || item.SourceWarehouse || 'Src') + ' → ' + (item.DestLocator || item.DestWarehouse || 'Dst') + ' · ' + (item.LineCount || 0) + ' ' + (item.LineCount === 1 ? lbl('VAS_172_LineCountSingular') : lbl('VAS_172_LineCountPlural'));
-                var statusPill = '<span class="vas-172-pill vas-172-pill--amber">' + escapeHtml(lbl('VAS_172_Pending')) + '</span>';
+                var routeStr = (item.SourceLocator || item.SourceWarehouse || 'Src') + ' → ' + (item.DestLocator || item.DestWarehouse || 'Dst') + ' · ' + (item.LineCount || 0) + ' ' + (item.LineCount === 1 ? lbl('VAS_172_LineCountSingular', 'line') : lbl('VAS_172_LineCountPlural', 'lines'));
+                var statusPill = '<span class="vas-172-pill vas-172-pill--amber">' + escapeHtml(lbl('VAS_172_Pending', 'Pending')) + '</span>';
 
-                html += '<button type="button" class="vas-172-row' + (i === slice.length - 1 ? ' vas-172-row--last' : '') + '" data-idx="' + (start + i) + '">' +
+                // A div (not a button) so the transfer number inside it can be its own link.
+                html += '<div role="button" tabindex="0" class="vas-172-row' + (i === slice.length - 1 ? ' vas-172-row--last' : '') + '" data-idx="' + (start + i) + '">' +
                     '<div class="vas-172-row-top">' +
-                        '<span class="vas-172-trno">' + escapeHtml(item.TransferNo || '—') + '</span>' +
+                        '<span class="vas-172-row-nos">' +
+                            '<span class="vas-172-trno">' + escapeHtml(confirmNo(item)) + '</span>' +
+                            transferLink(item) +
+                        '</span>' +
                         statusPill +
                     '</div>' +
                     '<div class="vas-172-row-meta">' + escapeHtml(routeStr) + '</div>' +
-                '</button>';
+                '</div>';
             }
             html += '</div>';
             $body.html(html);
@@ -163,6 +244,20 @@
             $body.find('.vas-172-row').on('click', function () {
                 var idx = parseInt($(this).attr('data-idx'), 10);
                 openModal(allQueueRecords[idx]);
+            }).on('keydown', function (e) {
+                if (e.target !== this) { return; }
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    var idx = parseInt($(this).attr('data-idx'), 10);
+                    openModal(allQueueRecords[idx]);
+                }
+            });
+
+            // The transfer number opens the Material Transfer record, not the pop-up.
+            $body.find('.vas-172-mtlink').on('click', function (e) {
+                e.stopPropagation();
+                var idx = parseInt($(this).closest('.vas-172-row').attr('data-idx'), 10);
+                openTransfer(allQueueRecords[idx]);
             });
 
             renderFooter($footer, start + 1, end, total, currentPage, totalPages);
@@ -213,6 +308,44 @@
             activeLine = null;
         }
 
+        // Open Record: the Material Transfer Confirmation window, positioned on the confirmation.
+        // It is a different window from the Material Transfer one this widget sits on, so it is
+        // always a zoom (the host grid cannot show M_MovementConfirm). The pop-up is closed first
+        // so nothing stays behind its scrim.
+        function openRecord() {
+            var tr = activeTransfer;
+            if (!tr || !tr.ConfirmID) { return; }
+            var id = Number(tr.ConfirmID);
+            closeModal();
+            try {
+                VAS.ZoomUtil.zoomToRecord('M_MovementConfirm_ID', id, 0, CONFIRM_ZOOM_WINDOW_NEW, CONFIRM_ZOOM_WINDOW_OLD);
+            } catch (e) { }
+        }
+
+        // The transfer number link: opens the Material Transfer. Hosted on the Material Transfer
+        // window (windowNo >= 0) the window's own grid is navigated to the record (same pattern as
+        // InvoicesWidget / VAS_227); on a home dashboard the Material Transfer window is opened on it.
+        function openTransfer(tr) {
+            if (!tr || !tr.TransferID) { return; }
+            var id = Number(tr.TransferID);
+            closeModal();
+            try {
+                if ($self.windowNo >= 0) {
+                    $self.widgetFirevalueChanged({
+                        "TabWhereClause": "M_Movement.M_Movement_ID=" + id,
+                        "TabLayout": "Y",
+                        "TabIndex": "0"
+                    });
+                } else {
+                    VAS.ZoomUtil.zoomToRecord('M_Movement_ID', id, 0, TRANSFER_ZOOM_WINDOW_NEW, TRANSFER_ZOOM_WINDOW_OLD);
+                }
+            } catch (e) { }
+        }
+
+        function openRecordButton() {
+            return '<button type="button" class="vas-172-btn-open" id="vas172-btn-open">' + escapeHtml(lbl('VAS_172_OpenRecord', 'Open Record')) + '</button>';
+        }
+
         function renderModalView1() {
             var tr = activeTransfer;
             var lines = tr.Lines || [];
@@ -224,14 +357,14 @@
                 var s = deriveLineStatus(l.ConfirmedQty, l.TargetQty);
                 if (s.status !== 'Matched') { allMatched = false; }
 
-                var confStr = (l.ConfirmedQty === null || l.ConfirmedQty === undefined) ? '–' : l.ConfirmedQty;
+                var confStr = (l.ConfirmedQty === null || l.ConfirmedQty === undefined) ? '–' : fmtQty(l.ConfirmedQty);
                 linesHtml +=
                     '<button type="button" class="vas-172-line-row" data-lidx="' + i + '">' +
                         '<div class="vas-172-line-left">' +
-                            '<div class="vas-172-line-no">' + escapeHtml(lbl('VAS_172_LineNoPrefix') + ' ' + (l.LineNo || (i + 1))) + '</div>' +
-                            '<div class="vas-172-line-sub">' + escapeHtml((l.ItemName || lbl('VAS_172_Item')) + ' · ' + (l.UOM || '')) + '</div>' +
+                            '<div class="vas-172-line-no">' + escapeHtml(lbl('VAS_172_LineNoPrefix', 'Line') + ' ' + (l.LineNo || (i + 1))) + '</div>' +
+                            '<div class="vas-172-line-sub">' + escapeHtml((l.ItemName || lbl('VAS_172_Item', 'Item')) + ' · ' + (l.UOM || '')) + '</div>' +
                         '</div>' +
-                        '<div class="vas-172-line-count">' + confStr + ' / ' + l.TargetQty + '</div>' +
+                        '<div class="vas-172-line-count">' + confStr + ' / ' + fmtQty(l.TargetQty) + '</div>' +
                         '<span class="vas-172-pill ' + s.cls + '">' + escapeHtml(s.text) + '</span>' +
                         '<span class="vas-172-chevron">&#8250;</span>' +
                     '</button>';
@@ -241,36 +374,38 @@
                 '<div class="vas-172-modal-scrim">' +
                     '<div class="vas-172-modal">' +
                         '<div class="vas-172-modal-header">' +
-                            '<span class="vas-172-modal-title">' + escapeHtml((tr.TransferNo || 'TR') + ' · ' + lbl('VAS_172_TransferConfirmation')) + '</span>' +
-                            '<span class="vas-172-pill vas-172-pill--amber">' + escapeHtml(lbl('VAS_172_Pending')) + '</span>' +
+                            '<span class="vas-172-modal-title">' + escapeHtml(confirmNo(tr) + ' · ' + lbl('VAS_172_TransferConfirmation', 'Transfer Confirmation')) + '</span>' +
+                            '<span class="vas-172-pill vas-172-pill--amber">' + escapeHtml(lbl('VAS_172_Pending', 'Pending')) + '</span>' +
+                            openRecordButton() +
                             '<button type="button" class="vas-172-modal-close" id="vas172-m-close">&#215;</button>' +
                         '</div>' +
                         '<div class="vas-172-modal-body">' +
-                            '<button type="button" class="vas-172-back-link" id="vas172-b1">&#8249; ' + escapeHtml(lbl('VAS_172_BackToPendingConfirmations')) + '</button>' +
                             '<div class="vas-172-field-grid">' +
+                                // VAS163 2026-11-11: Row 10 the confirmation Document Number field is removed (the number is
+                                // already in the pop-up title); the 4 remaining fields fill the 2-column grid evenly.
                                 '<div class="vas-172-field">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_SourceTransfer')) + '</div>' +
-                                    '<div class="vas-172-field-value">' + escapeHtml(tr.TransferNo || '—') + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_MaterialTransfer', 'Material Transfer')) + '</div>' +
+                                    '<div class="vas-172-field-value">' + (transferLink(tr) || '—') + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-field">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Route')) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Route', 'Route')) + '</div>' +
                                     '<div class="vas-172-field-value">' + escapeHtml((tr.SourceLocator || '') + ' → ' + (tr.DestLocator || '')) + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-field">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_FromToWarehouse')) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_FromToWarehouse', 'From → To Warehouse')) + '</div>' +
                                     '<div class="vas-172-field-value">' + escapeHtml((tr.SourceWarehouse || '') + ' → ' + (tr.DestWarehouse || '')) + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-field">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Date')) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Date', 'Date')) + '</div>' +
                                     '<div class="vas-172-field-value">' + escapeHtml(formatDate(tr.MovementDate)) + '</div>' +
                                 '</div>' +
                             '</div>' +
-                            '<div class="vas-172-section-heading">' + escapeHtml(lbl('VAS_172_ConfirmationLines')) + '</div>' +
+                            '<div class="vas-172-section-heading">' + escapeHtml(lbl('VAS_172_ConfirmationLines', 'Confirmation Lines')) + '</div>' +
                             '<div class="vas-172-lines-list-container">' +
                                 '<div class="vas-172-lines-list">' + linesHtml + '</div>' +
                             '</div>' +
                             '<div class="vas-172-action-bar">' +
-                                '<button type="button" class="vas-172-btn-complete' + (!allMatched ? ' vas-172-btn-complete--disabled' : '') + '" id="vas172-btn-comp"' + (!allMatched ? ' disabled' : '') + '>' + escapeHtml(lbl('VAS_172_CompleteTransferConfirmation')) + '</button>' +
+                                '<button type="button" class="vas-172-btn-complete' + (!allMatched ? ' vas-172-btn-complete--disabled' : '') + '" id="vas172-btn-comp"' + (!allMatched ? ' disabled' : '') + '>' + escapeHtml(lbl('VAS_172_CompleteTransferConfirmation', 'Complete Transfer Confirmation')) + '</button>' +
                             '</div>' +
                         '</div>' +
                     '</div>' +
@@ -281,7 +416,8 @@
             $('body').append($modal);
 
             $modal.find('#vas172-m-close').on('click', closeModal);
-            $modal.find('#vas172-b1').on('click', closeModal);
+            $modal.find('#vas172-btn-open').on('click', openRecord);
+            $modal.find('.vas-172-mtlink').on('click', function () { openTransfer(tr); });
 
             $modal.find('.vas-172-line-row').on('click', function () {
                 var lidx = parseInt($(this).attr('data-lidx'), 10);
@@ -299,59 +435,78 @@
             var tr = activeTransfer;
             var l = activeLine;
 
-            var prefillConf = (l.ConfirmedQty === null || l.ConfirmedQty === undefined) ? l.TargetQty : l.ConfirmedQty;
-            var initialDiff = Number(l.TargetQty || 0) - Number(prefillConf || 0);
+            var target = Number(l.TargetQty || 0);
+            var scrap0 = Number(l.ScrappedQty || 0);
+            // A line not confirmed yet (no value, or the untouched 0) starts at its target.
+            // So the default is Confirmed = Target, Difference = 0 (Target 10 -> Confirmed 10).
+            // A stored figure that breaks Target = Confirmed + Difference + Scrapped (confirmed above
+            // target, or confirmed + scrapped above target) is not trusted either.
+            if (scrap0 > target) { scrap0 = 0; }
+            var unconfirmed = (l.ConfirmedQty === null || l.ConfirmedQty === undefined) ||
+                (Number(l.ConfirmedQty) === 0 && scrap0 === 0) ||
+                roundQty(Number(l.ConfirmedQty) + scrap0) > target;
+            var prefillConf = unconfirmed ? roundQty(target - scrap0) : Number(l.ConfirmedQty);
+            var initialDiff = roundQty(target - prefillConf - scrap0);
             var diffCls = initialDiff === 0 ? 'vas-172-diff--ok' : 'vas-172-diff--bad';
+
+            var prec = (l.UOMPrecision === null || l.UOMPrecision === undefined || isNaN(Number(l.UOMPrecision))) ? 0 : Number(l.UOMPrecision);
+            var inputMode = prec > 0 ? 'decimal' : 'numeric';
 
             var modalHtml =
                 '<div class="vas-172-modal-scrim">' +
                     '<div class="vas-172-modal">' +
                         '<div class="vas-172-modal-header">' +
-                            '<span class="vas-172-modal-title">' + escapeHtml(lbl('VAS_172_ReviewConfirmationLine')) + '</span>' +
+                            '<span class="vas-172-modal-title">' + escapeHtml(lbl('VAS_172_ReviewConfirmationLine', 'Review Confirmation Line')) + '</span>' +
+                            openRecordButton() +
                             '<button type="button" class="vas-172-modal-close" id="vas172-m-close2">&#215;</button>' +
                         '</div>' +
-                        '<div class="vas-172-modal-body">' +
-                            '<button type="button" class="vas-172-back-link" id="vas172-b2">&#8249; ' + escapeHtml(lbl('VAS_172_BackTo')) + ' ' + escapeHtml(tr.TransferNo || 'TR') + '</button>' +
+                        '<div class="vas-172-modal-body vas-172-modal-body--v2">' +
+                            '<button type="button" class="vas-172-back-link" id="vas172-b2">&#8249; ' + escapeHtml(lbl('VAS_172_BackTo', 'Back to')) + ' ' + escapeHtml(confirmNo(tr)) + '</button>' +
                             '<div class="vas-172-v2-grid">' +
                                 '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_TransferLine')) + '</div>' +
-                                    '<div class="vas-172-field-value">' + escapeHtml(lbl('VAS_172_LineNoPrefix') + ' ' + (l.LineNo || 1) + ' · ' + (l.ItemName || lbl('VAS_172_Item'))) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_TransferLine', 'Transfer Line')) + '</div>' +
+                                    '<div class="vas-172-field-value">' + escapeHtml(lbl('VAS_172_LineNoPrefix', 'Line') + ' ' + (l.LineNo || 1) + ' · ' + (l.ItemName || lbl('VAS_172_Item', 'Item'))) + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_UOM')) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_UOM', 'UOM')) + '</div>' +
                                     '<div class="vas-172-field-value">' + escapeHtml(l.UOM || '—') + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_AttributeSetInstance')) + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_AttributeSetInstance', 'Attribute Set Instance')) + '</div>' +
                                     '<div class="vas-172-field-value">' + escapeHtml(l.AttributeSetInstance || '—') + '</div>' +
                                 '</div>' +
-                                '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ScrapLocator')) + '</div>' +
-                                    '<div class="vas-172-field-value">' + escapeHtml(l.ScrapLocator || '—') + '</div>' +
+                                '<div class="vas-172-v2-field vas-172-v2-editable">' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ReceivingLocator', 'Receiving Locator')) + '</div>' +
+                                    '<select class="vas-172-select" id="vas172-sel-recv"></select>' +
                                 '</div>' +
                                 '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_TargetQuantity')) + '</div>' +
-                                    '<div class="vas-172-field-value" style="font-weight:700;">' + l.TargetQty + '</div>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_TargetQuantity', 'Target Quantity')) + '</div>' +
+                                    '<div class="vas-172-field-value" style="font-weight:700;">' + fmtQty(target) + '</div>' +
+                                '</div>' +
+                                '<div class="vas-172-v2-field vas-172-v2-readonly">' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Difference', 'Difference')) + '</div>' +
+                                    '<div class="vas-172-field-value ' + diffCls + '" id="vas172-diff-val">' + fmtQty(initialDiff) + '</div>' +
                                 '</div>' +
                                 '<div class="vas-172-v2-field vas-172-v2-editable">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ConfirmedQuantity')) + '</div>' +
-                                    '<input type="number" step="any" class="vas-172-input" id="vas172-inp-conf" value="' + prefillConf + '">' +
-                                '</div>' +
-                                '<div class="vas-172-v2-field vas-172-v2-readonly">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_Difference')) + '</div>' +
-                                    '<div class="vas-172-field-value ' + diffCls + '" id="vas172-diff-val">' + initialDiff + '</div>' +
-                                '</div>' +
-                                '<div class="vas-172-v2-field vas-172-v2-editable vas-172-v2-span2" style="grid-row: span 2;">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_DescriptionNote')) + '</div>' +
-                                    '<textarea class="vas-172-textarea" id="vas172-inp-desc" placeholder="' + escapeHtml(lbl('VAS_172_AddNoteOptional')) + '">' + escapeHtml(l.Description || '') + '</textarea>' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ConfirmedQuantity', 'Confirmed Quantity')) + '</div>' +
+                                    '<input type="text" inputmode="' + inputMode + '" autocomplete="off" class="vas-172-input" id="vas172-inp-conf" value="' + fmtQty(prefillConf) + '">' +
                                 '</div>' +
                                 '<div class="vas-172-v2-field vas-172-v2-editable">' +
-                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ScrappedQuantity')) + '</div>' +
-                                    '<input type="number" step="any" class="vas-172-input" id="vas172-inp-scrap" value="' + (l.ScrappedQty || 0) + '">' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ScrappedQuantity', 'Scrapped Quantity')) + '</div>' +
+                                    '<input type="text" inputmode="' + inputMode + '" autocomplete="off" class="vas-172-input" id="vas172-inp-scrap" value="' + fmtQty(scrap0) + '">' +
+                                '</div>' +
+                                '<div class="vas-172-v2-field vas-172-v2-editable vas-172-v2-span2">' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_ScrapLocator', 'Scrap Locator')) + '</div>' +
+                                    '<select class="vas-172-select" id="vas172-sel-scrap"></select>' +
+                                '</div>' +
+                                '<div class="vas-172-v2-field vas-172-v2-editable vas-172-v2-span2">' +
+                                    '<div class="vas-172-field-label">' + escapeHtml(lbl('VAS_172_DescriptionNote', 'Description / Note')) + '</div>' +
+                                    '<textarea class="vas-172-textarea" id="vas172-inp-desc" rows="2" maxlength="' + DESCRIPTION_MAX + '" placeholder="' + escapeHtml(lbl('VAS_172_AddNoteOptional', 'Add a note (optional)')) + '">' + escapeHtml(l.Description || '') + '</textarea>' +
                                 '</div>' +
                             '</div>' +
-                            '<div style="margin-top:0.75rem; text-align:right;">' +
-                                '<button type="button" class="vas-172-btn-save" id="vas172-btn-save">' + escapeHtml(lbl('VAS_172_SaveLine')) + '</button>' +
+                            '<div class="vas-172-v2-msg" id="vas172-msg" role="alert" hidden></div>' +
+                            '<div class="vas-172-v2-footer">' +
+                                '<button type="button" class="vas-172-btn-save" id="vas172-btn-save">' + escapeHtml(lbl('VAS_172_SaveLine', 'Save Line')) + '</button>' +
                             '</div>' +
                         '</div>' +
                     '</div>' +
@@ -362,38 +517,128 @@
             $('body').append($modal);
 
             $modal.find('#vas172-m-close2').on('click', closeModal);
+            $modal.find('#vas172-btn-open').on('click', openRecord);
             $modal.find('#vas172-b2').on('click', function () { renderModalView1(); });
 
-            var calcDiff = function () {
-                var target = Number(l.TargetQty || 0);
-                var confVal = parseFloat($modal.find('#vas172-inp-conf').val());
-                if (isNaN(confVal)) { confVal = 0; }
-                var diff = target - confVal;
-                var $d = $modal.find('#vas172-diff-val');
-                $d.text(diff);
-                if (diff === 0) {
-                    $d.attr('class', 'vas-172-field-value vas-172-diff--ok');
-                } else {
-                    $d.attr('class', 'vas-172-field-value vas-172-diff--bad');
+            // ---- Receiving / scrap locator: every locator of the To Warehouse, by locator NAME (not the
+            //      search key / code); the line's current locator is always one of them ----
+            var $sel = $modal.find('#vas172-sel-scrap');
+            var $recv = $modal.find('#vas172-sel-recv');
+            var scrapLocatorId = Number(l.ScrapLocatorID || 0);
+            var recvLocatorId0 = Number(l.ReceivingLocatorID || 0);
+            var recvLocatorId = recvLocatorId0;
+            var fillSelect = function ($s, locs, curId, curName) {
+                var html = '';
+                var found = false;
+                for (var i = 0; i < locs.length; i++) {
+                    if (Number(locs[i].LocatorID) === curId) { found = true; }
+                    html += '<option value="' + locs[i].LocatorID + '">' + escapeHtml(locs[i].LocatorName || '') + '</option>';
                 }
+                if (!found && curId > 0) {
+                    html = '<option value="' + curId + '">' + escapeHtml(curName || '') + '</option>' + html;
+                }
+                if (html === '') { html = '<option value="0">—</option>'; }
+                $s.html(html);
+                $s.val(String(curId > 0 ? curId : $s.find('option').first().val()));
+            };
+            var fillLocators = function (locs) {
+                fillSelect($sel, locs, scrapLocatorId, l.ScrapLocator);
+                fillSelect($recv, locs, recvLocatorId, l.ReceivingLocator);
+            };
+            fillLocators([]);
+            if (l.LineID) {
+                $.ajax({
+                    url: VIS.Application.contextUrl + 'VAS_172_PendingTransferConfirmationWidget/GetLocators',
+                    type: 'GET',
+                    cache: false,
+                    data: { lineId: l.LineID },
+                    success: function (res) {
+                        var data = typeof res === 'string' ? JSON.parse(res) : res;
+                        if (data && typeof data === 'string') { data = JSON.parse(data); }
+                        if (data && !data.error && Array.isArray(data.locators) && $modal && $sel.closest('body').length) {
+                            // Keep whatever the user already picked while the list was loading.
+                            scrapLocatorId = Number($sel.val() || scrapLocatorId);
+                            recvLocatorId = Number($recv.val() || recvLocatorId);
+                            fillLocators(data.locators);
+                        }
+                    }
+                });
+            }
+
+            // ---- Quantities: Target = Confirmed + Difference + Scrapped, always ----
+            var $conf = $modal.find('#vas172-inp-conf');
+            var $scrap = $modal.find('#vas172-inp-scrap');
+            var lastConf = $conf.val();
+            var lastScrap = $scrap.val();
+
+            var showDiff = function () {
+                var diff = roundQty(target - numOf($conf.val()) - numOf($scrap.val()));
+                var $d = $modal.find('#vas172-diff-val');
+                $d.text(fmtQty(diff));
+                $d.attr('class', 'vas-172-field-value ' + (diff === 0 ? 'vas-172-diff--ok' : 'vas-172-diff--bad'));
             };
 
-            $modal.find('#vas172-inp-conf').on('input change', calcDiff);
+            var onQtyInput = function (isConf) {
+                var $inp = isConf ? $conf : $scrap;
+                var clean = sanitizeQty($inp.val(), prec);
+                if (clean !== $inp.val()) { $inp.val(clean); }
+
+                var conf = numOf($conf.val());
+                var scrap = numOf($scrap.val());
+                var msgKey = null, msgFallback = '';
+                if (isConf && conf > target) {
+                    msgKey = 'VAS_172_ConfQtyExceedsTarget'; msgFallback = 'Confirmed Quantity cannot be greater than Target Quantity.';
+                } else if (!isConf && scrap > target) {
+                    msgKey = 'VAS_172_ScrapQtyExceedsTarget'; msgFallback = 'Scrapped Quantity cannot be greater than Target Quantity.';
+                } else if (roundQty(conf + scrap) > target) {
+                    msgKey = 'VAS_172_ConfScrapExceedsTarget'; msgFallback = 'Confirmed Quantity plus Scrapped Quantity cannot be greater than Target Quantity.';
+                }
+
+                if (msgKey) {
+                    // Revert to the last accepted value, then tell the user why.
+                    $inp.val(isConf ? lastConf : lastScrap);
+                    showDiff();
+                    showInfo(msgKey, msgFallback);
+                    return;
+                }
+                if (isConf) { lastConf = $conf.val(); } else { lastScrap = $scrap.val(); }
+                showDiff();
+            };
+
+            $conf.on('input', function () { onQtyInput(true); });
+            $scrap.on('input', function () { onQtyInput(false); });
 
             $modal.find('#vas172-btn-save').on('click', function () {
-                var confVal = parseFloat($modal.find('#vas172-inp-conf').val());
-                var scrapVal = parseFloat($modal.find('#vas172-inp-scrap').val());
-                var descVal = $modal.find('#vas172-inp-desc').val();
+                var confVal = parseFloat($conf.val());
+                var scrapVal = parseFloat($scrap.val());
+                var descVal = String($modal.find('#vas172-inp-desc').val() || '');
+                if (descVal.length > DESCRIPTION_MAX) { descVal = descVal.substring(0, DESCRIPTION_MAX); }
 
                 if (isNaN(confVal) || confVal < 0) {
-                    alert(lbl('VAS_172_ConfirmedQtyValidation'));
+                    alert(lbl('VAS_172_ConfirmedQtyValidation', 'Confirmed quantity must be a number of zero or more.'));
                     return;
                 }
                 if (isNaN(scrapVal) || scrapVal < 0) { scrapVal = 0; }
+                if (roundQty(confVal + scrapVal) > target) {
+                    showInfo('VAS_172_ConfScrapExceedsTarget', 'Confirmed Quantity plus Scrapped Quantity cannot be greater than Target Quantity.');
+                    return;
+                }
+
+                var selId = Number($sel.val() || 0);
+                var selName = $sel.find('option:selected').text();
+                var recvId = Number($recv.val() || 0);
+                var recvName = $recv.find('option:selected').text();
+                // Only a changed receiving locator is sent; it then wins over the scrap locator
+                // (both land on the line's destination locator).
+                var recvChanged = recvId > 0 && recvId !== recvLocatorId0;
 
                 l.ConfirmedQty = confVal;
                 l.ScrappedQty = scrapVal;
                 l.Description = descVal;
+                if (recvChanged) {
+                    l.ReceivingLocatorID = recvId; l.ReceivingLocator = recvName;
+                    l.ScrapLocatorID = recvId; l.ScrapLocator = recvName;
+                } else if (selId > 0) { l.ScrapLocatorID = selId; l.ScrapLocator = selName; }
 
                 $.ajax({
                     url: VIS.Application.contextUrl + 'VAS_172_PendingTransferConfirmationWidget/SaveConfirmationLine',
@@ -405,6 +650,8 @@
                         LineNo: l.LineNo || 1,
                         ConfirmedQty: confVal,
                         ScrappedQty: scrapVal,
+                        ScrapLocatorID: selId,
+                        ReceivingLocatorID: recvChanged ? recvId : 0,
                         Description: descVal
                     }),
                     success: function () {

@@ -108,7 +108,9 @@
     color: #102C3F;
     line-height: 1.2;
     margin: 0;
-    font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * 0.011375), 17px);
+    /* Reduced heading size (was clamp(16px, ..., 17px)): the long title fits the 2-wide tile; a title
+       still too long ellipsises (full text in the title attribute). */
+    font-size: clamp(13px, calc(var(--dash-inline-size, 100vw) * 0.0095), 15px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -246,7 +248,8 @@
 
 .vas-w205-modal-header h2 {
     margin: 0;
-    font-size: 1em;
+    /* Reduced heading size (was 1em, then 0.875em) */
+    font-size: 0.8125em;
     font-weight: 400;
     color: #141414;
     line-height: 1.2;
@@ -387,7 +390,8 @@
 
 /* Section Divider */
 .vas-w205-msec {
-    font-size: 0.9375em;
+    /* Reduced heading size (was 0.9375em, then 0.8125em) */
+    font-size: 0.75em;
     font-weight: 500;
     color: #102C3F;
     margin: 0.25em 0 0.35em;
@@ -430,7 +434,8 @@
 
 .vas-w205-mhead,
 .vas-w205-thead {
-    font-size: 0.6875em;
+    /* Reduced column heading size (was 0.6875em) */
+    font-size: 0.625em;
     font-weight: 500;
     color: #41576A;
     text-transform: capitalize;
@@ -443,12 +448,27 @@
     flex: none;
 }
 
+/* VAS163 2026-11-11: Row 3 the drill-down column header rows are rendered with the classes
+   "vas-w205-trow ... mhead thead" (not "vas-w205-thead"), so the rule above never applied and the
+   header inherited the dialog's full 1em size. Same small, muted style as sibling modal headers. */
+.vas-w205-trow.mhead {
+    font-size: 0.72em;
+    font-weight: 500;
+    color: #5F7283;
+    text-transform: none;
+    padding: 0.5em 0.5em;
+    border-bottom: 1px solid #C5D2DD;
+    background: #FFFFFF;
+    flex: none;
+}
+
 .vas-w205-tbody {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    /* Paged (8 rows per page) - the table never scrolls */
+    overflow: hidden;
 }
 
 .vas-w205-tbody .vas-w205-trow {

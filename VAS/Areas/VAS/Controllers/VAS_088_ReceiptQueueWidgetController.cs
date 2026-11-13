@@ -76,8 +76,8 @@ namespace VIS.Controllers
                +03), so the server sends how many hours ago it was created - measured on that same clock -
                and the browser subtracts it from its own now. */
             string createdAgeExpr = DB.IsPostgreSQL()
-                ? "(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - InOut.Created)) / 3600)"
-                : "((SYSDATE - InOut.Created) * 24)";
+                ? "ROUND(CAST(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - InOut.Created)) / 3600 AS NUMERIC), 4)"
+                : "ROUND((SYSDATE - InOut.Created) * 24, 4)";
 
             string headerSql = @"
                 SELECT InOut.M_InOut_ID AS GRN_ID,
@@ -240,7 +240,7 @@ namespace VIS.Controllers
                        InOutLine.C_OrderLine_ID AS Order_Line_ID,
                        COALESCE(Product.Name, " + NLiteral("-") + @") AS Item_Name,
                        AttrInstance.Description AS Attribute_Name,
-                       COALESCE(UOM.UOMSymbol, UOM.Name) AS Uom,
+                       COALESCE(UOM.Name, UOM.UOMSymbol) AS Uom,
                        COALESCE(OrderLine.QtyEntered, OrderLine.QtyOrdered, 0) AS Ordered_Qty,
                        COALESCE(OrderLine.QtyOrdered, 0) AS Ordered_Base_Qty,
                        COALESCE(InOutLine.QtyEntered, InOutLine.MovementQty, 0) AS Received_Qty

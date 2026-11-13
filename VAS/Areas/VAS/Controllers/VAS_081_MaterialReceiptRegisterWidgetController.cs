@@ -26,6 +26,8 @@ namespace VIS.Controllers
     ///               receipt-line detail query.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-18 Created
+    ///   VAI163      2026-10-29 Receipt lines also carry the instance's Lot / Serial No. (and its
+    ///               description when it has no attribute rows) for the modal's Attribute column
     /// </summary>
     public class VAS_081_MaterialReceiptRegisterWidgetController : Controller
     {
@@ -248,14 +250,19 @@ namespace VIS.Controllers
             string linesSql = @"
                 SELECT Product.Name AS Item_Name,
                        COALESCE(OrderLine.QtyOrdered, 0) AS PO_Qty,
-                       COALESCE(InOutLine.MovementQty, 0) AS Received_Qty,
-                       COALESCE(UOM.UOMSymbol, UOM.Name) AS Uom,
-                       InOutLine.Line AS Line_No
+                       COALESCE(InOutLine.QtyEntered, InOutLine.MovementQty, 0) AS Received_Qty,
+                       COALESCE(UOM.Name, UOM.UOMSymbol) AS Uom,
+                       InOutLine.Line AS Line_No,
+                       InOutLine.M_InOutLine_ID AS InOutLine_Id,
+                       ASI.Lot AS Asi_Lot,
+                       ASI.SerNo AS Asi_SerNo,
+                       ASI.Description AS Asi_Description
                 FROM M_InOutLine InOutLine
                 INNER JOIN M_InOut InOut ON (InOut.M_InOut_ID=InOutLine.M_InOut_ID AND InOut.IsActive='Y')
                 INNER JOIN M_Product Product ON (Product.M_Product_ID=InOutLine.M_Product_ID AND Product.IsActive='Y')
                 LEFT OUTER JOIN C_OrderLine OrderLine ON (OrderLine.C_OrderLine_ID=InOutLine.C_OrderLine_ID AND OrderLine.IsActive='Y')
                 LEFT OUTER JOIN C_UOM UOM ON (UOM.C_UOM_ID=InOutLine.C_UOM_ID AND UOM.IsActive='Y')
+                LEFT OUTER JOIN M_AttributeSetInstance ASI ON (ASI.M_AttributeSetInstance_ID=InOutLine.M_AttributeSetInstance_ID AND InOutLine.M_AttributeSetInstance_ID>0)
                 WHERE InOutLine.IsActive='Y'
                   AND InOut.IsSOTrx='N'
                   AND InOut.MovementType='V+'
@@ -278,6 +285,10 @@ namespace VIS.Controllers
             parameters.Add(new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()));
 
             List<object> rows = new List<object>();
+            Dictionary<int, List<object>> attributesByLine = new Dictionary<int, List<object>>();
+            // 29-Oct 4.11: Lot / Serial No. sit on the instance itself (not in M_AttributeInstance), and an
+            // instance with no readable attribute rows still names itself by its description.
+            Dictionary<int, string[]> instanceByLine = new Dictionary<int, string[]>();
             IDataReader dr = null;
 
             try
@@ -286,13 +297,93 @@ namespace VIS.Controllers
 
                 while (dr != null && dr.Read())
                 {
+                    List<object> lineAttributes = new List<object>();
+                    int inOutLineId = Util.GetValueOfInt(dr["InOutLine_Id"]);
+                    attributesByLine[inOutLineId] = lineAttributes;
+                    instanceByLine[inOutLineId] = new string[]
+                    {
+                        Util.GetValueOfString(dr["Asi_Lot"]),
+                        Util.GetValueOfString(dr["Asi_SerNo"]),
+                        Util.GetValueOfString(dr["Asi_Description"])
+                    };
                     rows.Add(new
                     {
                         itemName = Util.GetValueOfString(dr["Item_Name"]),
                         poQty = Util.GetValueOfDecimal(dr["PO_Qty"]),
+                        // Received is the quantity on the line's selected unit (QtyEntered), not base.
                         receivedQty = Util.GetValueOfDecimal(dr["Received_Qty"]),
-                        uom = Util.GetValueOfString(dr["Uom"])
+                        uom = Util.GetValueOfString(dr["Uom"]),
+                        attributes = lineAttributes
                     });
+                }
+                dr.Close();
+                dr.Dispose();
+                dr = null;
+
+                // Attribute values per line (M_AttributeInstance via the line's attribute set
+                // instance); only fetched when the receipt has lines the role may see.
+                if (rows.Count > 0)
+                {
+                    string attrSql = @"
+                        SELECT InOutLine.M_InOutLine_ID AS InOutLine_Id,
+                               Attribute.Name AS AttributeName,
+                               AttrValue.Name AS AttributeListValue,
+                               AttrInstance.Value AS AttributeTextValue,
+                               AttrInstance.ValueNumber AS AttributeNumberValue
+                        FROM M_InOutLine InOutLine
+                        INNER JOIN M_AttributeInstance AttrInstance ON (AttrInstance.M_AttributeSetInstance_ID=InOutLine.M_AttributeSetInstance_ID AND AttrInstance.IsActive='Y')
+                        INNER JOIN M_Attribute Attribute ON (Attribute.M_Attribute_ID=AttrInstance.M_Attribute_ID AND Attribute.IsActive='Y')
+                        LEFT OUTER JOIN M_AttributeValue AttrValue ON (AttrValue.M_AttributeValue_ID=AttrInstance.M_AttributeValue_ID AND AttrValue.M_Attribute_ID=AttrInstance.M_Attribute_ID AND AttrValue.IsActive='Y')
+                        WHERE InOutLine.IsActive='Y'
+                          AND InOutLine.M_InOut_ID=@ReceiptId
+                          AND InOutLine.AD_Client_ID=@AD_Client_ID
+                          AND InOutLine.M_AttributeSetInstance_ID>0
+                        ORDER BY InOutLine.Line, Attribute.Name";
+
+                    List<SqlParameter> attrParameters = new List<SqlParameter>();
+                    attrParameters.Add(new SqlParameter("@ReceiptId", receiptId));
+                    attrParameters.Add(new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()));
+
+                    dr = DB.ExecuteReader(attrSql, attrParameters.ToArray());
+                    while (dr != null && dr.Read())
+                    {
+                        List<object> target;
+                        if (!attributesByLine.TryGetValue(Util.GetValueOfInt(dr["InOutLine_Id"]), out target)) { continue; }
+
+                        string label = Util.GetValueOfString(dr["AttributeName"]);
+                        string value = Util.GetValueOfString(dr["AttributeListValue"]);
+                        if (string.IsNullOrEmpty(value)) { value = Util.GetValueOfString(dr["AttributeTextValue"]); }
+                        if (string.IsNullOrEmpty(value) && dr["AttributeNumberValue"] != DBNull.Value)
+                        {
+                            value = Util.GetValueOfDecimal(dr["AttributeNumberValue"]).ToString("0.####", CultureInfo.InvariantCulture);
+                        }
+                        if (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(value)) { continue; }
+
+                        target.Add(new { label = label, value = value });
+                    }
+                    if (dr != null)
+                    {
+                        dr.Close();
+                        dr.Dispose();
+                        dr = null;
+                    }
+
+                    string lotLabel = Msg.Translate(ctx, "Lot");
+                    string serNoLabel = Msg.Translate(ctx, "SerNo");
+                    string attributeLabel = Msg.Translate(ctx, "M_Attribute_ID");
+                    foreach (KeyValuePair<int, string[]> instance in instanceByLine)
+                    {
+                        List<object> target = attributesByLine[instance.Key];
+                        bool hadAttributes = target.Count > 0;
+                        if (!string.IsNullOrWhiteSpace(instance.Value[0])) { target.Add(new { label = lotLabel, value = instance.Value[0].Trim() }); }
+                        if (!string.IsNullOrWhiteSpace(instance.Value[1])) { target.Add(new { label = serNoLabel, value = instance.Value[1].Trim() }); }
+                        // Empty instances carry dash-only descriptions ("-", "---"): those are no attribute.
+                        string description = (instance.Value[2] ?? "").Trim();
+                        if (!hadAttributes && target.Count == 0 && description.Trim('-').Length > 0)
+                        {
+                            target.Add(new { label = attributeLabel, value = description });
+                        }
+                    }
                 }
 
                 return Json(JsonConvert.SerializeObject(new { rows = rows }), JsonRequestBehavior.AllowGet);

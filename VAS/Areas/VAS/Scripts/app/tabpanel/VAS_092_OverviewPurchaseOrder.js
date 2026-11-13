@@ -689,9 +689,35 @@
             return MSG_DEFAULTS.hasOwnProperty(key) ? MSG_DEFAULTS[key] : key;
         }
 
+        // Every displayed value is readable on hover: the first time the pointer
+        // lands on an element with no tooltip of its own (and none inherited from
+        // an ancestor), its text - or an input's value - becomes its title.
+        // Tooltips set elsewhere are never replaced.
+        function bindValueHover($r) {
+            $r.on("mouseover", function (e) {
+                var el = e.target;
+                if (!el || el === $r[0] || $(el).closest("[title]:not([data-vh])", $r[0]).length) return;
+                var $el = $(el);
+                var txt;
+                if ($el.is("input,textarea,select")) {
+                    txt = $el.is("select") ? $el.find("option:selected").text() : $el.val();
+                } else {
+                    // Only the element's own text nodes - never its children's -
+                    // so each field shows just its own value.
+                    txt = "";
+                    for (var n = el.firstChild; n; n = n.nextSibling) {
+                        if (n.nodeType === 3) txt += n.nodeValue;
+                    }
+                }
+                txt = $.trim(txt || "").replace(/\s+/g, " ");
+                if (txt && txt.length <= 300) $el.attr({ "title": txt, "data-vh": "1" });
+            });
+        }
+
         this.init = function () {
             $root = $('<div class="vas_092-root"></div>');
-            $body = $('<div class="vas_092-body"></div>');
+            bindValueHover($root);
+            $body =$('<div class="vas_092-body"></div>');
             $emptyState = $('<div class="vas_092-empty" style="display:none;"></div>');
             $emptyState.text(getMsg("VAS_092_NoData"));
             $root.append($body).append($emptyState);
@@ -1244,7 +1270,16 @@
                 any = true;
             }
 
+            // VAS163 2026-11-10: a manual PO (no origin at all) no longer gets a
+            // Generated From strip holding one "Manual" chip; it wears a "Manual"
+            // tag beside the status pills at the top of the panel instead. A PO
+            // with any reference keeps the strip unchanged.
             if (!any) {
+                var $hdrPills = $body.find(".vas_092-hdrPills").first();
+                if ($hdrPills.length) {
+                    $hdrPills.append(headerPill(getMsg("VAS_092_Manual"), "neutral", "pencil", false));
+                    return;
+                }
                 $chips.append(originChip("pencil", getMsg("VAS_092_Manual"), null, null, "info", null, 0));
             }
 
@@ -1366,9 +1401,14 @@
         // 7-stage progress. The Partial Received stage relabels to "Received"
         // once the order is fully received so it never reads as partial.
         function progressStages() {
-            var recvLabel = data.IsFullyDelivered
+            // Reads "Received" (Pending) until a GRN is created / completed, then
+            // "Partially Received", and "Received" again once everything is in.
+            var recvLabel = (!data.IsPartialDelivered || data.IsFullyDelivered)
                 ? getMsg("VAS_092_FullyReceived")
                 : getMsg("VAS_092_PartialDelivered");
+            // With Vendor is reached only once the order has actually been sent;
+            // until then it stays grey with its number, not a green tick.
+            var withVendorDone = !!(data.IsWithVendor && data.IsEmailSent);
             // Payment stage: "Payment Completed" (green) once every invoice is
             // fully paid; otherwise "Pending Amount".
             var paymentLabel = data.IsPaymentDone
@@ -1397,7 +1437,7 @@
                 // late in the local evening reports the following UTC day.
                 { key: "VAS_092_Drafted",          done: true,                     active: data.CurrentStage === 1, date: data.Created || data.DateOrdered, stamp: true },
                 { key: "VAS_092_Completed",        done: data.IsCompleted,         active: data.CurrentStage === 2, date: data.OrderCompletedDate || data.DateOrdered },
-                { key: "VAS_092_WithVendor",       label: withVendorLabel, done: data.IsWithVendor, active: data.CurrentStage === 3, date: data.OrderCompletedDate || data.DateOrdered, meta: withVendorMeta },
+                { key: "VAS_092_WithVendor",       label: withVendorLabel, done: withVendorDone, active: false, date: data.OrderCompletedDate || data.DateOrdered, meta: withVendorMeta },
                 { key: "VAS_092_ExpectedDelivery", done: data.IsExpectedDelivery,  active: data.CurrentStage === 4, date: data.DatePromised, required: true },
                 // The receipt stage dates from when the GRN was CREATED (model
                 // side), which is a stamp — not the movement date it used to
@@ -2423,7 +2463,8 @@
             // already lists them (type "email", with the same subject / recipient
             // row and click-to-open body), so a separate Emails section repeated
             // the same records twice in the panel.
-            if (activity.length) renderActivity($stack, activity);
+            // VAS163 2026-11-10: Activity section commented out (6-Nov retest2, All Right Panels).
+            // if (activity.length) renderActivity($stack, activity);
         }
 
         // ---------- Notes ---------- //

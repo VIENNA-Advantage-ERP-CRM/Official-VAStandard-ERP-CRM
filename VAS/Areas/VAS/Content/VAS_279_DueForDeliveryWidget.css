@@ -54,8 +54,11 @@
     margin: 0;
     font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * .011375), 17px);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .vas279-sub {
@@ -115,7 +118,15 @@
     min-height: 0;
     border-top: 1px solid #E2EAF1;
     padding-top: .35em;
+    /* Sr 8.31: every order in the headline count is reachable, paged by the footer pager -
+       widgets never scroll (dashboard-widgets.md, No Inner Scrollbars). */
+    overflow: hidden;
 }
+
+/* Tile footer pager: rows per page come from the list height (fitTileRows). */
+.vas279-shell > .vas279-mtfoot { margin-top: .35em; padding-top: .35em; }
+
+.vas279-mini > .vas279-mrow2 { flex: none; }
 
 .vas279-mrow2 {
     display: flex;
@@ -314,6 +325,9 @@
 }
 
 .vas279-btn:hover { background: #EEF8FF; }
+/* VAS163 2026-11-11: Row 114 - "Open Record" primary action, same look as VAS_268 / VAS_286. */
+.vas279-btn-primary { background: #0083DA; color: #fff; }
+.vas279-btn-primary:hover { background: #0069AE; }
 
 .vas279-mstats {
     display: grid;

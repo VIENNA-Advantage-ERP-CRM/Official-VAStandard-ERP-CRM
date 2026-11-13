@@ -531,6 +531,12 @@
  *                          Pending. The delivery order's own type no longer
  *                          switches the Shipped stage (it still feeds Delivered's
  *                          In Progress caption).
+ *   VAI163   2026-10-08  - Shipped follows IsShipConfirm on the document type
+ *                          SELECTED on each DELIVERY ORDER (M_InOut.C_DocType_ID,
+ *                          model side) instead of the sales order's: Y -> the date
+ *                          it reached In Progress (and only once it has - IP, CO or
+ *                          CL); N -> the date it reached Completed; drafted / none
+ *                          -> Pending. Several delivery orders: the earliest date.
  ***********************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -664,9 +670,35 @@
         var fetchToken = 0;
         var pendingFetch = null;    // timer handle of a scheduled fetch, if any
 
+        // Every displayed value is readable on hover: the first time the pointer
+        // lands on an element with no tooltip of its own (and none inherited from
+        // an ancestor), its text - or an input's value - becomes its title.
+        // Tooltips set elsewhere are never replaced.
+        function bindValueHover($r) {
+            $r.on("mouseover", function (e) {
+                var el = e.target;
+                if (!el || el === $r[0] || $(el).closest("[title]:not([data-vh])", $r[0]).length) return;
+                var $el = $(el);
+                var txt;
+                if ($el.is("input,textarea,select")) {
+                    txt = $el.is("select") ? $el.find("option:selected").text() : $el.val();
+                } else {
+                    // Only the element's own text nodes - never its children's -
+                    // so each field shows just its own value.
+                    txt = "";
+                    for (var n = el.firstChild; n; n = n.nextSibling) {
+                        if (n.nodeType === 3) txt += n.nodeValue;
+                    }
+                }
+                txt = $.trim(txt || "").replace(/\s+/g, " ");
+                if (txt && txt.length <= 300) $el.attr({ "title": txt, "data-vh": "1" });
+            });
+        }
+
         this.init = function () {
             $root = $('<div class="vas_106-root"></div>');
-            $body = $('<div class="vas_106-body"></div>');
+            bindValueHover($root);
+            $body =$('<div class="vas_106-body"></div>');
             $emptyState = $('<div class="vas_106-empty" style="display:none;"></div>');
             $emptyState.text(getMsg("VAS_106_NoData", "No sales order selected"));
             $root.append($body).append($emptyState);
@@ -806,7 +838,8 @@
             // Activity comes LAST: it is the longest section (it pages, and grows
             // for the life of the document), so anything under it was pushed off
             // the bottom of the panel.
-            renderActivity();
+            // VAS163 2026-11-10: Activity section commented out (6-Nov retest2, All Right Panels).
+            // renderActivity();
         }
 
         // ----------------------------------------------------------------- //
@@ -840,14 +873,14 @@
             };
         }
 
-        // Invoiced: Σ invoice grand totals vs order grand total + payment state.
+        // Invoiced: Σ invoice subtotals (before tax) vs the order subtotal + payment state.
         function invoiced() {
             var inv = data.Invoices || [], amt = 0, allPaid = inv.length > 0;
             for (var i = 0; i < inv.length; i++) {
-                amt += (+inv[i].GrandTotal || 0);
+                amt += (+inv[i].SubTotal || 0);
                 if (!inv[i].IsPaid) allPaid = false;
             }
-            var gt = +data.GrandTotal || 0;
+            var gt = +data.TotalLines || 0;
             return {
                 amount: amt,
                 pct: gt > 0 ? Math.round(amt / gt * 100) : 0,
@@ -868,7 +901,10 @@
             }
             return {
                 pending: pending, available: avail, shortCount: shortCount,
-                pct: pending > 0 ? Math.round(avail / pending * 100) : 100
+                // No lines yet reads 0%, not "nothing pending, so ready". Lines that
+                // are all delivered (none pending) still read 100%.
+                pct: pending > 0 ? Math.round(avail / pending * 100)
+                    : ((data.Lines || []).length > 0 ? 100 : 0)
             };
         }
 
@@ -1210,7 +1246,16 @@
                 $chips.append($con);
                 any = true;
             }
+            // VAS163 2026-11-10: a manual order (no origin at all) no longer gets a
+            // Created From strip holding one "Manual" chip; it wears a "Manual" tag
+            // beside the status pills at the top of the panel instead. An order
+            // with any reference keeps the strip unchanged.
             if (!any) {
+                var $hdrPills = $body.find(".vas_106-hdrPills").first();
+                if ($hdrPills.length) {
+                    $hdrPills.append(headerPill(getMsg("VAS_106_Manual", "Manual"), "neutral", "pencil", false));
+                    return;
+                }
                 $chips.append(originChip("pencil", getMsg("VAS_106_Manual", "Manual"), null, null, "info", null, 0));
             }
 
@@ -1329,9 +1374,9 @@
         //                   In Progress (its first DocComplete stamp, model side);
         //                   without it, when it completed. Null while nothing has
         //                   shipped that way, which is what leaves the stage
-        //                   Pending. Confirmation is `orderShipConfirm` - IsShipConfirm
-        //                   on the SALES ORDER's selected target type, and nothing
-        //                   else (25-Sep-2026). Shipped is when the goods FIRST went
+        //                   Pending. Confirmation is the delivery order's OWN
+        //                   IsShipConfirm - on the document type selected on it
+        //                   (08-Oct-2026). Shipped is when the goods FIRST went
         //                   out, so it takes the earliest, where Delivered reports the
         //                   latest.
         //   completedDate — the LATEST completed delivery order's completion moment
@@ -1365,11 +1410,12 @@
                 // Delivered's "In Progress" caption still asks whether confirmation
                 // applies by EITHER type (the platform raises it off the shipment's).
                 if (!!orderShipConfirm || !!dv[i].IsShipConfirm) anyConfirm = true;
-                // SHIPPED is decided by the SALES ORDER's selected target document type
-                // alone (25-Sep-2026): IsShipConfirm = Y -> the date the delivery order
-                // reached In Progress; N -> the date it reached Completed. The delivery
-                // order's own type no longer switches this stage (it did since 21-Sep).
-                var confirm = !!orderShipConfirm;
+                // SHIPPED is decided by the document type SELECTED on the DELIVERY
+                // ORDER itself (M_InOut.C_DocType_ID, model side; 08-Oct-2026, as
+                // asked): IsShipConfirm = Y -> the date it reached In Progress;
+                // N -> the date it reached Completed. The sales order's type no
+                // longer switches this stage (it did from 25-Sep).
+                var confirm = !!dv[i].IsShipConfirm;
                 var c = null;
                 if (isDone) {
                     c = parseDbDate(dv[i].CompletedDate, true) ||
@@ -1389,9 +1435,14 @@
                 // This delivery order's own shipping moment, by its own rule: when
                 // it reached In Progress under confirmation, its completion
                 // otherwise — so without confirmation an open delivery order
-                // contributes nothing, and the stage stays Pending.
+                // contributes nothing, and the stage stays Pending. Under
+                // confirmation only a delivery order that actually REACHED In
+                // Progress (or went on to Completed / Closed) counts - one left
+                // Invalid or Not Approved by a failed completion has not shipped.
+                var reachedIP = st === "IP" || isDone;
                 var s = confirm
-                      ? (parseDbDate(dv[i].InProgressDate, true) ||
+                      ? (!reachedIP ? null :
+                         parseDbDate(dv[i].InProgressDate, true) ||
                          parseDbDate(dv[i].CompletedDate, true) ||
                          parseDbDate(dv[i].Created, true))
                       : c;
@@ -1490,11 +1541,11 @@
             // leaves the stage Pending — including on a completed sales order, which
             // says nothing about whether anything has shipped.
             //
-            // The rule is the SALES ORDER's selected target document type's
-            // IsShipConfirm ALONE (25-Sep-2026, as asked): Y -> the earliest delivery
-            // order's In Progress date; N -> the earliest delivery order's Completed
-            // date; a delivery order in draft, or none at all, -> Pending. (From
-            // 21-Sep the delivery order's own type could switch it too; withdrawn.)
+            // The rule is IsShipConfirm on the document type selected on each
+            // DELIVERY ORDER (08-Oct-2026, as asked; the sales order's target type
+            // decided it from 25-Sep): Y -> the date that delivery order reached In
+            // Progress; N -> the date it reached Completed; the earliest such date
+            // across the order's delivery orders; drafted, or none at all, -> Pending.
             // The stage is done exactly when there is a date to show; reaching for
             // another date here would hand one to a stage that has not been reached.
             var shipDate = dl.shippedDate;
@@ -1521,9 +1572,8 @@
                     delPending = getMsg("VAS_106_PartialDelivered", "Partial Delivered");
                     delActive = true;
                 } else {
+                    // The word alone: no date beside In Progress (15-Oct-2026, as asked).
                     delPending = inProcess;
-                    var ipDate = anyConfirm ? formatDate(dl.inProcessDate) : "";
-                    if (ipDate) delPending += " · " + ipDate;
                     delActive = true;
                 }
             }

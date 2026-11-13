@@ -55,8 +55,11 @@
     margin: 0;
     font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * .011375), 17px);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* ---------- Month / Year filter ---------- */
@@ -347,6 +350,13 @@
     .vas283-mstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* Warehouse drill-down strip (5-Nov rows 27/28): Total SOs, Drafted, In process,
+   Partly delivered, Completed always sit on ONE line - the "Period" tile was removed
+   (the period is already in the modal subtitle). Declared after the container query
+   so it also wins on narrow modals; long labels ellipsize instead of wrapping. */
+.vas283-mstats.vas283-mstats-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.vas283-mstats-5 .vas283-mstat .l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .vas283-mstat {
     border: 1px solid #D9E2EB;
     border-radius: 10px;
@@ -507,5 +517,7 @@
 .vas283-mchip-ok { background: #E7F7EF; color: #0B6B45; }
 .vas283-mchip-warn { background: #FFF6E2; color: #9A6500; }
 .vas283-mchip-neutral { background: #F1F4F8; color: #41576A; font-weight: 500; }
+/* VAS163 2026-11-11: Row 116 - Drafted / In Progress badges in orange (same colours as VAS_272). */
+.vas283-mchip-orange { background: #FFEBD6; color: #C25400; }
 
 .vas283-mstate { padding: 1em; font-size: .8125em; color: #5F7283; text-align: center; }

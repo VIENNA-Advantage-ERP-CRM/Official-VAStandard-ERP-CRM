@@ -1,4 +1,4 @@
-﻿﻿﻿﻿/************************************************************
+﻿﻿﻿/************************************************************
  * Module Name    : VAS
  * Purpose        : Controller for PO Queue Widget (Widget 14: VAS_216_POQueueWidget)
  *                  Main operational worklist of live purchase orders
@@ -6,6 +6,13 @@
  *                  Excludes completed, closed, voided, and reversed POs (CO, CL, VO, RE).
  * Author         : Builder Agent 14
  * Date           : 17 August 2026
+ * Chronological Development:
+ *   Claude 2026-10-16 Blanket Purchase Order documents (C_DocType.IsBlanketTrx / DocSubTypeSO 'BO') are
+ *                     no longer queued; the order-level IsBlanketTrx flag alone did not catch them.
+ *   Claude 2026-10-21 Release Purchase Orders (Ref_Order_ID set) are queued even when their document
+ *                     type is the blanket one; only the blanket order itself stays out.
+ *   Claude 2026-10-29 Release Purchase Orders are also recognised by their document type
+ *                     (C_DocType.IsReleaseDocument = 'Y'); most releases carry no Ref_Order_ID.
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -125,12 +132,28 @@ namespace VIS.Controllers
                       AND o.IsActive = 'Y'
                       AND o.IsSOTrx = 'N'
                       AND COALESCE(o.IsReturnTrx, 'N') = 'N'
-                      AND COALESCE(o.IsBlanketTrx, 'N') = 'N'
+                      -- Blanket Purchase Orders are not queued (order flag, or document type IsBlanketTrx / Blanket Order sub-type),
+                      -- but Release Purchase Orders (Ref_Order_ID points to the blanket order) are queued.
+                      AND (o.Ref_Order_ID > 0
+                           -- Release Purchase Orders: their document type IsReleaseDocument = 'Y' (the blanket link is kept on
+                           -- the lines, C_OrderLine_Blanket_ID, so Ref_Order_ID alone did not catch them).
+                           OR EXISTS (SELECT 1 FROM C_DocType rdt WHERE rdt.C_DocType_ID IN (o.C_DocTypeTarget_ID, o.C_DocType_ID)
+                                      AND COALESCE(rdt.IsReleaseDocument, 'N') = 'Y')
+                           OR (COALESCE(o.IsBlanketTrx, 'N') = 'N'
+                               AND NOT EXISTS (SELECT 1 FROM C_DocType dt WHERE dt.C_DocType_ID = o.C_DocTypeTarget_ID
+                                             AND (COALESCE(dt.IsBlanketTrx, 'N') = 'Y' OR COALESCE(dt.DocSubTypeSO, ' ') = 'BO'))))
                       AND o.DocStatus IN ('DR', 'IP', 'CO', 'CL') -- queue includes Completed and Closed per specification; only Voided/Reversed stay out
+                      AND o.C_Order_ID IN (@P_ORDER_ACCESS@)
                       AND o.DatePromised >= @MonthStart
                       AND o.DatePromised < @MonthEndExclusive";
 
-                countSql = MRole.GetDefault(ctx).AddAccessSQL(countSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                // MRole.AddAccessSQL cannot parse a statement holding a sub-select (the blanket doc-type
+                // exclusion), so the role access is applied through a simple sub-query on C_Order instead,
+                // exactly as the paged query below does.
+                string orderAccessSql = MRole.GetDefault(ctx).AddAccessSQL(
+                    "SELECT accessOrd.C_Order_ID FROM C_Order accessOrd WHERE accessOrd.AD_Client_ID = " + clientId,
+                    "accessOrd", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                countSql = countSql.Replace("@P_ORDER_ACCESS@", orderAccessSql);
 
                 SqlParameter[] countParams = {
                     new SqlParameter("@AD_Client_ID", clientId),
@@ -196,7 +219,16 @@ namespace VIS.Controllers
                       AND o.IsActive = 'Y'
                       AND o.IsSOTrx = 'N'
                       AND COALESCE(o.IsReturnTrx, 'N') = 'N'
-                      AND COALESCE(o.IsBlanketTrx, 'N') = 'N'
+                      -- Blanket Purchase Orders are not queued (order flag, or document type IsBlanketTrx / Blanket Order sub-type),
+                      -- but Release Purchase Orders (Ref_Order_ID points to the blanket order) are queued.
+                      AND (o.Ref_Order_ID > 0
+                           -- Release Purchase Orders: their document type IsReleaseDocument = 'Y' (the blanket link is kept on
+                           -- the lines, C_OrderLine_Blanket_ID, so Ref_Order_ID alone did not catch them).
+                           OR EXISTS (SELECT 1 FROM C_DocType rdt WHERE rdt.C_DocType_ID IN (o.C_DocTypeTarget_ID, o.C_DocType_ID)
+                                      AND COALESCE(rdt.IsReleaseDocument, 'N') = 'Y')
+                           OR (COALESCE(o.IsBlanketTrx, 'N') = 'N'
+                               AND NOT EXISTS (SELECT 1 FROM C_DocType dt WHERE dt.C_DocType_ID = o.C_DocTypeTarget_ID
+                                             AND (COALESCE(dt.IsBlanketTrx, 'N') = 'Y' OR COALESCE(dt.DocSubTypeSO, ' ') = 'BO'))))
                       AND o.DocStatus IN ('DR', 'IP', 'CO', 'CL') -- queue includes Completed and Closed per specification; only Voided/Reversed stay out
                       AND o.C_Order_ID IN (@P_ORDER_ACCESS@)
                       AND o.DatePromised >= @MonthStart
@@ -209,9 +241,6 @@ namespace VIS.Controllers
                 // appends the access predicates after GROUP BY / HAVING / ORDER BY, producing
                 // ORA-00933 / ORA-00979 / ORA-00904. Apply the same role access through a simple,
                 // parseable sub-query on C_Order instead.
-                string orderAccessSql = MRole.GetDefault(ctx).AddAccessSQL(
-                    "SELECT accessOrd.C_Order_ID FROM C_Order accessOrd WHERE accessOrd.AD_Client_ID = " + clientId,
-                    "accessOrd", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
                 mainSql = mainSql.Replace("@P_ORDER_ACCESS@", orderAccessSql);
 
                 SqlParameter[] mainParams = {
@@ -585,7 +614,7 @@ namespace VIS.Controllers
                         CASE WHEN COALESCE(ol.M_AttributeSetInstance_ID, 0) > 0
                              THEN COALESCE(asi.Description, N'')
                              ELSE N'' END AS attribute_description,
-                        COALESCE(u.UOMSymbol, u.Name) AS uom,
+                        COALESCE(u.Name, u.UOMSymbol) AS uom,
                         COALESCE(ol.QtyOrdered, 0) AS ordered_qty,
                         -- QtyEntered is expressed in the line's own C_UOM_ID (the UOM the buyer
                         -- picked); QtyOrdered / QtyDelivered are in the product's base UOM. The

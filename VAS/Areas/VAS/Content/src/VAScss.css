@@ -286,6 +286,9 @@
 @import "../VAS_172_PendingTransferConfirmationWidget.css";
 @import "../VAS_173_TransfersByWarehouseWidget.css";
 @import "../VAS_174_TransferQueueWidget.css";
+@import "../VAS_175_MaterialTransferReceivingInspectionModal.css";
+@import "../VAS_176_MaterialTransferHistoryWidget.css";
+@import "../VAS_177_LocatorTransferMatrixWidget.css";
 @import "../VAS_192_CurrentPeriodWidget.css";
 @import "../VAS_193_PreviousPeriodWidget.css";
 @import "../VAS_195_MandatoryChecklistWidget.css";
@@ -341,3 +344,4 @@
 @import "../VAS_255_BudgetNearLimitWidge.css";
 @import "../VAS_251_BudgetvsActualPeriodWidget.css";
 @import "../VAS_250_BudgetSummaryWidget.css";
+@import "../VAS_RequisitionWidgets.css";

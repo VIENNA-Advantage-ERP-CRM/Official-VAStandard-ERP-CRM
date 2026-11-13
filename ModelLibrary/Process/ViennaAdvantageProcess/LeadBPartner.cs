@@ -5,6 +5,9 @@
  * Class Used     : ProcessEngine.SvrProcess
  * Chronological    Development
  * Deepak           09-Dec-2009
+ * VAI052           26-Oct-2026   Clear, translatable error messages (VAS_LeadToBP*)
+ * VAI052           29-Oct-2026   Reuse existing Prospect (same company name) with its User and Address; completion message tells what was created / reused
+ * VAI052           12-Nov-2026   New parameter M_PriceList_Version_ID - its M_PriceList_ID is set on the Prospect
   ******************************************************/
 using System;
 using System.Collections;
@@ -33,6 +36,8 @@ namespace ViennaAdvantage.Process
         int C_BpID = 0;
         private string _companyName = "";
         private int _bpGroupID = 0;
+        //VAI052-Price List Version chosen in the process dialog (optional)
+        private int _priceListVersionID = 0;
 
         /// <summary>
         /// Prepare
@@ -57,6 +62,10 @@ namespace ViennaAdvantage.Process
                     {
                         _bpGroupID = Util.GetValueOfInt(element.GetParameter());
                     }
+                    else if (name.Equals("M_PriceList_Version_ID"))
+                    {
+                        _priceListVersionID = Util.GetValueOfInt(element.GetParameter());
+                    }
                 }
                 if (_C_Lead_ID == 0 && para.Length > 1)
                 {
@@ -79,7 +88,7 @@ namespace ViennaAdvantage.Process
             log.Info("C_Lead_ID=" + _C_Lead_ID);
             if (_C_Lead_ID == 0)
             {
-                throw new Exception("@C_Lead_ID@ ID=0");
+                throw new Exception(Msg.GetMsg(GetCtx(), "VAS_LeadToBPLeadNotSelected"));
             }
 
             MLead lead = new MLead(GetCtx(), _C_Lead_ID, Get_TrxName());
@@ -125,14 +134,21 @@ namespace ViennaAdvantage.Process
             }
             if (lead.GetBPName() == null)
             {
-                return Msg.GetMsg(GetCtx(), "PleaseEnterProspectDetails");
+                return Msg.GetMsg(GetCtx(), "VAS_LeadToBPCompanyNameRequired");
             }
             if (lead.Get_ID() != _C_Lead_ID)
             {
-                throw new Exception("@NotFound@: @C_Lead_ID@ ID=" + _C_Lead_ID);
+                throw new Exception(Msg.GetMsg(GetCtx(), "VAS_LeadToBPLeadNotFound") + " ID=" + _C_Lead_ID);
             }
             //
-            String retValue = lead.CreateBP();
+            //VAI052-Price List Version selected in the process: its M_PriceList_ID (read from M_PriceList_Version)
+            //is handed to the lead, which sets it on the Prospect it creates / reuses (a Customer is left unchanged)
+            if (_priceListVersionID > 0)
+            {
+                lead.ProspectPriceListID = Util.GetValueOfInt(DB.ExecuteScalar("SELECT M_PriceList_ID FROM M_PriceList_Version WHERE M_PriceList_Version_ID=" + _priceListVersionID, null, Get_TrxName()));
+            }
+            //VAI052-reuse the Prospect (and its User / Address) that already exists for this company name
+            String retValue = lead.CreateBP(true);
             if (retValue != null)
             {
                 return GetRetrievedError(lead, retValue);
@@ -157,7 +173,8 @@ namespace ViennaAdvantage.Process
             // VIS0060: Set Lead status to Converted.
             lead.SetStatus(X_C_Lead.STATUS_Converted);
             //lead.SetProcessed(true);
-            lead.Save();
+            if (!lead.Save())
+                return GetRetrievedError(lead, "VAS_LeadToBPLeadNotSaved");
 
             // Work done specific to SOTC Module
             if (Env.IsModuleInstalled("VA047_"))
@@ -183,7 +200,7 @@ namespace ViennaAdvantage.Process
                     }
 
                     if (!_cbp.Save())
-                        log.SaveError("ERROR:", "Error in Saving Bpartner");
+                        return GetRetrievedError(_cbp, "VAS_LeadToBPBPartnerNotSaved");
                 }
                 if (lead.GetAD_User_ID() > 0)
                 { // Commented few lines as it is overwriting data and few fields are not available on DB level
@@ -203,7 +220,7 @@ namespace ViennaAdvantage.Process
                     _user.SetEMail(lead.GetEMail());
                     _user.SetDescription(lead.GetDescription());
                     if (!_user.Save())
-                        log.SaveError("ERROR:", "Error in Saving User");
+                        return GetRetrievedError(_user, "VAS_LeadToBPContactNotSaved");
                 }
 
                 #region Customer Screening
@@ -244,7 +261,8 @@ namespace ViennaAdvantage.Process
 
                     //C_Location_ID
 
-                    bp.Save();
+                    if (!bp.Save())
+                        return GetRetrievedError(bp, "VAS_LeadToBPBPartnerNotSaved");
 
                     if (val == "CO")
                     {
@@ -283,9 +301,10 @@ namespace ViennaAdvantage.Process
                                     cspr.Set_Value("VA047_WealthEvaluation", Util.GetValueOfString(cus.Get_Value("VA047_WealthEvaluation")));
                                 cspr.Set_Value("Va047_BuyDate", Util.GetValueOfDateTime(cus.Get_Value("Va047_BuyDate")));
                                 if (!cspr.Save())
-                                    log.SaveError("ERROR:", "Error in Saving CustomerScreening");
+                                    return GetRetrievedError(cspr, "VAS_LeadToBPScreeningNotSaved");
                                 bp.Set_Value("C_Lead_Target", "CO");
-                                bp.Save();
+                                if (!bp.Save())
+                                    return GetRetrievedError(bp, "VAS_LeadToBPBPartnerNotSaved");
                             }
                         }
                     }
@@ -332,16 +351,18 @@ namespace ViennaAdvantage.Process
                                     cspr.Set_Value("VA047_WealthEvaluation", Util.GetValueOfString(cus.Get_Value("VA047_WealthEvaluation")));
                                 cspr.Set_Value("VA047_DecideDate", Util.GetValueOfDateTime(cus.Get_Value("VA047_DecideDate")));
                                 if (!cspr.Save())
-                                    log.SaveError("ERROR:", "Error in Saving PartnererScreening");
+                                    return GetRetrievedError(cspr, "VAS_LeadToBPScreeningNotSaved");
                                 bp.Set_Value("C_Lead_Target", "PS");
                                 bp.SkipAIAssistantThreadUpdate = true;
-                                bp.Save();
+                                if (!bp.Save())
+                                    return GetRetrievedError(bp, "VAS_LeadToBPBPartnerNotSaved");
                             }
                         }
                     }
                     //lead.SetC_BPartner_ID(C_BpID);
                     lead.Set_Value("Ref_BPartner_ID", C_BpID);
-                    lead.Save(Get_TrxName());
+                    if (!lead.Save(Get_TrxName()))
+                        return GetRetrievedError(lead, "VAS_LeadToBPLeadNotSaved");
                 }
                 #endregion                
             }
@@ -365,11 +386,72 @@ namespace ViennaAdvantage.Process
 
             if (lead.GetRef_BPartner_ID() != 0)
             {
-                return Msg.GetMsg(GetCtx(), "ProspectGenerated");
+                return GetCompletionMessage(lead);
             }
             else
                 return Msg.GetMsg(GetCtx(), "ProspectNotGenerated");
 
+        }
+
+        /// <summary>
+        /// Completion message that tells which of Prospect, User and Address were created and which
+        /// already existed and were only mapped to the Lead.
+        /// </summary>
+        /// <param name="lead">lead, after CreateBP</param>
+        /// <returns>message</returns>
+        private string GetCompletionMessage(MLead lead)
+        {
+            List<string> created = new List<string>();
+            List<string> reused = new List<string>();
+            string prospect = Msg.GetMsg(GetCtx(), "VAS_LeadToBPProspect");
+            string user = Msg.GetMsg(GetCtx(), "VAS_LeadToBPUser");
+            string address = Msg.GetMsg(GetCtx(), "VAS_LeadToBPAddress");
+
+            if (lead.BPartnerCreated) created.Add(prospect);
+            else if (lead.BPartnerReused) reused.Add(prospect);
+            if (lead.UserCreated) created.Add(user);
+            else if (lead.UserReused) reused.Add(user);
+            if (lead.LocationCreated) created.Add(address);
+            else if (lead.LocationReused) reused.Add(address);
+
+            log.Info("C_Lead_ID=" + _C_Lead_ID + ", Prospect(ID=" + lead.GetRef_BPartner_ID() + ") " + (lead.BPartnerReused ? "reused" : "created")
+                + ", User(ID=" + lead.GetAD_User_ID() + ") " + (lead.UserReused ? "reused" : lead.UserCreated ? "created" : "-")
+                + ", Address(ID=" + lead.GetC_BPartner_Location_ID() + ") " + (lead.LocationReused ? "reused" : lead.LocationCreated ? "created" : "-"));
+
+            if (created.Count == 0 && reused.Count == 0)
+            {
+                return Msg.GetMsg(GetCtx(), "ProspectGenerated");
+            }
+            if (reused.Count == 0)
+            {
+                return Msg.GetMsg(GetCtx(), "VAS_LeadToBPCreatedMsg")
+                    .Replace("{0}", JoinNames(created));
+            }
+            if (created.Count == 0)
+            {
+                // Only the Prospect found: it is the only record that was looked at
+                if (reused.Count == 1 && lead.BPartnerReused)
+                {
+                    return Msg.GetMsg(GetCtx(), "VAS_LeadToBPProspectReusedMsg");
+                }
+                return Msg.GetMsg(GetCtx(), "VAS_LeadToBPReusedMsg")
+                    .Replace("{0}", JoinNames(reused));
+            }
+            return Msg.GetMsg(GetCtx(), "VAS_LeadToBPMixedMsg")
+                .Replace("{0}", JoinNames(reused)).Replace("{1}", JoinNames(created));
+        }
+
+        /// <summary>
+        /// "A", "A and B" or "A, B, and C"
+        /// </summary>
+        private string JoinNames(List<string> names)
+        {
+            string and = Msg.GetMsg(GetCtx(), "VAS_LeadToBPAnd");
+            if (names.Count == 1)
+                return names[0];
+            if (names.Count == 2)
+                return names[0] + " " + and + " " + names[1];
+            return string.Join(", ", names.Take(names.Count - 1)) + ", " + and + " " + names[names.Count - 1];
         }
 
 

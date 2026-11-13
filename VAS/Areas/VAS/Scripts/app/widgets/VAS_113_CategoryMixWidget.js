@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Category Mix Widget
  * Widget number 113 - reassign on hand-off.
  * Ranked share of active items per product category (name, share bar, %,
@@ -26,7 +26,7 @@
  * 16 | On Hand                               | VAS_113_OnHand
  * 17 | Stock Value                           | VAS_113_StockValue
  * 18 | Previous page / Next page             | VAS_PreviousPage / VAS_NextPage
- * 19 | Close                                 | Close
+ * 19 | Close                                 | VAS_ClosePopup
  * 20 | Render error:                         | VAS_113_RenderError
  */
 ; VAS = window.VAS || {};
@@ -45,6 +45,7 @@
         var $empty;
         var $footHelper;
         var $pageText;
+        var $pager;
         var $prevButton;
         var $nextButton;
         var $footer;
@@ -94,22 +95,11 @@
             return text.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
         }
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function formatCompactAmount(value) {
             var number = Number(value || 0);
-            var abs = Math.abs(number);
-            var body;
-            if (usesIndianNumbering(currencyIso)) {
-                if (abs >= 10000000) { body = trimZeros((number / 10000000).toFixed(2)) + ' Cr'; }
-                else if (abs >= 100000) { body = trimZeros((number / 100000).toFixed(2)) + ' L'; }
-                else if (abs >= 1000) { body = trimZeros((number / 1000).toFixed(1)) + 'K'; }
-                else { body = number.toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
-            } else {
-                if (abs >= 1000000000) { body = trimZeros((number / 1000000000).toFixed(1)) + 'B'; }
-                else if (abs >= 1000000) { body = trimZeros((number / 1000000).toFixed(1)) + 'M'; }
-                else if (abs >= 1000) { body = trimZeros((number / 1000).toFixed(1)) + 'K'; }
-                else { body = number.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
-            }
-            return (currencySymbol || currencyIso) + ' ' + body;
+            var body = (number < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(number), currencyIso || '', stdPrecision);
+            return (currencySymbol || currencyIso || '') + ' ' + body;
         }
 
         function formatFullAmount(value) {
@@ -170,6 +160,9 @@
             $pageText.text((state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + pages);
             $prevButton.prop('disabled', state.page === 0);
             $nextButton.prop('disabled', state.page >= pages - 1);
+            // Pager only when the categories span more than one page (Widget_Bug_Fix Sr 42). Hidden
+            // with visibility (not display) so the footer keeps its height and rows don't shift.
+            $pager.css('visibility', pages > 1 ? '' : 'hidden');
         }
 
         function showError() {
@@ -245,7 +238,7 @@
             $modalBadge = $modal.find('.MPC-cm-modal-badge');
             $modalBody = $modal.find('.MPC-cm-modal-body');
 
-            var closeText = label('Close', 'Close');
+            var closeText = label('VAS_ClosePopup', 'Close');
             $modal.find('.MPC-cm-modal-close').attr({ 'aria-label': closeText, title: closeText });
             $('body').append($modal);
 
@@ -453,6 +446,7 @@
             $empty = $card.find('.MPC-cm-empty');
             $footHelper = $card.find('.MPC-cm-foot-helper');
             $pageText = $card.find('.MPC-cm-pgtext');
+            $pager = $card.find('.MPC-cm-pager');
             $footer = $card.find('.MPC-cm-foot');
             $busy = $card.find('.vis-busyindicatorouterwrap');
 

@@ -84,6 +84,7 @@
         var rcvPageSize = RCV_PAGE_MAX;
         var rcvPageNo = 1;
         var lineEntry = {};
+        var selectedLines = {}; /* poLineId -> true: lines ticked for the GRN (QA sheet GRN #101) */
         var pageNo = 1;
         /* Lines shown on the card before paging. */
         var CARD_ROWS = 4;
@@ -95,8 +96,14 @@
         var modalResizeObserver = null;
         var modalFitRaf = null;
 
+        /* Resolves an AD_Message key; when the key is missing (getMsg returns the bare key or "[key]")
+           the English fallback is shown instead of the raw key (QA sheet GRN #100 / #104). */
         function lbl(key, fallback) {
-            return VIS.Msg.getMsg(key);
+            var text = VIS.Msg.getMsg(key);
+            if (text == null || text === '' || text === key || text === '[' + key + ']') {
+                return fallback != null ? fallback : key;
+            }
+            return text;
         }
 
         function escapeHtml(value) {
@@ -124,8 +131,9 @@
            Precision and symbol are read from the system (never hard-coded). */
         var INDIAN_NUMBERING_CURRENCIES = ['INR', 'PKR', 'BDT', 'NPR', 'BTN', 'LKR'];
 
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
         function currencyLocale(isoCode) {
-            return INDIAN_NUMBERING_CURRENCIES.indexOf(String(isoCode || '').toUpperCase()) >= 0 ? 'en-IN' : 'en-US';
+            return window.navigator.language;
         }
 
         function formatMoney(value, precision, symbol, isoCode) {
@@ -170,6 +178,31 @@
                 return lbl("VAS_QtyWholeNumberOnly", "Enter a whole number as the received quantity for") + ' ' + name + '.';
             }
             return lbl("VAS_QtyDecimalPlacesAllowed", "Decimal places allowed in the received quantity for") + ' ' + name + ': ' + p + '.';
+        }
+
+        /* QA sheet GRN #25: typing is restricted as it happens - digits and one decimal point only,
+           and no more decimals than the UOM's standard precision (0 = whole numbers only). */
+        function sanitizeQty(raw, precision) {
+            var t = String(raw == null ? '' : raw).replace(/[^0-9.]/g, '');
+            var i = t.indexOf('.');
+            if (i >= 0) {
+                var p = Math.max(0, Number(precision || 0));
+                t = t.substring(0, i) + (p > 0 ? '.' + t.substring(i + 1).replace(/\./g, '').substring(0, p) : '');
+            }
+            return t;
+        }
+
+        function lineById(lineId) {
+            for (var i = 0; i < currentLines.length; i++) {
+                if (Number(currentLines[i].poLineId) === Number(lineId)) { return currentLines[i]; }
+            }
+            return null;
+        }
+
+        function selectedCount() {
+            var n = 0;
+            for (var k in selectedLines) { if (selectedLines[k]) { n++; } }
+            return n;
         }
 
         /* Input step matching the UOM precision: 1, 0.1, 0.01, 0.001 ... */
@@ -364,7 +397,7 @@
                     '<div class="vas-egrn-main">' +
                     '<div class="vas-egrn-top">' +
                     '<span class="vas-egrn-no" title="' + escapeHtml(r.poNo) + '">' + escapeHtml(r.poNo) + '</span>' +
-                    '<span class="vas-egrn-qty" title="' + escapeHtml(lbl("VAS_097_NoOfLines", "No of Lines")) + '">' + escapeHtml(r.lineCount) + '</span>' +
+                    '<span class="vas-egrn-qty" title="' + escapeHtml(lbl("VAS_NoOfLinesAbbr", "No. of Lines")) + '">' + escapeHtml(r.lineCount) + '</span>' +
                     '</div>' +
                     '<div class="vas-egrn-mid">' +
                     '<span class="vas-egrn-party" title="' + escapeHtml(r.supplier) + '">' + escapeHtml(r.supplier) + '</span>' +
@@ -406,9 +439,6 @@
                 '<div class="vas-egrn-modal">' +
                 '<div class="vas-egrn-modal-head">' +
                 '<div class="vas-egrn-modal-title-wrap">' +
-                '<button type="button" class="vas-egrn-back" aria-label="' + escapeHtml(lbl("VAS_Back", "Back")) + '">' +
-                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
-                '</button>' +
                 '<h3 class="vas-egrn-modal-title"></h3>' +
                 '<span class="vas-egrn-modal-badge vas-egrn-hidden"></span>' +
                 '</div>' +
@@ -428,12 +458,20 @@
             $dialogBusy = $dialog.find('.vas-egrn-modal-busy');
 
             $dialog.find('.vas-egrn-modal-close').on('click', closeDialog);
-            $dialog.find('.vas-egrn-back').on('click', closeDialog);
 
             $dialogBody.on('input', '.vas-egrn-rcv-in', function () {
                 var $row = $(this).closest('.vas-egrn-rcv-line[data-lineid]');
                 var lineId = Number($row.data('lineid') || 0);
-                if (lineId > 0) { lineEntry[lineId] = String($(this).val() || ""); }
+                var line = lineById(lineId);
+                var clean = sanitizeQty($(this).val(), line ? line.uomPrecision : 0);
+                if (clean !== $(this).val()) { $(this).val(clean); }
+                if (lineId > 0) { lineEntry[lineId] = clean; }
+                validateLines();
+            });
+            $dialogBody.on('change', '.vas-egrn-rcv-chk', function () {
+                var lineId = Number($(this).closest('.vas-egrn-rcv-line[data-lineid]').data('lineid') || 0);
+                if (lineId <= 0) { return; }
+                if ($(this).is(':checked')) { selectedLines[lineId] = true; } else { delete selectedLines[lineId]; }
                 validateLines();
             });
             $dialogBody.on('click', '.vas-egrn-create-btn', createGRN);
@@ -459,9 +497,10 @@
 
             currentPO = po;
             currentLines = [];
+            selectedLines = {};
 
             $dialogTitle.text(po.poNo);
-            setBadge(lbl("VAS_097_NoOfLines", "No of Lines") + ' ' + po.lineCount, "info");
+            setBadge(lbl("VAS_NoOfLinesAbbr", "No. of Lines") + ' ' + po.lineCount, "info");
 
             $dialog.removeClass('vas-egrn-hidden');
             $('body').addClass('vas-egrn-body-lock');
@@ -531,7 +570,7 @@
             if (!text) {
                 return '<div class="vas-egrn-rcv-attr">-</div>';
             }
-            return '<div class="vas-egrn-rcv-attr" title="' + escapeHtml(text) + '"><span class="vas-egrn-attr-chip">' + escapeHtml(text) + '</span></div>';
+            return '<div class="vas-egrn-rcv-attr" title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</div>';
         }
 
         /* A line has an attribute only when its instance description is real text - empty,
@@ -553,10 +592,8 @@
                Order" (core message key), not "Expected GRN". */
             var fields =
                 '<div class="vas-egrn-form-grid">' +
-                fieldHtml(lbl("VAS_097_PurchaseOrder", "Purchase Order"), currentPO.poNo, true) +
-                fieldHtml(lbl("Vendor", "Supplier"), currentPO.supplier) +
+                fieldHtml(lbl("Vendor", "Vendor"), currentPO.supplier) +
                 fieldHtml(lbl("VAS_VendorLocation", "Address"), currentPO.addressLine) +
-                fieldHtml(lbl("VAS_097_NoOfLines", "No of Lines"), String(currentLines.length)) +
                 '</div>';
 
             /* Show at most rcvPageSize rows per page; further lines are paged,
@@ -571,8 +608,12 @@
             /* QA sheet GRN #21/#22 (2026-09-15): the Attribute column is shown only when at least one
                line of the PO has a real attribute (dash-only instance descriptions do not count), and
                PO Qty / Received sit right after the item so the UOM column has room for full unit
-               names. Order: Item | PO Qty | Received | UOM | Attribute. The layout classes are
+               names. Order: Item | Attribute | PO Qty | Received | UOM (QA sheet GRN #180: attribute beside the
+               product). The layout classes are
                Expected-GRN-only - Pending GRN shares the base .vas-egrn-rcv-line grid. */
+            /* 29-Oct 4.12 (replaces QA sheet GRN #21's "hide when any line has none"): with several
+               product lines the column is shown when ANY line has an attribute value, and every line
+               shows its own product's values (a line without one shows "-"). */
             var showAttr = false;
             for (var a = 0; a < currentLines.length; a++) {
                 if (hasAttributeText(currentLines[a].attributeName)) { showAttr = true; break; }
@@ -585,28 +626,30 @@
                 var qtyValue = lineEntry[line.poLineId] != null ? lineEntry[line.poLineId] : toInputValue(line.defaultReceivedQty);
                 rows +=
                     '<div class="vas-egrn-rcv-line' + layoutCls + '" data-lineid="' + escapeHtml(line.poLineId) + '" data-openqty="' + escapeHtml(line.openQty) + '">' +
-                    '<div class="vas-egrn-rcv-name" title="' + escapeHtml(line.itemName) + '">' + escapeHtml(line.itemName) + '</div>' +
-                    '<div class="vas-egrn-rcv-po">' + escapeHtml(Number(line.poQty || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: Math.max(0, Number(line.uomPrecision || 0)) })) + '</div>' +
-                    '<input class="vas-egrn-rcv-in" type="number" min="0" max="' + escapeHtml(line.openQty) + '" step="' + uomStep(line.uomPrecision) + '" value="' + escapeHtml(qtyValue) + '" aria-label="' + escapeHtml(lbl("VAS_Received", "Received")) + '"/>' +
-                    '<div class="vas-egrn-rcv-uom" title="' + escapeHtml(line.uom) + '">' + escapeHtml(line.uom) + '</div>' +
+                    '<label class="vas-egrn-rcv-name vas-egrn-rcv-sel" title="' + escapeHtml(line.itemName) + '">' +
+                    '<input type="checkbox" class="vas-egrn-rcv-chk"' + (selectedLines[line.poLineId] ? ' checked' : '') + '/>' +
+                    '<span>' + escapeHtml(line.itemName) + '</span></label>' +
                     (showAttr ? attrCellHtml(line.attributeName) : '') +
+                    '<div class="vas-egrn-rcv-po">' + escapeHtml(Number(line.poQty || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: Math.max(0, Number(line.uomPrecision || 0)) })) + '</div>' +
+                    '<input class="vas-egrn-rcv-in" type="text" inputmode="decimal" autocomplete="off" data-precision="' + escapeHtml(line.uomPrecision) + '" value="' + escapeHtml(qtyValue) + '" aria-label="' + escapeHtml(lbl("VAS_Received", "Received")) + '"/>' +
+                    '<div class="vas-egrn-rcv-uom" title="' + escapeHtml(line.uom) + '">' + escapeHtml(line.uom) + '</div>' +
                     '</div>';
             }
 
             $dialogBody.html(
                 fields +
-                '<div class="vas-egrn-note">' + fileIcon() + '<span>' + escapeHtml(lbl("VAS_097_EnterReceivedQtyAgainstLine", "Enter received quantity against each PO line, then create the GRN.")) + '</span></div>' +
+                '<div class="vas-egrn-note">' + fileIcon() + '<span>' + escapeHtml(lbl("VAS_093_SelectLinesThenGRN", "Select the order lines to receive, then create the GRN.")) + '</span></div>' +
                 '<div class="vas-egrn-rcv-line' + layoutCls + ' vas-egrn-rcv-head">' +
                 '<div>' + escapeHtml(lbl("VAS_097_Item", "Item")) + '</div>' +
+                (showAttr ? '<div>' + escapeHtml(lbl("VAS_Attribute", "Attribute")) + '</div>' : '') +
                 '<div>' + escapeHtml(lbl("VAS_097_POQty", "PO Qty")) + '</div>' +
                 '<div>' + escapeHtml(lbl("VAS_Received", "Received")) + '</div>' +
                 '<div>' + escapeHtml(lbl("VAS_Uom", "UOM")) + '</div>' +
-                (showAttr ? '<div>' + escapeHtml(lbl("VAS_Attribute", "Attribute")) + '</div>' : '') +
                 '</div>' +
                 '<div class="vas-egrn-rcv-viewport"><div class="vas-egrn-lines">' + rows + '</div></div>' +
                 linePagerHtml(rcvPageNo, totalPages, currentLines.length, rcvPageSize) +
                 '<div class="vas-egrn-error vas-egrn-hidden"></div>' +
-                '<div class="vas-egrn-action"><button type="button" class="vas-egrn-create-btn">' + checkIcon() + '<span>' + escapeHtml(lbl("VAS_097_CreateGRN", "Create GRN")) + '</span></button></div>'
+                '<div class="vas-egrn-action"><button type="button" class="vas-egrn-create-btn" disabled>' + checkIcon() + '<span>' + escapeHtml(lbl("VAS_097_CreateGRN", "Create GRN")) + '</span></button></div>'
             );
 
             validateLines();
@@ -659,6 +702,7 @@
             for (var i = 0; i < currentLines.length; i++) {
                 var line = currentLines[i];
                 var lineId = Number(line.poLineId);
+                if (!selectedLines[lineId]) { continue; }
                 var openQty = Number(line.openQty || 0);
                 var raw = lineEntry[lineId] != null ? lineEntry[lineId] : toInputValue(line.defaultReceivedQty);
                 var qty = Number(raw);
@@ -698,6 +742,7 @@
                 var rawValue = $row.find('.vas-egrn-rcv-in').val();
                 var qty = Number(rawValue || 0);
                 var lineId = Number($row.data('lineid') || 0);
+                if (!selectedLines[lineId]) { $row.removeClass('invalid'); return; }
                 var precision = null;
                 for (var li = 0; li < currentLines.length; li++) {
                     if (Number(currentLines[li].poLineId) === lineId) { precision = currentLines[li].uomPrecision; break; }
@@ -707,6 +752,13 @@
 
             if (result.invalid) {
                 $error.text(result.message).removeClass('vas-egrn-hidden');
+                $button.prop('disabled', true);
+                return false;
+            }
+
+            if (selectedCount() === 0) {
+                /* QA sheet GRN #101: Create GRN stays disabled until at least one row is ticked. */
+                $error.addClass('vas-egrn-hidden').empty();
                 $button.prop('disabled', true);
                 return false;
             }
@@ -769,6 +821,7 @@
             if (!$dialog) { return; }
             currentPO = null;
             currentLines = [];
+            selectedLines = {};
             rcvPageNo = 1;
             rcvPageSize = RCV_PAGE_MAX;
             $dialog.addClass('vas-egrn-hidden');

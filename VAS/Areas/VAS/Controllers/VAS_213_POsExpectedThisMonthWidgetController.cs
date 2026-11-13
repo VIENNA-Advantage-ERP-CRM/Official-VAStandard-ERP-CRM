@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿/************************************************************
+﻿﻿/************************************************************
  * Module Name    : VAS
  * Purpose        : Controller for Widget 11: POs Expected This Month
  *                  (VAS_213_POsExpectedThisMonthWidget)
@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.Web.Mvc;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
@@ -30,6 +31,29 @@ namespace VIS.Controllers
     public class VAS_213_POsExpectedThisMonthWidgetController : Controller
     {
         private static readonly VLogger _log = VLogger.GetVLogger(typeof(VAS_213_POsExpectedThisMonthWidgetController).FullName);
+
+        /// <summary>
+        /// Order value excluding taxes (sub total) for the C_Order aliased "o". On a tax-exclusive
+        /// order this is TotalLines; on a tax-inclusive order (IsTaxIncluded = 'Y') TotalLines is the
+        /// gross, so the order's extracted tax (SUM(C_OrderTax.TaxAmt)) is deducted.
+        /// </summary>
+        private const string PO_VALUE_EXCL_TAX_SQL = @"(COALESCE(o.TotalLines, 0) - CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y'
+                             THEN COALESCE((SELECT SUM(ot.TaxAmt) FROM C_OrderTax ot
+                                             WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y'), 0)
+                             ELSE 0 END)";
+
+        /// <summary>
+        /// Role-filtered C_Order ids as a simple, parseable sub-query, for statements MRole.AddAccessSQL
+        /// cannot rewrite (derived tables / scalar sub-selects).
+        /// </summary>
+        /// <param name="ctx">Context</param>
+        /// <returns>SELECT returning the accessible C_Order_ID values of the client</returns>
+        private static string GetOrderAccessSql(Ctx ctx)
+        {
+            return MRole.GetDefault(ctx).AddAccessSQL(
+                "SELECT accessOrd.C_Order_ID FROM C_Order accessOrd WHERE accessOrd.AD_Client_ID = " + ctx.GetAD_Client_ID(),
+                "accessOrd", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+        }
 
         [Authorize]
         public ActionResult Index()
@@ -104,6 +128,13 @@ namespace VIS.Controllers
                 DateTime monthStart = new DateTime(targetYear, targetMonth, 1, 0, 0, 0);
                 DateTime monthEndExclusive = monthStart.AddMonths(1);
 
+                // Only POs still expected: the expected (promised) date is today or later, so
+                // earlier days of the month (already overdue) are not listed.
+                if (monthStart < today)
+                {
+                    monthStart = today;
+                }
+
                 DateTime todayPlus7 = today.AddDays(7);
 
                 // Step 3: Query Open POs Expected in the target month window
@@ -122,7 +153,9 @@ namespace VIS.Controllers
                         rep.Name AS representative_name,
                         c.CurSymbol AS doc_cur_symbol,
                         c.ISO_Code AS doc_cur_iso,
-                        COALESCE(o.GrandTotal, 0) AS po_value,
+                        -- PO value excludes taxes: on a tax-inclusive order TotalLines carries the
+                        -- gross, so the extracted tax (C_OrderTax) is taken off to get the sub total.
+                        " + PO_VALUE_EXCL_TAX_SQL + @" AS po_value,
                         q.ordered_qty,
                         q.delivered_qty
                     FROM C_Order o
@@ -136,12 +169,13 @@ namespace VIS.Controllers
                         ON c.C_Currency_ID = o.C_Currency_ID
                     INNER JOIN (
                         SELECT
-                            C_Order_ID,
-                            SUM(COALESCE(QtyOrdered, 0)) AS ordered_qty,
-                            SUM(COALESCE(QtyDelivered, 0)) AS delivered_qty
-                        FROM C_OrderLine
-                        WHERE IsActive = 'Y'
-                        GROUP BY C_Order_ID
+                            qol.C_Order_ID,
+                            SUM(COALESCE(qol.QtyOrdered, 0)) AS ordered_qty,
+                            SUM(COALESCE(qol.QtyDelivered, 0)) AS delivered_qty
+                        FROM C_OrderLine qol
+                        INNER JOIN M_Product qp ON (qp.M_Product_ID = qol.M_Product_ID AND qp.ProductType = 'I')
+                        WHERE qol.IsActive = 'Y'
+                        GROUP BY qol.C_Order_ID
                     ) q
                         ON q.C_Order_ID = o.C_Order_ID
                     WHERE o.AD_Client_ID = @P_AD_Client_ID
@@ -149,7 +183,7 @@ namespace VIS.Controllers
                       AND o.IsSOTrx = 'N'
                       AND COALESCE(o.IsReturnTrx, 'N') = 'N'
                       AND COALESCE(o.IsBlanketTrx, 'N') = 'N'
-                      AND o.DocStatus NOT IN ('DR', 'IP', 'VO', 'RE')
+                      AND o.DocStatus = 'CO'
                       AND o.DatePromised >= @P_MONTH_START
                       AND o.DatePromised < @P_MONTH_END_EXCLUSIVE
                       AND q.ordered_qty > q.delivered_qty
@@ -255,6 +289,8 @@ namespace VIS.Controllers
                         // Document status display label
                         string docStatusText = docStatus == "DR" ? (Msg.GetMsg(ctx, "Drafted") ?? "Drafted")
                             : docStatus == "IP" ? (Msg.GetMsg(ctx, "InProcess") ?? "In process")
+                            : docStatus == "CO" ? (Msg.GetMsg(ctx, "Completed") ?? "Completed")
+                            : docStatus == "CL" ? (Msg.GetMsg(ctx, "Closed") ?? "Closed")
                             : (Msg.GetMsg(ctx, "DocStatus_" + docStatus) ?? docStatus);
                         string docStatusChip = docStatus == "IP" ? "chip-prop" : "chip-neutral";
 
@@ -262,9 +298,9 @@ namespace VIS.Controllers
                         {
                             PurchaseOrderID = poId,
                             PurchaseOrderNo = poNo,
-                            OrderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd") : "",
+                            OrderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                             OrderDateDisplay = orderDate.HasValue ? orderDate.Value.ToString("dd MMM yyyy") : "",
-                            PromisedDate = promisedDate.HasValue ? promisedDate.Value.ToString("yyyy-MM-dd") : "",
+                            PromisedDate = promisedDate.HasValue ? promisedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                             PromisedDateDisplay = promisedDate.HasValue ? promisedDate.Value.ToString("dd MMM yyyy") : "",
                             PromisedDateShort = promisedDate.HasValue ? promisedDate.Value.ToString("dd MMM") : "",
                             VendorName = string.IsNullOrEmpty(vendorName) ? "—" : vendorName,
@@ -295,19 +331,22 @@ namespace VIS.Controllers
                     SELECT COUNT(DISTINCT o.C_Order_ID) AS open_count
                     FROM C_Order o
                     INNER JOIN (
-                        SELECT C_Order_ID,
-                               SUM(COALESCE(QtyOrdered, 0)) AS ordered_qty,
-                               SUM(COALESCE(QtyDelivered, 0)) AS delivered_qty
-                        FROM C_OrderLine
-                        WHERE IsActive = 'Y'
-                        GROUP BY C_Order_ID
+                        SELECT qol.C_Order_ID,
+                               SUM(COALESCE(qol.QtyOrdered, 0)) AS ordered_qty,
+                               SUM(COALESCE(qol.QtyDelivered, 0)) AS delivered_qty
+                        FROM C_OrderLine qol
+                        INNER JOIN M_Product qp ON (qp.M_Product_ID = qol.M_Product_ID AND qp.ProductType = 'I')
+                        WHERE qol.IsActive = 'Y'
+                        GROUP BY qol.C_Order_ID
                     ) q ON q.C_Order_ID = o.C_Order_ID
                     WHERE o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
                       AND o.IsSOTrx = 'N'
                       AND COALESCE(o.IsReturnTrx, 'N') = 'N'
                       AND COALESCE(o.IsBlanketTrx, 'N') = 'N'
-                      AND o.DocStatus NOT IN ('CL', 'VO', 'RE')
+                      -- Same population as the expected list (completed, not fully received);
+                      -- drafted / in-process POs are not open for delivery and inflated this count.
+                      AND o.DocStatus = 'CO'
                       AND q.ordered_qty > q.delivered_qty
                       AND o.C_Order_ID IN (@P_ORDER_ACCESS@)";
 
@@ -384,7 +423,7 @@ namespace VIS.Controllers
                         o.DateOrdered,
                         o.DatePromised,
                         o.DocStatus,
-                        o.GrandTotal,
+                        " + PO_VALUE_EXCL_TAX_SQL + @" AS GrandTotal,
                         bp.Name AS VendorName,
                         w.Name AS WarehouseName,
                         rep.Name AS RepName,
@@ -398,7 +437,9 @@ namespace VIS.Controllers
                     LEFT JOIN C_Currency cur ON cur.C_Currency_ID = o.C_Currency_ID
                     WHERE o.C_Order_ID = " + C_Order_ID;
 
-                headerSql = MRole.GetDefault(ctx).AddAccessSQL(headerSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                // The excl.-tax value is a scalar sub-select, which MRole.AddAccessSQL cannot parse;
+                // role access is applied through a simple sub-query on C_Order instead.
+                headerSql += " AND o.C_Order_ID IN (" + GetOrderAccessSql(ctx) + ")";
 
                 IDataReader hDr = null;
                 string docNo = "";
@@ -458,7 +499,7 @@ namespace VIS.Controllers
                         CASE WHEN COALESCE(ol.M_AttributeSetInstance_ID, 0) > 0
                              THEN COALESCE(asi.Description, N'')
                              ELSE N'' END AS attribute_desc,
-                        COALESCE(u.UOMSymbol, u.Name, N'') AS uom_name,
+                        COALESCE(u.Name, u.UOMSymbol, N'') AS uom_name,
                         COALESCE(ol.QtyOrdered, 0) AS ordered_qty,
                         -- QtyEntered is expressed in the line's own C_UOM_ID (the UOM the buyer
                         -- picked); QtyOrdered / QtyDelivered are in the product's base UOM. The
@@ -495,9 +536,13 @@ namespace VIS.Controllers
                         decimal amount = Util.GetValueOfDecimal(lDr["line_net_amt"]);
                         decimal pending = Math.Max(0m, ordered - delivered);
 
-                        totalOrderedQty += ordered;
-                        totalDeliveredQty += delivered;
                         totalLineNetAmt += amount;
+                        // Delivery roll-ups count Item products only - charges and other product types are excluded.
+                        if (Util.GetValueOfString(lDr["IsNonStock"]) != "Y")
+                        {
+                            totalOrderedQty += ordered;
+                            totalDeliveredQty += delivered;
+                        }
 
                         // Quantities are shown in the UOM the line was entered in. QtyEntered is in the
                         // line's own C_UOM_ID; QtyOrdered / QtyDelivered are in the product's base UOM,
@@ -596,6 +641,9 @@ namespace VIS.Controllers
                     vendorName = vendor,
                     orderDateFormatted = orderDate.HasValue ? orderDate.Value.ToString("dd MMM yyyy") : "",
                     promisedDateFormatted = promisedDate.HasValue ? promisedDate.Value.ToString("dd MMM yyyy") : "",
+                    // VAS163 2026-11-10: browser locale (6-Nov retest2). The widget formats the ISO dates itself.
+                    orderDateIso = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
+                    promisedDateIso = promisedDate.HasValue ? promisedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                     warehouseName = warehouse,
                     representativeName = repName,
                     documentStatus = docStatusText,
@@ -643,7 +691,7 @@ namespace VIS.Controllers
                         o.DateOrdered AS order_date,
                         o.DatePromised AS promised_date,
                         o.DocStatus AS doc_status,
-                        o.GrandTotal AS grand_total,
+                        " + PO_VALUE_EXCL_TAX_SQL + @" AS grand_total,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
                         u.Name AS created_by_name,
@@ -660,7 +708,9 @@ namespace VIS.Controllers
                     LEFT JOIN C_Currency c ON c.C_Currency_ID = o.C_Currency_ID
                     WHERE o.C_Order_ID = " + C_Order_ID;
 
-                headerSql = MRole.GetDefault(ctx).AddAccessSQL(headerSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                // The excl.-tax value is a scalar sub-select, which MRole.AddAccessSQL cannot parse;
+                // role access is applied through a simple sub-query on C_Order instead.
+                headerSql += " AND o.C_Order_ID IN (" + GetOrderAccessSql(ctx) + ")";
 
                 object headerObj = null;
                 IDataReader hdrDr = null;
@@ -684,9 +734,9 @@ namespace VIS.Controllers
                         {
                             PurchaseOrderID = Util.GetValueOfInt(hdrDr["purchase_order_id"]),
                             PurchaseOrderNo = Util.GetValueOfString(hdrDr["purchase_order_number"]),
-                            OrderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd") : "",
+                            OrderDate = orderDate.HasValue ? orderDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                             OrderDateDisplay = orderDate.HasValue ? orderDate.Value.ToString("dd MMM yyyy") : "",
-                            PromisedDate = promisedDate.HasValue ? promisedDate.Value.ToString("yyyy-MM-dd") : "",
+                            PromisedDate = promisedDate.HasValue ? promisedDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                             PromisedDateDisplay = promisedDate.HasValue ? promisedDate.Value.ToString("dd MMM yyyy") : "",
                             DocStatus = rawDocStatus,
                             DocStatusDisplay = docStatusDisplay,
@@ -695,6 +745,7 @@ namespace VIS.Controllers
                             WarehouseName = Util.GetValueOfString(hdrDr["warehouse_name"]),
                             CreatedBy = Util.GetValueOfString(hdrDr["created_by_name"]),
                             CreatedOn = createdOn.HasValue ? createdOn.Value.ToString("dd MMM yyyy") : "",
+                            CreatedOnIso = createdOn.HasValue ? createdOn.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "", // VAS163 2026-11-10: browser locale (6-Nov retest2).
                             PaymentTerm = Util.GetValueOfString(hdrDr["payment_term_name"]),
                             CurrencySymbol = Util.GetValueOfString(hdrDr["cur_symbol"]),
                             CurrencyISO = Util.GetValueOfString(hdrDr["cur_iso"]),

@@ -129,24 +129,23 @@
             var prefix = symbol ? (symbol + ' ') : '';
             var prec = (precision !== undefined && precision !== null) ? precision : 2;
 
-            if (curSymbol === '₹' || curIso === 'INR' || (!curSymbol && !curIso)) {
-                if (val >= 10000000) {
-                    return prefix + (val / 10000000).toFixed(2) + ' Cr';
-                } else if (val >= 100000) {
-                    return prefix + (val / 100000).toFixed(2) + ' L';
-                }
-            } else {
-                if (val >= 1000000) {
-                    return prefix + (val / 1000000).toFixed(2) + ' M';
-                } else if (val >= 1000) {
-                    return prefix + (val / 1000).toFixed(1) + ' k';
-                }
+            // VAS163 2026-11-10: browser locale (6-Nov retest2).
+            if (Math.abs(val) >= (VIS.Util.usesIndianNumbering(curIso) ? 100000 : 1000)) {
+                return prefix + (val < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(val), curIso || '', prec);
             }
 
             return prefix + val.toLocaleString(window.navigator.language, {
                 minimumFractionDigits: (val % 1 === 0) ? 0 : Math.min(prec, 2),
                 maximumFractionDigits: prec
             });
+        }
+
+        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        function formatIsoDate(iso) {
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+            if (!m) { return ''; }
+            return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+                .toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
         function showBusy(show) {
@@ -166,7 +165,7 @@
             var $filterWrap = $('<div class="vas-elc-mfilter">');
             $monthSelect = $('<select class="vas-elc-select vas-elc-select-month">').attr('aria-label', label('VAS_Month', 'Month'));
             for (var m = 0; m < 12; m++) {
-                var optM = $('<option>').val(m + 1).text(MONTH_NAMES[m]);
+                var optM = $('<option>').val(m + 1).text(new Date(2000, m, 1).toLocaleDateString(window.navigator.language, { month: 'long' })); // VAS163 2026-11-10: browser locale (6-Nov retest2).
                 if (m + 1 === selectedMonth) { optM.prop('selected', true); }
                 $monthSelect.append(optM);
             }
@@ -415,6 +414,11 @@
            up that element's expected landed cost for the selected month.
            ============================================================ */
         var $elcMask = null;
+        // Drill-down popup pages client-side: 10 purchase orders per page.
+        var MODAL_PAGE_SIZE = 10;
+        var modalRows = [];
+        var modalPageNo = 1;
+        var modalData = null;
 
         function ensureCostModal() {
             if ($elcMask && $elcMask.length && document.body.contains($elcMask[0])) { return; }
@@ -434,14 +438,28 @@
                         '<div class="vas-elc-modal-body"></div>' +
                         '<div class="vas-elc-modal-foot">' +
                             '<span class="vas-elc-mnote"></span>' +
-                            '<button type="button" class="vas-elc-mbtn">' + escapeHtml(label('VAS_Close', 'Close')) + '</button>' +
+                            '<span class="vas-elc-pager vas-elc-mpager" style="display:none">' +
+                                '<button type="button" class="vas-elc-pbtn vas-elc-mprev" aria-label="' + escapeHtml(label('VAS_Previous', 'Previous')) + '">' +
+                                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
+                                '</button>' +
+                                '<span class="vas-elc-ptxt vas-elc-mptxt"></span>' +
+                                '<button type="button" class="vas-elc-pbtn vas-elc-mnext" aria-label="' + escapeHtml(label('VAS_Next', 'Next')) + '">' +
+                                    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
+                                '</button>' +
+                            '</span>' +
                         '</div>' +
                     '</div>' +
                 '</div>'
             );
 
             $('body').append($elcMask);
-            $elcMask.find('.vas-elc-mclose, .vas-elc-mbtn').on('click', closeCostModal);
+            $elcMask.find('.vas-elc-mclose').on('click', closeCostModal);
+            $elcMask.find('.vas-elc-mprev').on('click', function () {
+                if (modalPageNo > 1) { modalPageNo--; renderCostModalPage(); }
+            });
+            $elcMask.find('.vas-elc-mnext').on('click', function () {
+                if (modalPageNo < Math.ceil(modalRows.length / MODAL_PAGE_SIZE)) { modalPageNo++; renderCostModalPage(); }
+            });
             $elcMask.on('click', '.vas-elc-lnk', function () {
                 openPurchaseOrder(Number($(this).data('orderid')));
             });
@@ -481,6 +499,7 @@
             $elcMask.find('.vas-elc-msub').text(label('VAS_Loading', 'Loading...'));
             $elcMask.find('.vas-elc-modal-body').empty();
             $elcMask.find('.vas-elc-mnote').text('');
+            $elcMask.find('.vas-elc-mpager').hide();
             $elcMask.addClass('vas-elc-mask-open');
 
             $.ajax({
@@ -510,6 +529,9 @@
 
         function renderCostModalRows(data) {
             var rows = data.rows || [];
+            modalRows = rows;
+            modalData = data;
+            modalPageNo = 1;
             var sym = data.curSymbol || data.curIso || '';
             var prec = (typeof data.stdPrecision === 'number') ? data.stdPrecision : 2;
 
@@ -522,6 +544,18 @@
                 return;
             }
 
+            renderCostModalPage();
+        }
+
+        function renderCostModalPage() {
+            var rows = modalRows;
+            var sym = modalData.curSymbol || modalData.curIso || '';
+            var prec = (typeof modalData.stdPrecision === 'number') ? modalData.stdPrecision : 2;
+            var totalModalPages = Math.max(1, Math.ceil(rows.length / MODAL_PAGE_SIZE));
+            if (modalPageNo > totalModalPages) { modalPageNo = totalModalPages; }
+            var startIdx = (modalPageNo - 1) * MODAL_PAGE_SIZE;
+            var endIdx = Math.min(startIdx + MODAL_PAGE_SIZE, rows.length);
+
             var head =
                 '<div class="vas-elc-mrow vas-elc-mhead">' +
                     '<span class="vas-elc-mcell">' + escapeHtml(label('VAS_PurchaseOrder', 'Purchase order')) + '</span>' +
@@ -533,7 +567,7 @@
                 '</div>';
 
             var body = '';
-            for (var i = 0; i < rows.length; i++) {
+            for (var i = startIdx; i < endIdx; i++) {
                 var r = rows[i];
                 var amt = formatCurrency(r.amount, sym, prec);
                 body +=
@@ -543,7 +577,7 @@
                         '</span>' +
                         '<span class="vas-elc-mcell" title="' + escapeHtml(r.vendorName) + '">' + escapeHtml(r.vendorName) + '</span>' +
                         '<span class="vas-elc-mcell" title="' + escapeHtml(r.warehouseName) + '">' + escapeHtml(r.warehouseName) + '</span>' +
-                        '<span class="vas-elc-mcell">' + escapeHtml(r.orderDate) + '</span>' +
+                        '<span class="vas-elc-mcell">' + escapeHtml(formatIsoDate(r.orderDateIso)) + '</span>' + // VAS163 2026-11-10: browser locale (6-Nov retest2).
                         '<span class="vas-elc-mcell">' + escapeHtml(docStatusText(r.docStatus)) + '</span>' +
                         '<span class="vas-elc-mcell vas-elc-mright">' + escapeHtml(amt) + '</span>' +
                     '</div>';
@@ -551,8 +585,15 @@
 
             $elcMask.find('.vas-elc-modal-body').html(head + '<div class="vas-elc-mbody">' + body + '</div>');
             $elcMask.find('.vas-elc-mnote').text(
-                label('VAS_Showing', 'Showing') + ' ' + rows.length + ' ' +
+                label('VAS_Showing', 'Showing') + ' ' + (startIdx + 1) + '-' + endIdx + ' ' + label('VAS_Of', 'of') + ' ' + rows.length + ' ' +
                 label('VAS_PurchaseOrders', 'purchase orders'));
+
+            // The footer carries the page navigation in place of a Close button (the header X closes the
+            // popup), so it is always shown; on a single page both arrows are disabled.
+            $elcMask.find('.vas-elc-mptxt').text(modalPageNo + ' ' + label('VAS_Of', 'of') + ' ' + totalModalPages);
+            $elcMask.find('.vas-elc-mprev').prop('disabled', modalPageNo <= 1);
+            $elcMask.find('.vas-elc-mnext').prop('disabled', modalPageNo >= totalModalPages);
+            $elcMask.find('.vas-elc-mpager').css('display', 'flex');
         }
 
         function docStatusText(code) {

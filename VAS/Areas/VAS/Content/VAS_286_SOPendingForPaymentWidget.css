@@ -56,8 +56,11 @@
     margin: 0;
     font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * .011375), 17px);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .vas286-sub {
@@ -117,6 +120,13 @@
 }
 
 .vas286-thead .vas286-cell.right { text-align: right; }
+
+/* 5-Nov row 32: sortable headings (SO date, Payment due) + direction arrow. */
+.vas286-thead .vas286-sort { cursor: pointer; user-select: none; }
+.vas286-thead .vas286-sort:hover,
+.vas286-thead .vas286-sort:focus-visible { color: #1a5fb4; outline: none; text-decoration: underline; }
+.vas286-thead .vas286-sort.is-active { color: #102C3F; font-weight: 600; }
+.vas286-sort-ind { font-size: .85em; }
 
 .vas286-tbody {
     display: flex;
@@ -335,6 +345,9 @@
 }
 
 .vas286-btn:hover { background: #EEF8FF; }
+/* Sr 8.36: "Open Record" - primary action, same look as VAS_268's. */
+.vas286-btn-primary { background: #0083DA; color: #fff; }
+.vas286-btn-primary:hover { background: #0069AE; }
 
 .vas286-mstats {
     display: grid;

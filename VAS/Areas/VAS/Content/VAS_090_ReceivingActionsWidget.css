@@ -303,6 +303,26 @@
     position: relative;
 }
 
+/* The confirmation-line and Quality Control pop-ups size to their content: no scroller
+   (the Quality Control rows are paged instead, see QC_PAGE_SIZE in the widget). */
+.vas-ra-modal-body:has(.vas-ra-qc-grid),
+.vas-ra-modal-body:has(.vas-ra-gc-quality-list) {
+    overflow: hidden;
+}
+
+/* GRN document number that opens the Goods Receipt Note window. */
+.vas-ra-grn-link {
+    color: #0083DA;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+    .vas-ra-grn-link:hover,
+    .vas-ra-grn-link:focus {
+        text-decoration: underline;
+        outline: none;
+    }
+
 .vas-ra-modal-busy {
     position: absolute;
     inset: 0;
@@ -529,6 +549,13 @@
         background: #FCEFEF;
     }
 
+/* Inline quantity message under the Receive Against PO table (QA sheet #173). */
+.vas-ra-rcv-msg {
+    margin-top: 0.5em;
+    color: #A33F3F;
+    font-size: 0.8125em;
+}
+
 .vas-ra-action-footer {
     display: flex;
     align-items: center;
@@ -718,8 +745,15 @@
     min-width: 0;
 }
 
-    .vas-ra-qc-field.disabled {
-        background: #F7FAFC;
+    /* Read-only but not greyed: the same white as the editable fields (GRN line, UOM,
+       attribute set instance, target and difference). */
+    /* No grey fill on the read-only fields (QA sheet #187). 29-Oct 4.2: the read-only boxes no
+       longer carry the generic "disabled" class (host/framework styles grey it out), and the rule
+       is dialog-scoped so no outer style can win over it. */
+    .vas-ra-qc-field.disabled,
+    .vas-ra-dialog .vas-ra-qc-field.vas-ra-qc-ro {
+        background: #FFFFFF !important;
+        opacity: 1;
     }
 
     .vas-ra-qc-field.active {
@@ -1355,3 +1389,103 @@
     line-height: 1.1em;
     text-align: center;
 }
+
+/* ============================================================================
+   QA sheet 2026-10-15 (GRN widgets) - Receiving Actions
+   ============================================================================ */
+
+/* #69 / #70: breathing room between the dropdown text/options and the border. */
+.vas-ra-field-select {
+    padding: 0 0.5em;
+}
+
+.vas-ra-field-select option,
+.vas-ra-line-select option,
+.vas-ra-gc-inp option {
+    padding: 0.4em 0.75em;
+}
+
+.vas-ra-line-select {
+    padding: 0 0.5em;
+}
+
+/* #66 / #92: popup lists keep one height whatever the number of rows on the page
+   (5 rows per page), so searching or paging never resizes the popup. */
+.vas-ra-gc-list {
+    min-height: 17.6em;
+    align-content: flex-start;
+}
+
+/* 29-Oct 4.3: about the room GC_LINE_PAGE_SIZE (4) compact two-line rows take (~2.8em each plus
+   gaps), so the page height stays stable without the old spare space that pushed the pop-up
+   past its max-height and brought up a scroller. */
+.vas-ra-gc-list.vas-ra-gc-compact {
+    min-height: 12em;
+}
+
+/* 29-Oct 4.3: the confirmation lines pop-up shows no scroller. Lines are paged (4 per page), so
+   the content is bounded; on a very short screen it can still be reached by wheel/touch, but no
+   scrollbar is drawn. */
+.vas-ra-modal-body:has(.vas-ra-gc-compact) {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+    .vas-ra-modal-body:has(.vas-ra-gc-compact)::-webkit-scrollbar {
+        display: none;
+    }
+
+.vas-ra-label-shell {
+    min-height: 22em;
+}
+
+/* #85: Source GRN, Vendor, Warehouse and Movement Date on a single line. */
+.vas-ra-form.vas-ra-form-inline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0 1em;
+}
+
+/* #86: tighter spacing between confirmation lines. */
+.vas-ra-gc-list.vas-ra-gc-compact {
+    gap: 0.25em;
+}
+
+    .vas-ra-gc-list.vas-ra-gc-compact .vas-ra-gc-row {
+        min-height: 2.5em;
+        padding: 0.25em 0.75em;
+    }
+
+@media (max-width: 40em) {
+    .vas-ra-form.vas-ra-form-inline {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* #87: read-only Target Quantity - no grey fill (29-Oct 4.2), whatever the host styles do to
+   read-only inputs; it reads like the other read-only boxes (no underline either). */
+.vas-ra-gc-inp[readonly],
+.vas-ra-dialog .vas-ra-qc-field input.vas-ra-gc-inp[readonly] {
+    background: transparent !important;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    color: #102C3F;
+    cursor: default;
+}
+
+/* #88 / #89: quantity above its limit. */
+.vas-ra-gc-inp.vas-ra-rcv-invalid,
+.vas-ra-gc-inp.vas-ra-rcv-invalid:focus {
+    border-bottom-color: #A33F3F;
+    background: #FCEFEF;
+}
+
+/* #107: GRN number link. */
+.vas-ra-grn-link {
+    color: #0083DA;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+    .vas-ra-grn-link:hover {
+        text-decoration: underline;
+    }

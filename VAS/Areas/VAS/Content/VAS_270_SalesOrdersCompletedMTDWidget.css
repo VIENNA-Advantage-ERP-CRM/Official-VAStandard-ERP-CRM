@@ -91,9 +91,7 @@
     color: #5F7283;
     line-height: 1.3;
     margin: .5em 0 0 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
 }
 
 .vas270-skel {
@@ -129,6 +127,9 @@
 
 .vas270-modal {
     width: min(1240px, 94vw);
+    /* Fixed height: the pop-up keeps one size whether it shows the documents list
+       or the line details, and when navigating back (same as VAS_271 Sr 8.18). */
+    height: min(880px, 90dvh);
     max-height: min(880px, 90dvh);
     background: #FFFFFF;
     border: 1px solid #D9E2EB;
@@ -213,6 +214,9 @@
     gap: 12px;
     background: #FBFDFF;
 }
+
+/* VAS163 2026-11-11: Rows 23/24 no separate footer bar when it holds nothing. */
+.vas270-mfoot:empty { display: none; }
 
 .vas270-foot-note { font-size: 13px; color: #5F7283; }
 
@@ -374,6 +378,10 @@
 
 .vas270-helper { font-size: .75em; color: #748494; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vas270-pager { display: flex; align-items: center; gap: 6px; flex: none; }
+/* VAS163 2026-11-11: Row 24 Back / Close on the lines table's pager row. */
+.vas270-mtfoot-right { display: flex; align-items: center; gap: .75em; flex: none; }
+.vas270-mtfoot-actions { display: flex; align-items: center; gap: .5em; flex: none; }
+.vas270-mtfoot-actions .vas270-btn { padding: .3em .875em; }
 
 .vas270-pbtn {
     width: 1.5em;

@@ -43,6 +43,14 @@ namespace VAS.Controllers
     /// Widget number 131.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-20 Created
+    ///   Claude       2026-10-15 Widget_Bug_Fix Sr 43: customers are now ranked by the Grand Total
+    ///                           (converted to the accounting-schema currency) of their completed /
+    ///                           closed, fully delivered sales orders - last delivery falling in the
+    ///                           selected fiscal year - instead of by distinct products shipped. This
+    ///                           supersedes the "completed deliveries only, sales orders NOT used"
+    ///                           rule above for the ranking; the drill-in product list is still
+    ///                           built from completed shipments.
+    ///   Claude       2026-10-15 Widget_Bug_Fix Sr 41: drill-in shows the full UOM name (Each) not the symbol (Ea).
     /// </summary>
     public class VAS_131_TopCustomersWidgetController : Controller
     {
@@ -81,11 +89,11 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// Returns customers ranked by distinct products delivered in one
-        /// fiscal year, most products first.
+        /// Returns customers ranked by the Grand Total of their fully delivered
+        /// sales orders in one fiscal year, highest total first.
         /// </summary>
         /// <param name="yearId">C_Year_ID selected by the user.</param>
-        /// <returns>JSON { yearId, label, partners[] }.</returns>
+        /// <returns>JSON { yearId, label, currencySymbol, currencyIso, stdPrecision, partners[] }.</returns>
         [AjaxAuthorizeAttribute]
         [AjaxSessionFilterAttribute]
         public JsonResult GetRankedPartners(int yearId)
@@ -106,42 +114,80 @@ namespace VAS.Controllers
             try
             {
                 DateTime endExclusive = year.EndDate.Date.AddDays(1);
+                BaseCurrency currency = LoadBaseCurrency(ctx);
+
+                // Widget_Bug_Fix Sr 43: customers are ranked by the Grand Total of their
+                // fully delivered, completed sales orders (not by distinct products shipped).
+                // The role-filtered order set is its own block (AddAccessSQL appends its
+                // predicate to the END of the text it is given), and the delivery-date /
+                // delivered-quantity aggregates live in separate unfiltered CTEs, so no
+                // GROUP BY ever sits inside the statement handed to AddAccessSQL. Each
+                // order's GrandTotal is converted to the accounting-schema currency.
+                string orderSql = @"
+                    SELECT o.C_Order_ID, o.C_BPartner_ID, o.GrandTotal, o.C_Currency_ID,
+                           o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID, o.DateOrdered
+                    FROM C_Order o
+                    WHERE o.AD_Client_ID = @AD_Client_ID1
+                      AND o.IsActive = 'Y'
+                      AND o.IsSOTrx = 'Y'
+                      AND COALESCE(o.IsReturnTrx, 'N') = 'N'
+                      AND COALESCE(o.IsSalesQuotation, 'N') = 'N'
+                      AND o.DocStatus IN ('CO', 'CL')";
+                orderSql = MRole.GetDefault(ctx).AddAccessSQL(orderSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 string sql = @"
+                    WITH Ord AS (
+                        " + orderSql + @"
+                    ),
+                    OrdQty AS (
+                        SELECT ol.C_Order_ID,
+                               SUM(COALESCE(ol.QtyDelivered, 0)) AS QtyDelivered,
+                               SUM(COALESCE(ol.QtyOrdered, 0)) AS QtyOrdered
+                        FROM C_OrderLine ol
+                        WHERE ol.AD_Client_ID = @AD_Client_ID2
+                        GROUP BY ol.C_Order_ID
+                    ),
+                    Dlv AS (
+                        SELECT io.C_Order_ID, MAX(io.MovementDate) AS LastMove
+                        FROM M_InOut io
+                        WHERE io.AD_Client_ID = @AD_Client_ID3
+                          AND io.IsActive = 'Y'
+                          AND io.MovementType = 'C-'
+                          AND io.IsSOTrx = 'Y'
+                          AND COALESCE(io.IsReturnTrx, 'N') = 'N'
+                          AND io.DocStatus IN ('CO', 'CL')
+                          AND io.C_Order_ID IS NOT NULL
+                        GROUP BY io.C_Order_ID
+                    )
                     SELECT bp.C_BPartner_ID AS PartnerId,
                            bp.Name AS PartnerName,
-                           COUNT(DISTINCT il.M_Product_ID) AS ProductCount,
-                           MAX(io.MovementDate) AS LastDate
-                    FROM M_InOut io
-                    JOIN M_InOutLine il ON (il.M_InOut_ID = io.M_InOut_ID AND il.AD_Client_ID = io.AD_Client_ID)
-                    JOIN C_BPartner bp ON (bp.C_BPartner_ID = io.C_BPartner_ID AND bp.AD_Client_ID = io.AD_Client_ID)
-                    WHERE io.AD_Client_ID = @AD_Client_ID
-                      AND io.IsActive = 'Y'
-                      AND il.IsActive = 'Y'
-                      AND io.MovementType = 'C-'
-                      AND io.IsSOTrx = 'Y'
-                      AND COALESCE(io.IsReturnTrx, 'N') = 'N'
-                      AND io.DocStatus IN ('CO', 'CL')
-                      AND bp.IsCustomer = 'Y'
-                      AND il.M_Product_ID IS NOT NULL
-                      AND COALESCE(il.MovementQty, 0) <> 0
-                      AND io.MovementDate >= @StartDate
-                      AND io.MovementDate < @EndDateExclusive";
-
-                // AddAccessSQL appends its predicate to the END, so GROUP BY /
-                // ORDER BY are appended after the call (widget rule #1).
-                sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                sql += @"
+                           SUM(COALESCE(CurrencyConvert(Ord.GrandTotal, Ord.C_Currency_ID, @BaseCurrency_ID,
+                                   Ord.DateOrdered, Ord.C_ConversionType_ID, Ord.AD_Client_ID, Ord.AD_Org_ID), 0)) AS TotalAmount,
+                           MAX(Dlv.LastMove) AS LastDate
+                    FROM Ord
+                    JOIN OrdQty ON (OrdQty.C_Order_ID = Ord.C_Order_ID)
+                    JOIN Dlv ON (Dlv.C_Order_ID = Ord.C_Order_ID)
+                    JOIN C_BPartner bp ON (bp.C_BPartner_ID = Ord.C_BPartner_ID AND bp.AD_Client_ID = Ord.AD_Client_ID)
+                    WHERE bp.IsCustomer = 'Y'
+                      AND OrdQty.QtyDelivered > 0
+                      AND OrdQty.QtyDelivered >= OrdQty.QtyOrdered
+                      AND Dlv.LastMove >= @StartDate
+                      AND Dlv.LastMove < @EndDateExclusive
                     GROUP BY bp.C_BPartner_ID, bp.Name
-                    ORDER BY ProductCount DESC, LastDate DESC, bp.Name";
+                    ORDER BY TotalAmount DESC, LastDate DESC, bp.Name";
 
                 List<object> partners = new List<object>();
                 IDataReader dr = null;
                 try
                 {
+                    // DB.ExecuteReader binds POSITIONALLY (left-to-right placeholder order in the final
+                    // text), so the client id needed in three blocks has three distinct placeholders.
                     dr = DB.ExecuteReader(sql, new SqlParameter[]
                     {
-                        new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
+                        new SqlParameter("@AD_Client_ID1", ctx.GetAD_Client_ID()),
+                        new SqlParameter("@AD_Client_ID2", ctx.GetAD_Client_ID()),
+                        new SqlParameter("@AD_Client_ID3", ctx.GetAD_Client_ID()),
+                        new SqlParameter("@BaseCurrency_ID", currency.CurrencyId),
                         new SqlParameter("@StartDate", SqlDbType.DateTime) { Value = year.StartDate },
                         new SqlParameter("@EndDateExclusive", SqlDbType.DateTime) { Value = endExclusive }
                     });
@@ -153,7 +199,7 @@ namespace VAS.Controllers
                         {
                             partnerId = Util.GetValueOfInt(dr["PartnerId"]),
                             name = Util.GetValueOfString(dr["PartnerName"]),
-                            productCount = Util.GetValueOfInt(dr["ProductCount"]),
+                            totalAmount = Util.GetValueOfDecimal(dr["TotalAmount"]),
                             lastDate = lastDate.HasValue ? lastDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""
                         });
                     }
@@ -163,7 +209,15 @@ namespace VAS.Controllers
                     if (dr != null) { dr.Close(); dr.Dispose(); }
                 }
 
-                return Ok(new { yearId = year.YearId, label = year.Label, partners = partners });
+                return Ok(new
+                {
+                    yearId = year.YearId,
+                    label = year.Label,
+                    currencySymbol = currency.Symbol,
+                    currencyIso = currency.IsoCode,
+                    stdPrecision = currency.StdPrecision,
+                    partners = partners
+                });
             }
             catch (Exception ex)
             {
@@ -209,7 +263,7 @@ namespace VAS.Controllers
                            p.Name AS ProductName,
                            p.Value AS ProductCode,
                            p.C_UOM_ID AS UomId,
-                           p.M_AttributeSetInstance_ID AS AttributeSetInstanceId,
+                           COALESCE(il.M_AttributeSetInstance_ID, 0) AS AttributeSetInstanceId,
                            SUM(il.MovementQty) AS Qty,
                            MAX(io.MovementDate) AS LastDate
                     FROM M_InOut io
@@ -229,29 +283,33 @@ namespace VAS.Controllers
 
                 innerSql = MRole.GetDefault(ctx).AddAccessSQL(innerSql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
                 innerSql += @"
-                    GROUP BY p.M_Product_ID, p.Name, p.Value, p.C_UOM_ID, p.M_AttributeSetInstance_ID";
+                    GROUP BY p.M_Product_ID, p.Name, p.Value, p.C_UOM_ID, COALESCE(il.M_AttributeSetInstance_ID, 0)";
 
                 string sql = @"
                     WITH ProdQty AS (
                         " + innerSql + @"
                     )
-                    SELECT q.ProductId, q.ProductName, q.ProductCode, q.Qty, q.LastDate,
+                    SELECT q.ProductId, q.ProductName, q.ProductCode, q.Qty, q.LastDate, q.AttributeSetInstanceId,
                            u.Name AS UomName, u.UOMSymbol AS UomSymbol,
                            ai.M_AttributeInstance_ID AS AttributeInstanceId,
                            a.M_Attribute_ID AS AttributeId,
                            a.Name AS AttributeName,
                            av.Name AS AttributeListValue,
                            ai.Value AS AttributeTextValue,
-                           ai.ValueNumber AS AttributeNumberValue
+                           ai.ValueNumber AS AttributeNumberValue,
+                           asi.Lot AS AsiLot,
+                           asi.SerNo AS AsiSerNo,
+                           asi.Description AS AsiDescription
                     FROM ProdQty q
                     LEFT JOIN C_UOM u ON (u.C_UOM_ID = q.UomId)
+                    LEFT JOIN M_AttributeSetInstance asi ON (asi.M_AttributeSetInstance_ID = q.AttributeSetInstanceId AND q.AttributeSetInstanceId > 0)
                     LEFT JOIN M_AttributeInstance ai ON (ai.M_AttributeSetInstance_ID = q.AttributeSetInstanceId AND ai.IsActive = 'Y')
                     LEFT JOIN M_Attribute a ON (a.M_Attribute_ID = ai.M_Attribute_ID AND a.IsActive = 'Y')
                     LEFT JOIN M_AttributeValue av ON (av.M_AttributeValue_ID = ai.M_AttributeValue_ID AND av.M_Attribute_ID = ai.M_Attribute_ID AND av.IsActive = 'Y')
-                    ORDER BY q.ProductName, q.ProductCode, a.Name, av.Name";
+                    ORDER BY q.ProductName, q.ProductCode, q.AttributeSetInstanceId, a.Name, av.Name";
 
-                List<int> order = new List<int>();
-                Dictionary<int, DetailRow> byId = new Dictionary<int, DetailRow>();
+                List<string> order = new List<string>();
+                Dictionary<string, DetailRow> byId = new Dictionary<string, DetailRow>();
                 DateTime? overallLastDate = null;
 
                 IDataReader dr = null;
@@ -268,9 +326,12 @@ namespace VAS.Controllers
                     while (dr != null && dr.Read())
                     {
                         int productId = Util.GetValueOfInt(dr["ProductId"]);
+                        // One row per product AND attribute set: the same product received/delivered with
+                        // different attributes stays on separate lines, each carrying its own attributes.
+                        string rowKey = productId + "|" + Util.GetValueOfInt(dr["AttributeSetInstanceId"]);
 
                         DetailRow row;
-                        if (!byId.TryGetValue(productId, out row))
+                        if (!byId.TryGetValue(rowKey, out row))
                         {
                             string uomSymbol = Util.GetValueOfString(dr["UomSymbol"]);
                             string uomName = Util.GetValueOfString(dr["UomName"]);
@@ -280,12 +341,18 @@ namespace VAS.Controllers
                                 name = Util.GetValueOfString(dr["ProductName"]),
                                 code = Util.GetValueOfString(dr["ProductCode"]),
                                 qty = Util.GetValueOfDecimal(dr["Qty"]),
-                                uom = !string.IsNullOrEmpty(uomSymbol) ? uomSymbol : uomName,
+                                // Full UOM name ("Each"), not the symbol ("Ea") - Widget_Bug_Fix Sr 41.
+                                uom = !string.IsNullOrEmpty(uomName) ? uomName : uomSymbol,
                                 attributes = new List<Attr>(),
-                                seenChips = new HashSet<string>()
+                                seenChips = new HashSet<string>(),
+                                asiDescription = Util.GetValueOfString(dr["AsiDescription"])
                             };
-                            byId[productId] = row;
-                            order.Add(productId);
+                            byId[rowKey] = row;
+                            order.Add(rowKey);
+
+                            // Lot and serial no. sit on the instance itself, not in M_AttributeInstance.
+                            row.AddChip(Msg.Translate(ctx, "Lot"), Util.GetValueOfString(dr["AsiLot"]));
+                            row.AddChip(Msg.Translate(ctx, "SerNo"), Util.GetValueOfString(dr["AsiSerNo"]));
 
                             DateTime? rowLastDate = Util.GetValueOfDateTime(dr["LastDate"]);
                             if (rowLastDate.HasValue && (!overallLastDate.HasValue || rowLastDate.Value > overallLastDate.Value))
@@ -303,12 +370,7 @@ namespace VAS.Controllers
                         {
                             value = Util.GetValueOfDecimal(dr["AttributeNumberValue"]).ToString("0.####", CultureInfo.InvariantCulture);
                         }
-                        if (string.IsNullOrEmpty(value)) { continue; }
-
-                        string chipKey = label + ":" + value;
-                        if (row.seenChips.Contains(chipKey)) { continue; }
-                        row.seenChips.Add(chipKey);
-                        row.attributes.Add(new Attr { label = label, value = value });
+                        row.AddChip(label, value);
                     }
                 }
                 finally
@@ -319,6 +381,11 @@ namespace VAS.Controllers
                 List<object> items = order.Select(id =>
                 {
                     DetailRow row = byId[id];
+                    // An instance with no readable attribute rows still names itself by its description.
+                    if (row.attributes.Count == 0)
+                    {
+                        row.AddChip(Msg.Translate(ctx, "M_Attribute_ID"), row.asiDescription);
+                    }
                     return (object)new
                     {
                         productId = row.productId,
@@ -429,6 +496,61 @@ namespace VAS.Controllers
             }, null));
         }
 
+        /// <summary>
+        /// Accounting-schema currency (id, symbol, ISO code, standard precision) that the
+        /// ranked Grand Totals are converted to. Same source as the other Product Master widgets.
+        /// </summary>
+        private BaseCurrency LoadBaseCurrency(Ctx ctx)
+        {
+            BaseCurrency currency = new BaseCurrency();
+
+            string sql = @"
+                SELECT asch.C_Currency_ID AS CurrencyId,
+                       cur.StdPrecision AS StdPrecision,
+                       cur.ISO_Code AS IsoCode,
+                       cur.CurSymbol AS CurSymbol
+                FROM AD_ClientInfo ci
+                JOIN C_AcctSchema asch ON (asch.C_AcctSchema_ID = ci.C_AcctSchema1_ID AND asch.IsActive = 'Y')
+                JOIN C_Currency cur ON (cur.C_Currency_ID = asch.C_Currency_ID AND cur.IsActive = 'Y')
+                WHERE ci.IsActive = 'Y'
+                  AND ci.AD_Client_ID = @AD_Client_ID";
+
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "ci", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+
+            IDataReader dr = null;
+            try
+            {
+                dr = DB.ExecuteReader(sql, new SqlParameter[]
+                {
+                    new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID())
+                });
+
+                if (dr != null && dr.Read())
+                {
+                    currency.CurrencyId = Util.GetValueOfInt(dr["CurrencyId"]);
+                    currency.StdPrecision = Util.GetValueOfInt(dr["StdPrecision"]);
+                    currency.IsoCode = Util.GetValueOfString(dr["IsoCode"]);
+                    string symbol = Util.GetValueOfString(dr["CurSymbol"]);
+                    currency.Symbol = !string.IsNullOrEmpty(symbol) ? symbol : currency.IsoCode;
+                }
+            }
+            finally
+            {
+                if (dr != null) { dr.Close(); dr.Dispose(); }
+            }
+
+            return currency;
+        }
+
+        /// <summary>Accounting-schema currency used to total Grand Totals.</summary>
+        private class BaseCurrency
+        {
+            public int CurrencyId;
+            public int StdPrecision = 2;
+            public string IsoCode = "";
+            public string Symbol = "";
+        }
+
         /// <summary>One resolved fiscal year with date bounds.</summary>
         private class YearRow
         {
@@ -448,6 +570,16 @@ namespace VAS.Controllers
             public string uom;
             public List<Attr> attributes;
             public HashSet<string> seenChips;
+            public string asiDescription;
+
+            /// <summary>Adds one "label: value" chip, skipping blanks and duplicates.</summary>
+            public void AddChip(string label, string value)
+            {
+                if (string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(value)) { return; }
+                string chipKey = label + ":" + value;
+                if (!seenChips.Add(chipKey)) { return; }
+                attributes.Add(new Attr { label = label, value = value });
+            }
         }
 
         /// <summary>One resolved attribute chip.</summary>
