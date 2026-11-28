@@ -49,7 +49,8 @@ namespace ModelLibrary.Process
                 }
                 else if (name.Equals("VAS_MoveCurrentNext"))
                 {
-                    _moveCurrentNext = "Y".Equals(Util.GetValueOfString(para[i].GetParameter()));
+                    string v = Util.GetValueOfString(para[i].GetParameter()).Trim();
+                    _moveCurrentNext = "Y".Equals(v, StringComparison.OrdinalIgnoreCase) || "true".Equals(v, StringComparison.OrdinalIgnoreCase);
                 }
                 else
                 {
