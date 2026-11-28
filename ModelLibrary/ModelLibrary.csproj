@@ -544,6 +544,7 @@
     <Compile Include="Model\MRfQTopicSubscriberOnly.cs" />
     <Compile Include="Model\MSalesOffice.cs" />
     <Compile Include="Model\MSerNoCtl.cs" />
+    <Compile Include="Model\MSerNoUniqueRule.cs" />
     <Compile Include="Model\MSharedUser.cs" />
     <Compile Include="Model\MShipper.cs" />
     <Compile Include="Model\MSource.cs" />
@@ -606,6 +607,7 @@
     <Compile Include="Process\RenewalContract.cs" />
     <Compile Include="Process\VAS_ArchiveOpportunity.cs" />
     <Compile Include="Process\VAS_GenerateQuotation.cs" />
+    <Compile Include="Process\VAS_CheckSerialNumbers.cs" />
     <Compile Include="Process\VAS_GenerateOrder.cs" />
     <Compile Include="Process\YearCreatePeriods.cs" />
     <Compile Include="Process\AcctSchemaCopyAcct.cs" />

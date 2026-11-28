@@ -1999,6 +1999,17 @@ namespace VAdvantage.Model
 
             }	//	for all lines
             log.Info("Lines Loop Ended");
+
+            // VAS 28-Nov-2026: Unique Serial No - a serial number of a ticked attribute group is in stock at most once
+            String serNoError = MSerNoUniqueRule.CheckStock(GetCtx(), GetAD_Client_ID(),
+                "t.M_InventoryLine_ID IN (SELECT M_InventoryLine_ID FROM M_InventoryLine WHERE M_Inventory_ID = " + GetM_Inventory_ID() + ")", Get_Trx());
+            if (!String.IsNullOrEmpty(serNoError))
+            {
+                Get_Trx().Rollback();
+                _processMsg = serNoError;
+                return DocActionVariables.STATUS_INVALID;
+            }
+
             //	User Validation
             String valid = ModelValidationEngine.Get().FireDocValidate(this, ModalValidatorVariables.DOCTIMING_AFTER_COMPLETE);
             if (valid != null)
