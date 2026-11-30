@@ -378,7 +378,8 @@ namespace VAS.Controllers
             result.DeliveredValue = deliveredValue;
             if (onTimeDenominator > 0)
             {
-                result.OnTimePercent = (int)Math.Round(100m * onTimeCount / onTimeDenominator, MidpointRounding.AwayFromZero);
+                // VAS163 2026-11-30: Sr 311 percentage with 2 decimals (was a whole number)
+                result.OnTimePercent = Math.Round(100m * onTimeCount / onTimeDenominator, 2, MidpointRounding.AwayFromZero);
             }
 
             return result;
@@ -1002,7 +1003,7 @@ namespace VAS.Controllers
             public int CompletedCount { get; set; }
             public int DeliveredOrderCount { get; set; }
             public decimal DeliveredValue { get; set; }
-            public int? OnTimePercent { get; set; }
+            public decimal? OnTimePercent { get; set; } // VAS163 2026-11-30: Sr 311 2 decimals
             public string PeriodStart { get; set; }
             public string PeriodEnd { get; set; }
         }

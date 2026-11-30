@@ -452,7 +452,7 @@ namespace VAS.Controllers
                     // partially ordered quotation only contributes what was actually ordered.
                     decimal quotedQtyTotal = dr["Quoted_Qty_Total"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Quoted_Qty_Total"]);
                     decimal convertedQtyTotal = dr["Converted_Qty_Total"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Converted_Qty_Total"]);
-                    result.ConversionRate = quotedQtyTotal > 0m ? (decimal?)Math.Round(convertedQtyTotal * 100m / quotedQtyTotal, 1, MidpointRounding.AwayFromZero) : null;
+                    result.ConversionRate = quotedQtyTotal > 0m ? (decimal?)Math.Round(convertedQtyTotal * 100m / quotedQtyTotal, 2, MidpointRounding.AwayFromZero) : null; // VAS163 2026-11-30: Sr 311 2 decimals
                     result.ValueQuoted = dr["Value_Quoted"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Value_Quoted"]);
                     result.ValueConverted = dr["Value_Converted"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Value_Converted"]);
                     result.AvgDaysToConvert = dr["Avg_Days_To_Convert"] == DBNull.Value ? (decimal?)null : Util.GetValueOfDecimal(dr["Avg_Days_To_Convert"]);
@@ -529,8 +529,9 @@ namespace VAS.Controllers
 
                     // VAS163 2026-11-11: rows 72/77 per-row % from converted qty capped per line,
                     // and "Fully converted" only when every quotation line is fully ordered.
-                    int? conversionPercent = quotedQty > 0
-                        ? (int?)Math.Round(cappedConvertedQty * 100m / quotedQty, MidpointRounding.AwayFromZero)
+                    // VAS163 2026-11-30: Sr 311 percentage with 2 decimals (was a whole number)
+                    decimal? conversionPercent = quotedQty > 0
+                        ? (decimal?)Math.Round(cappedConvertedQty * 100m / quotedQty, 2, MidpointRounding.AwayFromZero)
                         : null;
 
                     string statusKey, statusFallback;
@@ -660,7 +661,7 @@ namespace VAS.Controllers
             public int LineCount { get; set; }
             public decimal QuotedQty { get; set; }
             public decimal ConvertedQty { get; set; }
-            public int? ConversionPercent { get; set; }
+            public decimal? ConversionPercent { get; set; } // VAS163 2026-11-30: Sr 311 2 decimals
             public string Status { get; set; }
         }
     }

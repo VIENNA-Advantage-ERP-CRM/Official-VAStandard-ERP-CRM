@@ -4,8 +4,8 @@
  * Widget size: 3 columns x 2 rows.
  * Period-scoped (Month/Quarter/FY) invoice status for customer delivery
  * orders: three stat blocks (Raised / Completed / Open Balance) with
- * count + compact monetary meta, a coverage progress bar (invoiced value
- * vs. period DO value), and a footer helper (DO count + trend % vs the
+ * count + compact monetary meta (without tax, base currency - VAS163 2026-11-30;
+ * the coverage progress bar was removed), and a footer helper (DO count + trend % vs the
  * prior equivalent period) with a Month/Quarter/FY period switcher. Every
  * number comes from one aggregate summary call - never computed client-side
  * from raw invoice rows. A stat block click opens a drill-down modal
@@ -21,7 +21,7 @@
  *  2 | All delivery orders (period label appended in code) | VAS_143_DIS_Subtitle
  *  3 | Invoices Raised / Completed / Open Balance       | VAS_143_DIS_Raised / VAS_143_DIS_Completed / VAS_143_DIS_OpenBalance
  *  4 | billed / settled / pending (compact value appended in code) | VAS_143_DIS_Billed / VAS_143_DIS_Settled / VAS_143_DIS_Pending
- *  5 | Invoiced vs DO value (period label appended in code) | VAS_143_DIS_CoverageLabel
+ *  5 | (VAS163 2026-11-30: Sr 74 coverage bar removed - VAS_143_DIS_CoverageLabel no longer used)
  *  6 | DOs (count prepended in code)                    | VAS_143_DIS_DOsWord
  *  7 | vs prior month / vs prior quarter / vs prior year | VAS_143_DIS_VsPriorMonth / VAS_143_DIS_VsPriorQuarter / VAS_143_DIS_VsPriorYear
  *  8 | Month / Quarter / FY                             | VAS_143_DIS_Month / VAS_143_DIS_Quarter / VAS_143_DIS_FY
@@ -64,7 +64,6 @@
         var $root = $('<div class="MPC-dis-root">');
         var $card, $subtitle;
         var $blockRaisedCount, $blockRaisedMeta, $blockCompletedCount, $blockCompletedMeta, $blockOpenCount, $blockOpenMeta;
-        var $coverageLabel, $coveragePct, $coverageBar;
         var $footHelper, $prevPeriodBtn, $nextPeriodBtn, $periodLabels;
         var $modal, $modalTitle, $modalSubtitle, $modalClose, $modalBody, $modalFootHelper, $modalPager, $modalPageText, $modalPrev, $modalNext;
         var summaryRequest, drillRequest;
@@ -144,12 +143,11 @@
                 { compact: true, symbol: currency.symbol || '' });
         }
 
-        // A drill-down row is shown in the invoice's own currency (sent per row).
-        function formatFull(value, row) {
-            var iso = (row && row.currencyIso) || currency.iso || '';
-            var prec = (row && row.currencyIso) ? row.currencyPrecision : currency.precision;
-            var sym = (row && row.currencyIso) ? row.currencySymbol : currency.symbol;
-            return VAS.formatAmountByBrowser(Number(value || 0), iso, prec, { symbol: sym || '' });
+        // VAS163 2026-11-30: Sr 73 a drill-down row amount is converted to the base currency on the server, so it
+        // is shown in the payload currency like the cards (no per-row invoice currency any more).
+        function formatFull(value) {
+            return VAS.formatAmountByBrowser(Number(value || 0), currency.iso || '', currency.precision,
+                { symbol: currency.symbol || '' });
         }
         function formatDate(value) {
             if (!value) { return '—'; }
@@ -194,21 +192,7 @@
             stats.appendChild(completedBlock.$el[0]);
             stats.appendChild(openBlock.$el[0]);
 
-            var coverage = el('div', 'MPC-dis-coverage');
-            var covLine1 = el('div', 'MPC-dis-cov-line1');
-            $coverageLabel = $('<span class="MPC-dis-cov-label"></span>');
-            $coveragePct = $('<span class="MPC-dis-cov-pct"></span>');
-            covLine1.appendChild($coverageLabel[0]);
-            covLine1.appendChild($coveragePct[0]);
-            var track = el('div', 'MPC-dis-cov-track');
-            track.setAttribute('role', 'progressbar');
-            track.setAttribute('aria-valuemin', '0');
-            track.setAttribute('aria-valuemax', '100');
-            $coverageBar = $('<div class="MPC-dis-cov-fill"></div>');
-            track.appendChild($coverageBar[0]);
-            coverage.appendChild(covLine1);
-            coverage.appendChild(track);
-            $coverageBar.data('track', track);
+            // VAS163 2026-11-30: Sr 74 the "Invoiced vs DO value" progress bar (label, % and bar) is removed.
 
             var foot = el('div', 'MPC-dis-foot');
             $footHelper = $('<span class="MPC-dis-foot-helper"></span>');
@@ -229,7 +213,7 @@
             $(foot).append($footHelper, switcher);
 
             $card = $('<div class="MPC-dis-card"></div>');
-            $card.append(head, stats, coverage, foot);
+            $card.append(head, stats, foot);
             $root.append($card);
 
             buildModal();
@@ -364,14 +348,6 @@
             $blockOpenCount.text(fmtNum(s.openCount));
             $blockOpenMeta.text(formatCompact(s.openValue) + ' ' + lbl('VAS_143_DIS_Pending', 'pending'));
 
-            var coveragePct = Math.max(0, Math.min(100, Number(s.coveragePct) || 0));
-            $coverageLabel.text(lbl('VAS_143_DIS_CoverageLabel', 'Invoiced vs DO value') + ' (' + s.periodLabel + ')');
-            $coveragePct.text(fmtNum(coveragePct) + '%');
-            $coverageBar.css('width', coveragePct + '%');
-            var $track = $coverageBar.data('track');
-            $track.setAttribute('aria-valuenow', String(coveragePct));
-            $track.setAttribute('aria-label', lbl('VAS_143_DIS_CoverageLabel', 'Invoiced vs DO value') + ' ' + fmtNum(coveragePct) + '%');
-
             // VAS163 2026-11-27: Sr 69 the "+100% vs prior month" trend text is removed; only "21 DOs" stays.
             $footHelper.text(fmtNum(s.doCount) + ' ' + lbl('VAS_143_DIS_DOsWord', 'DOs'));
         }
@@ -425,6 +401,29 @@
                 VAS.ZoomUtil.zoomToRecord('C_Invoice_ID', recordId, invoiceWindowId, INVOICE_ZOOM_WINDOW_NAME, 'Invoice (Customer)')
                     .done(function (id) { if (id > 0) { invoiceWindowId = id; closeModal(); } });
             } catch (e) { /* best-effort */ }
+        }
+
+        /* VAS163 2026-11-30: Sr 71 open the Delivery Order of a drill-down row (as VAS_288 openRecordInWindow). The
+           host window IS the Delivery Order window, so inside a window the DO tab is requeried in place with a
+           TabWhereClause; on a dashboard without a window VAS.ZoomUtil opens VAS_DeliveryOrder (else Shipment
+           (Customer)). The resolved window id is cached. */
+        var DO_ZOOM_WINDOW_NAME = 'VAS_DeliveryOrder';
+        var doWindowId = 0;
+        function openDeliveryOrderRecord(doId) {
+            var recordId = Number(doId || 0);
+            if (recordId <= 0) { return; }
+            closeModal();
+            if ($self.windowNo >= 0) {
+                $self.widgetFirevalueChanged({
+                    "TabWhereClause": "M_InOut.M_InOut_ID=" + recordId,
+                    "TabLayout": "Y",
+                    "TabIndex": "0"
+                });
+                return;
+            }
+            if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+            VAS.ZoomUtil.zoomToRecord('M_InOut_ID', recordId, doWindowId, DO_ZOOM_WINDOW_NAME, 'Shipment (Customer)')
+                .done(function (id) { if (id > 0) { doWindowId = id; } });
         }
 
         function closeModal() {
@@ -524,12 +523,33 @@
                 grid.appendChild(invoiceCell);
 
                 var againstCell = el('div', 'MPC-dis-gc');
-                againstCell.appendChild(el('div', 'MPC-dis-cell-body', row.refNo || '—'));
+                // VAS163 2026-11-30: Sr 71 a Source DO number links to the Delivery Order record; an SO reference
+                // (no DO) stays plain text.
+                var refDoId = Number(row.refDoId || 0);
+                if (row.refType === 'DO' && refDoId > 0) {
+                    var doLink = el('a', 'MPC-dis-cell-body MPC-dis-dolink', row.refNo || '');
+                    doLink.href = 'javascript:void(0)';
+                    doLink.title = row.refNo || '';
+                    doLink.setAttribute('data-id', String(refDoId));
+                    doLink.addEventListener('click', function (e) {
+                        e.preventDefault();
+                        openDeliveryOrderRecord(Number(this.getAttribute('data-id')));
+                    });
+                    var doLinkWrap = el('div', '');
+                    doLinkWrap.appendChild(doLink);
+                    againstCell.appendChild(doLinkWrap);
+                } else {
+                    againstCell.appendChild(el('div', 'MPC-dis-cell-body', row.refNo || '—'));
+                }
                 againstCell.appendChild(el('div', 'MPC-dis-cell-sub', formatDate(row.refDate)));
                 grid.appendChild(againstCell);
 
-                grid.appendChild(el('div', 'MPC-dis-gc MPC-dis-col-customer', row.customerName || '—'));
-                grid.appendChild(el('div', 'MPC-dis-gc MPC-dis-align-right MPC-dis-cell-amount', formatFull(row.amount, row)));
+                var customerCell = el('div', 'MPC-dis-gc MPC-dis-col-customer', row.customerName || '—');
+                customerCell.title = row.customerName || ''; // VAS163 2026-11-30: hover text
+                grid.appendChild(customerCell);
+                var amountCell = el('div', 'MPC-dis-gc MPC-dis-align-right MPC-dis-cell-amount', formatFull(row.amount));
+                amountCell.title = amountCell.textContent; // VAS163 2026-11-30: Sr 72/73 hover text (base currency, without tax)
+                grid.appendChild(amountCell);
 
                 var statusMeta = STATUS_META[row.status] || STATUS_META['Raised'];
                 var statusCell = el('div', 'MPC-dis-gc MPC-dis-align-right');

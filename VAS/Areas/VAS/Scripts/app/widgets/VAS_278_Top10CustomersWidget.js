@@ -362,8 +362,9 @@
         function formatPercent(value) {
             if (value === null || value === undefined) { return '—'; }
             var num = Number(value);
-            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', maximumFractionDigits: 1 }); }
-            catch (e) { return (Math.round(num * 10) / 10) + '%'; }
+            // VAS163 2026-11-30: Sr 311 percentage with 2 decimals
+            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+            catch (e) { return num.toFixed(2) + '%'; }
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).

@@ -344,8 +344,9 @@
             if (value === null || value === undefined) { return '—'; }
             var num = Number(value);
             // VAS163 2026-11-25: Sr 290 percentage always with 1 decimal (browser culture), never rounded off.
-            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
-            catch (e) { return (Math.round(num * 10) / 10).toFixed(1) + '%'; }
+            // VAS163 2026-11-30: Sr 311 percentage with 2 decimals (was 1)
+            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+            catch (e) { return num.toFixed(2) + '%'; }
         }
 
         // VAS163 2026-11-25: Sr 290 share rounded to one decimal (not to a whole percent).

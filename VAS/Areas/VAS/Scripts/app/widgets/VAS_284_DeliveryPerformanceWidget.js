@@ -286,6 +286,7 @@
             try { return new Intl.DateTimeFormat(window.navigator.language, opts).format(d); } catch (e) { return ''; }
         }
 
+        // VAS163 2026-11-30: Sr 311 every percentage of this widget is shown with 2 decimals (fmtNumber(x, 2, 2))
         function fmtNumber(n, minFrac, maxFrac) {
             try {
                 return Number(n).toLocaleString(window.navigator.language, { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac });
@@ -554,7 +555,7 @@
             }
 
             var pct = perfData.OnTimePercent;
-            $big.text((pct === null || pct === undefined) ? '—' : fmtNumber(pct, 1, 1) + '%');
+            $big.text((pct === null || pct === undefined) ? '—' : fmtNumber(pct, 2, 2) + '%');
             $meta.text(label('VAS_284_KpiMeta', 'On-time against date promised'));
 
             var points = perfData.ChangePoints;
@@ -563,7 +564,7 @@
             } else {
                 var n = Number(points);
                 var sign = n > 0 ? '+' : (n < 0 ? '' : '±');
-                $chip.text(sign + fmtNumber(n, 1, 1) + ' ' + label('VAS_284_PtsSuffix', 'pts'))
+                $chip.text(sign + fmtNumber(n, 2, 2) + ' ' + label('VAS_284_PtsSuffix', 'pts'))
                     .removeClass('vas284-chip-ok vas284-chip-risk')
                     .addClass(n < 0 ? 'vas284-chip-risk' : 'vas284-chip-ok')
                     .prop('hidden', false);
@@ -584,7 +585,7 @@
             $list.html(buckets.map(function (b) {
                 var meta = BUCKET_META[b.Key] || { fallback: b.Label, color: '#D7E3EE' };
                 var name = label('VAS_284_Bucket_' + b.Key, meta.fallback);
-                var valueText = formatNum(b.OrderCount) + ' ' + label('VAS_284_SosSuffix', 'SOs') + ' · ' + fmtNumber(b.Percent, 1, 1) + '%';
+                var valueText = formatNum(b.OrderCount) + ' ' + label('VAS_284_SosSuffix', 'SOs') + ' · ' + fmtNumber(b.Percent, 2, 2) + '%';
                 return '<button type="button" class="vas284-mixrow" data-bucket="' + b.Key + '">' +
                     '<span class="vas284-line"><span class="vas284-n" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
                     '<span class="vas284-v" title="' + escapeHtml(valueText) + '">' + escapeHtml(valueText) + '</span></span>' +
@@ -772,8 +773,8 @@
 
             var statsHtml = '<div class="vas284-mstats">' +
                 statTile(label('VAS_284_StatSalesOrders', 'Sales orders'), formatNum(summary.OrderCount)) +
-                statTile(label('VAS_284_StatShare', 'Share'), fmtNumber(summary.SharePercent, 1, 1) + '%') +
-                statTile(label('VAS_284_StatOnTimeOverall', 'On-time overall'), (overall === null || overall === undefined) ? '—' : fmtNumber(overall, 1, 1) + '%') +
+                statTile(label('VAS_284_StatShare', 'Share'), fmtNumber(summary.SharePercent, 2, 2) + '%') +
+                statTile(label('VAS_284_StatOnTimeOverall', 'On-time overall'), (overall === null || overall === undefined) ? '—' : fmtNumber(overall, 2, 2) + '%') +
                 statTile(label('VAS_284_StatPeriod', 'Period'), periodLabel()) +
             '</div>';
 

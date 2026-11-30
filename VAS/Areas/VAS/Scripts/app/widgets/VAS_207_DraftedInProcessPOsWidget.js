@@ -262,10 +262,19 @@
             }
 
             if ($kpiSplit) {
-                // VAS163 2026-11-25: Sr 198 hyphen (not a dot) between the Drafted and In-Progress counts
-                var splitText = formatNumber(drafted) + ' - ' + formatNumber(inProgress);
-                $kpiSplit.text(splitText);
-                $kpiSplit.attr('title', splitText);
+                // VAS163 2026-11-30: each status followed by its count, one per row, labels and counts aligned:
+                // "Drafted - 36" / "In Progress - 22" (as the Sales Order tile, Sr 310); replaces "36 - 22" over
+                // stacked labels. Same labels as the drill-down pop-up of this widget.
+                var draftedLabel = lbl("VAS_Drafted", "Drafted");
+                var inProgressLabel = lbl("VAS_207_InProgress", "In Progress");
+                if ($kpiSplitLabel) { $kpiSplitLabel.empty(); }
+                $kpiSplit.removeAttr('title').html(
+                    '<span class="vas-207-st">' +
+                        '<span class="vas-207-st-l" title="' + esc(draftedLabel) + '">' + esc(draftedLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(drafted)) + '">' + esc(formatNumber(drafted)) + '</span>' +
+                        '<span class="vas-207-st-l" title="' + esc(inProgressLabel) + '">' + esc(inProgressLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(inProgress)) + '">' + esc(formatNumber(inProgress)) + '</span>' +
+                    '</span>');
             }
 
             if ($card) {

@@ -489,6 +489,24 @@
     color: #0069AE;
 }
 
+/* VAS163 2026-11-30: Sr 81 confirmation number link (list row and pop-up title) to the Ship/Receipt Confirm record. */
+.MPC-wc-cfm-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.MPC-wc-cfm-link:hover,
+.MPC-wc-cfm-link:focus {
+    color: #0083DA;
+    text-decoration: underline;
+}
+
+.MPC-wc-datarow:focus-visible {
+    outline: 2px solid #0083DA;
+    outline-offset: -2px;
+}
+
 /* VAS163 2026-11-27: Sr 54-57 on-screen info message for the quantity rules. */
 .MPC-wc-m-info {
     margin-top: 0.75em;

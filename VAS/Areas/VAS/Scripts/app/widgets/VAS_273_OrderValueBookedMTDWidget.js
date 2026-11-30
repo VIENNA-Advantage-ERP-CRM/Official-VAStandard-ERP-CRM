@@ -375,10 +375,11 @@
         function formatSignedPercent(value) {
             var num = Number(value || 0);
             try {
-                return new Intl.NumberFormat(lang(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' }).format(num / 100);
+                // VAS163 2026-11-30: Sr 311 percentage with 2 decimals
+                return new Intl.NumberFormat(lang(), { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'always' }).format(num / 100);
             } catch (e) {
                 var sign = num > 0 ? '+' : (num < 0 ? '' : '+');
-                return sign + num.toLocaleString(lang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; // VAS163 2026-11-12: locale number, not toFixed
+                return sign + num.toLocaleString(lang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%'; // VAS163 2026-11-12: locale number, not toFixed
             }
         }
 

@@ -172,6 +172,30 @@
                 .done(function (id) { if (id > 0) { doWindowId = id; } });
         }
 
+        /* VAS163 2026-11-30: Sr 81 open the Ship/Receipt Confirm record (M_InOutConfirm). The widget's host is the
+           Delivery Order window, so a TabWhereClause would requery the DO tab: the confirmation always opens in its
+           own window through VAS.ZoomUtil (VAS_ShipReceiptConfirm, else Ship/Receipt Confirm). Window id cached. */
+        var CONFIRM_ZOOM_WINDOW_NAME_NEW = 'VAS_ShipReceiptConfirm';
+        var CONFIRM_ZOOM_WINDOW_NAME_OLD = 'Ship/Receipt Confirm';
+        var confirmWindowId = 0;
+        function openConfirmationRecord(confirmId) {
+            var recordId = Number(confirmId || 0);
+            if (recordId <= 0) { return; }
+            if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+            try {
+                VAS.ZoomUtil.zoomToRecord('M_InOutConfirm_ID', recordId, confirmWindowId, CONFIRM_ZOOM_WINDOW_NAME_NEW, CONFIRM_ZOOM_WINDOW_NAME_OLD)
+                    .done(function (id) { if (id > 0) { confirmWindowId = id; closeModal(); } });
+            } catch (e) { /* best-effort */ }
+        }
+
+        // VAS163 2026-11-30: Sr 81 confirmation number as a link (list row and pop-up title).
+        function confirmLink(confirmId, confirmNo) {
+            var link = el('a', 'MPC-wc-cfm-link', confirmNo || '');
+            link.href = 'javascript:void(0)';
+            link.setAttribute('data-id', Number(confirmId || 0));
+            return tip(link, confirmNo);
+        }
+
         // VAS163 2026-11-27: Sr 57 number of decimals typed in a culture-neutral number string.
         function decimalPlaces(value) {
             var s = String(value == null ? '' : value).trim();
@@ -285,8 +309,23 @@
                 var pageCount = Math.max(1, Math.ceil(state.items.length / ROWS_PER_PAGE));
                 if (state.page < pageCount - 1) { state.page++; renderRows(); }
             });
+            // VAS163 2026-11-30: Sr 81 the confirmation number opens the Ship/Receipt Confirm record;
+            // stopPropagation keeps the row's pop-up from opening as well.
+            $body.on('click.' + eventNamespace, '.MPC-wc-cfm-link', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openConfirmationRecord($(this).attr('data-id'));
+            });
             $body.on('click.' + eventNamespace, '.MPC-wc-datarow', function () {
                 openModal(Number($(this).attr('data-id')), this);
+            });
+            // VAS163 2026-11-30: Sr 81 keyboard for the row (now a div role="button"); a key on the link is left to it.
+            $body.on('keydown.' + eventNamespace, '.MPC-wc-datarow', function (e) {
+                if (e.target !== this) { return; }
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                    e.preventDefault();
+                    openModal(Number($(this).attr('data-id')), this);
+                }
             });
         }
 
@@ -368,12 +407,17 @@
         }
 
         function buildRow(item) {
-            var row = el('button', 'MPC-wc-row MPC-wc-datarow');
-            row.type = 'button';
+            // VAS163 2026-11-30: Sr 81 the row is a div role="button" (a link may not sit inside a <button>).
+            var row = el('div', 'MPC-wc-row MPC-wc-datarow');
+            row.setAttribute('role', 'button');
+            row.setAttribute('tabindex', '0');
             row.setAttribute('data-id', item.confirmId);
 
             // VAS163 2026-11-27: Sr 48 every cell carries its full value as hover text.
-            row.appendChild(tip(el('span', 'MPC-wc-c-primary', item.confirmNo || ''), item.confirmNo));
+            // VAS163 2026-11-30: Sr 81 the confirmation number is a link to the Ship/Receipt Confirm record.
+            var primary = tip(el('span', 'MPC-wc-c-primary'), item.confirmNo);
+            primary.appendChild(confirmLink(item.confirmId, item.confirmNo));
+            row.appendChild(primary);
             row.appendChild(tip(el('span', 'MPC-wc-c-body', item.customer || ''), item.customer));
             var linesText = formatQty(item.lineCount);
             row.appendChild(tip(el('span', 'MPC-wc-c-body', linesText), linesText));
@@ -497,7 +541,17 @@
         function renderDetailView() {
             var header = modalState.header;
             $modalTitleGroup.empty();
-            $modalTitleGroup.append(el('span', 'MPC-wc-m-title', (header.confirmNo || '') + ' - ' + (header.doNo || '')));
+            // VAS163 2026-11-30: Sr 81 the confirmation number in the title opens the Ship/Receipt Confirm record.
+            var titleNode = tip(el('span', 'MPC-wc-m-title'), (header.confirmNo || '') + ' - ' + (header.doNo || ''));
+            var titleLink = confirmLink(modalState.confirmId, header.confirmNo);
+            titleLink.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openConfirmationRecord(modalState.confirmId);
+            });
+            titleNode.appendChild(titleLink);
+            titleNode.appendChild(document.createTextNode(' - ' + (header.doNo || '')));
+            $modalTitleGroup.append(titleNode);
             $modalTitleGroup.append(statusPill(header.status));
 
             $modalBody.empty();

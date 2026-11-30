@@ -490,6 +490,19 @@
     text-overflow: ellipsis;
 }
 
+/* VAS163 2026-11-30: Sr 71 Source DO number link to the Delivery Order record. */
+.MPC-dis-cell-body.MPC-dis-dolink {
+    display: block;
+    color: #0083DA;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.MPC-dis-cell-body.MPC-dis-dolink:hover,
+.MPC-dis-cell-body.MPC-dis-dolink:focus {
+    text-decoration: underline;
+}
+
 .MPC-dis-cell-sub {
     font-size: 0.9166em;
     font-weight: 400;

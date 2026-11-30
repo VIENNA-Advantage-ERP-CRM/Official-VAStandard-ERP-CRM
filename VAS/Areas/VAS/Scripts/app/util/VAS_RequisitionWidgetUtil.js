@@ -209,6 +209,9 @@
             case 'ordered': return U.chip('a', U.lbl('VAS_305_OrderedState', 'Ordered'));
             case 'partreceived': return U.chip('a', U.lbl('VAS_305_PartReceived', 'Part received'));
             case 'partordered': return U.chip('a', U.lbl('VAS_305_PartOrdered', 'Part ordered'));
+            // VAS163 2026-11-30: Sr 83 non-item / charge lines: status from the invoiced quantity
+            case 'invoiced': return U.chip('g', U.lbl('VAS_305_InvoicedState', 'Invoiced'));
+            case 'partinvoiced': return U.chip('a', U.lbl('VAS_305_PartInvoiced', 'Partially Invoiced'));
             case 'late': return U.needChip(needBy) || U.chip('r', U.lbl('VAS_305_Late', 'Late'));
             default: return U.chip('b', U.lbl('VAS_305_NotOrdered', 'Not ordered'));
         }
@@ -361,6 +364,19 @@
     function showPanelsWhenLoaded(ap, requisitionId) {
         if (!ap) { return; }
         var tries = 0, seen = 0;
+        // grid / card -> single record (already single-record: leave and re-enter it so the panels attach and refresh)
+        function switchToSingleRecord() {
+            try {
+                if (typeof ap.switchRow === 'function') {
+                    if (typeof ap.curGC.getIsSingleRow === 'function' && ap.curGC.getIsSingleRow()) {
+                        ap.switchRow(ap.curGC, 'N', false);
+                    }
+                    ap.switchRow(ap.curGC, 'Y', true);
+                } else if (typeof ap.showTabPanel === 'function') {
+                    ap.showTabPanel(true);
+                }
+            } catch (e2) { /* panels are an extra; the record is open either way */ }
+        }
         var t = window.setInterval(function () {
             tries++;
             var ok = false;
@@ -370,21 +386,20 @@
                 ok = !!(ap.curTab && typeof ap.curTab.getRecord_ID === 'function' && Number(ap.curTab.getRecord_ID()) === Number(requisitionId) &&
                     ap.curGC);
             } catch (e) { ok = false; }
-            // the record must be current on two ticks in a row, so the framework's own row-change handling has finished
+            // the record must be current on four ticks in a row (~1 s), so the framework's own row-change handling has
+            // finished (VAS163 2026-11-30: Sr 15 - was two ticks; on the test server the panels were still bound to the
+            // window's first record, e.g. 1001325, when the switch ran)
             seen = ok ? seen + 1 : 0;
-            if (seen >= 2) {
+            if (seen >= 4) {
                 window.clearInterval(t);
-                try {
-                    if (typeof ap.switchRow === 'function') {
-                        // already single-record: leave and re-enter it so the panels attach; card/grid: switch to it
-                        if (typeof ap.curGC.getIsSingleRow === 'function' && ap.curGC.getIsSingleRow()) {
-                            ap.switchRow(ap.curGC, 'N', false);
-                        }
-                        ap.switchRow(ap.curGC, 'Y', true);
-                    } else if (typeof ap.showTabPanel === 'function') {
-                        ap.showTabPanel(true);
-                    }
-                } catch (e2) { /* panels are an extra; the record is open either way */ }
+                switchToSingleRecord();
+                // VAS163 2026-11-30: Sr 15 switch once more after the panels' own loads have started, so a panel
+                // that attached to the previous record is re-attached to the opened one (no effect when already right)
+                window.setTimeout(function () {
+                    try {
+                        if (ap.curTab && Number(ap.curTab.getRecord_ID()) === Number(requisitionId)) { switchToSingleRecord(); }
+                    } catch (e3) { /* panels are an extra */ }
+                }, 1500);
                 return;
             }
             if (tries >= 240) { window.clearInterval(t); } // ~60 s - VAS163 2026-11-23: a first (cold) window load can take ~25 s

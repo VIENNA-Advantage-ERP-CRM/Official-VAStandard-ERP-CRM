@@ -244,9 +244,23 @@ namespace VIS.Controllers
             return OpenQty > 0 && NeedBy.HasValue && NeedBy.Value.Date < today;
         }
 
-        /// <summary>received / notordered / partordered / ordered</summary>
+        /// <summary>VAS163 2026-11-30: Sr 83 quantity on completed / closed vendor invoices (product UOM, as Qty).</summary>
+        public decimal InvoicedQty;
+        /// <summary>VAS163 2026-11-30: Sr 83 M_Product.ProductType ('I' item); empty for a charge line.</summary>
+        public string ProductType;
+        /// <summary>VAS163 2026-11-30: Sr 83 a charge line or a product that is not of type Item (service, resource, expense).</summary>
+        public bool IsNonItem { get { return ProductId <= 0 ? ChargeId > 0 : !string.Equals(ProductType, "I", StringComparison.OrdinalIgnoreCase); } }
+
+        /// <summary>received / notordered / partordered / ordered; invoiced / partinvoiced for non-item and charge lines</summary>
         public string State()
         {
+            // VAS163 2026-11-30: Sr 83 a non-item or charge line takes its status from the invoiced quantity:
+            // Invoiced when the full quantity is on completed vendor invoices, Partially Invoiced when part of it is.
+            // Without any invoiced quantity it keeps the ordered / received statuses below.
+            if (IsNonItem && InvoicedQty > 0)
+            {
+                return InvoicedQty >= Qty ? "invoiced" : "partinvoiced";
+            }
             if (OpenQty <= 0) { return "received"; }
             // VAS163 2026-11-13: row 1143 - ordered only through completed / closed documents
             if (StatusNotOrderedQty >= Qty) { return "notordered"; }
@@ -445,7 +459,11 @@ namespace VIS.Controllers
                        uom.Name AS UomName, pc.M_Product_Category_ID, pc.Name AS CategoryName, vnd.VendorName,
                        COALESCE(po.PoQty, 0) AS PoQty, COALESCE(po.PoRcvQty, 0) AS PoRcvQty,
                        COALESCE(mv.TrfQty, 0) AS TrfQty, COALESCE(mv.TrfOpenQty, 0) AS TrfOpenQty,
-                       COALESCE(po.PoDoneQty, 0) AS PoDoneQty");
+                       COALESCE(po.PoDoneQty, 0) AS PoDoneQty,
+                       COALESCE(inv.InvQty, 0) AS InvQty, p.ProductType");
+            // VAS163 2026-11-30: Sr 83 InvQty = quantity on completed / closed vendor invoices (AP) whose lines point to a
+            // purchase order line of this requisition line (C_InvoiceLine.C_OrderLine_ID -> C_OrderLine.M_RequisitionLine_ID);
+            // ProductType tells item ('I') lines from service / resource / expense lines.
             if (hasAsi) { sql.Append(", asi.Description AS AttributeName"); }
             sql.Append(hasQtyEntered ? ", COALESCE(rl.QtyEntered, rl.Qty) AS QtyEntered" : ", rl.Qty AS QtyEntered");
             sql.Append(hasLineNet ? ", COALESCE(rl.LineNetAmt, 0) AS LineNetAmt" : ", 0 AS LineNetAmt");
@@ -489,10 +507,22 @@ namespace VIS.Controllers
                            WHERE o.AD_Client_ID = @RQC_Order AND o.IsSOTrx = 'N' AND o.DocStatus NOT IN ('VO', 'RE')
                              AND ol.IsActive = 'Y' AND ol.M_RequisitionLine_ID > 0
                            GROUP BY ol.M_RequisitionLine_ID) po ON po.M_RequisitionLine_ID = rl.M_RequisitionLine_ID");
+                // VAS163 2026-11-30: Sr 83 invoiced quantity (completed / closed vendor invoices, not reversed / voided POs)
+                sql.Append(@"
+                LEFT JOIN (SELECT ol.M_RequisitionLine_ID, SUM(il.QtyInvoiced) AS InvQty
+                           FROM C_InvoiceLine il
+                           INNER JOIN C_Invoice i ON i.C_Invoice_ID = il.C_Invoice_ID
+                           INNER JOIN C_OrderLine ol ON ol.C_OrderLine_ID = il.C_OrderLine_ID
+                           INNER JOIN C_Order o ON o.C_Order_ID = ol.C_Order_ID
+                           WHERE i.AD_Client_ID = @RQC_Invoice AND i.IsSOTrx = 'N' AND i.DocStatus IN ('CO', 'CL')
+                             AND o.DocStatus NOT IN ('VO', 'RE')
+                             AND il.IsActive = 'Y' AND ol.M_RequisitionLine_ID > 0
+                           GROUP BY ol.M_RequisitionLine_ID) inv ON inv.M_RequisitionLine_ID = rl.M_RequisitionLine_ID");
             }
             else
             {
                 sql.Append(" LEFT JOIN (SELECT 0 AS M_RequisitionLine_ID, 0 AS PoQty, 0 AS PoRcvQty, 0 AS PoDoneQty FROM AD_Client WHERE AD_Client_ID = @RQC_Order) po ON po.M_RequisitionLine_ID = rl.M_RequisitionLine_ID");
+                sql.Append(" LEFT JOIN (SELECT 0 AS M_RequisitionLine_ID, 0 AS InvQty FROM AD_Client WHERE AD_Client_ID = @RQC_Invoice) inv ON inv.M_RequisitionLine_ID = rl.M_RequisitionLine_ID");
             }
             if (hasMoveLink)
             {
@@ -522,6 +552,7 @@ namespace VIS.Controllers
             {
                 new SqlParameter("@RQC_Vendor", clientId),
                 new SqlParameter("@RQC_Order", clientId),
+                new SqlParameter("@RQC_Invoice", clientId), // VAS163 2026-11-30: Sr 83
                 new SqlParameter("@RQC_Move", clientId),
                 new SqlParameter("@RQC_Client", clientId)
             };
@@ -572,6 +603,8 @@ namespace VIS.Controllers
                     TrfOpenQty = Util.GetValueOfDecimal(row["TrfOpenQty"]),
                     DeliveredQty = Util.GetValueOfDecimal(row["DeliveredQty"]),
                     PoDoneQty = Util.GetValueOfDecimal(row["PoDoneQty"]),
+                    InvoicedQty = Util.GetValueOfDecimal(row["InvQty"]), // VAS163 2026-11-30: Sr 83
+                    ProductType = Util.GetValueOfString(row["ProductType"]),
                     AttributeName = hasAsi ? Util.GetValueOfString(row["AttributeName"]) : "",
                     // VAS163 2026-11-17: Sr 7 / Sr 11 / Sr 14
                     QtyEntered = Util.GetValueOfDecimal(row["QtyEntered"]),
@@ -750,7 +783,15 @@ namespace VIS.Controllers
             try
             {
                 decimal conv = MConversionRate.Convert(ctx, 1m, l.CurrencyId, cur.Id, date, 0, ctx.GetAD_Client_ID(), l.OrgId);
+                // VAS163 2026-11-30: Issues-30Nov Sr 84 - no rate on the requisition date (e.g. 900122 of 17-Nov with rates
+                // only for 7-Nov and 19-Nov): the amount was added to the base-currency total unconverted ($200 counted as
+                // Rs 200). The current rate is used then, so every total is in the accounting-schema currency.
+                if (conv <= 0m && date != DateTime.Now.Date)
+                {
+                    conv = MConversionRate.Convert(ctx, 1m, l.CurrencyId, cur.Id, DateTime.Now.Date, 0, ctx.GetAD_Client_ID(), l.OrgId);
+                }
                 if (conv > 0m) { rate = conv; }
+                else { Log.Warning("VAS_ReqWidgetData: no conversion rate " + l.CurrencyId + "->" + cur.Id + " on " + date.ToString("yyyy-MM-dd") + " or today"); }
             }
             catch (Exception ex)
             {

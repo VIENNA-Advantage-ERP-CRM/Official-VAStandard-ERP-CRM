@@ -316,8 +316,9 @@
                 var m = METHODS[i];
                 var d = methodData(m.code);
                 // VAS163 2026-11-27: Sr 67 share with 1 decimal (7.4%, 85.2%), browser culture.
+                // VAS163 2026-11-30: Sr 67 share with 2 decimals (6.45%, 83.87%), from the exact counts.
                 var pct = totalCount > 0 ? (d.count / totalCount) * 100 : 0;
-                var pctText = Number(pct).toLocaleString(window.navigator.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+                var pctText = Number(pct).toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 html +=
                     '<button type="button" class="vas-shm-lg" data-method="' + m.code + '" aria-label="' + escapeHtml(methodName(m.code)) + '">' +
                     '<span class="vas-shm-sw" style="background:' + m.color + '"></span>' +

@@ -353,9 +353,10 @@
         }
 
         function formatPercent(value) {
-            var pct = Math.round(Number(value || 0));
-            try { return new Intl.NumberFormat(lang(), { style: 'percent', maximumFractionDigits: 0 }).format(pct / 100); }
-            catch (e) { return pct + '%'; }
+            // VAS163 2026-11-30: Sr 311 percentage with 2 decimals (was a whole number)
+            var pct = Number(value || 0);
+            try { return new Intl.NumberFormat(lang(), { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(pct / 100); }
+            catch (e) { return pct.toFixed(2) + '%'; }
         }
 
          // VAS163 2026-11-10: browser locale (6-Nov retest2).
