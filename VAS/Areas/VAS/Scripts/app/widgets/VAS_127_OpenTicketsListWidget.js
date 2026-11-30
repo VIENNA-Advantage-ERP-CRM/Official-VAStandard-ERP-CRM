@@ -158,7 +158,7 @@
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
-            if (!v || v === key || String(v).charAt(0) === '[') { return fallback || key; }
+            if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
         }
 

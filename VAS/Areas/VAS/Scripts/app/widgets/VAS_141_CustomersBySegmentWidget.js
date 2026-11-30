@@ -151,7 +151,7 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -542,7 +542,7 @@
                 type: 'POST', data: { C_MasterTargetList_ID: segId, customerIds: ids.join(',') },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $bulkError.text(data.error).show(); $bulkSave.prop('disabled', false); return; }
+                    if (data && data.error) { console.log(data.error); $bulkError.text(label('VAS_141_AssignFailed')).show(); $bulkSave.prop('disabled', false); return; }
                     closeBulk();
                     loadSegments();  // refresh distribution + header
                 },
