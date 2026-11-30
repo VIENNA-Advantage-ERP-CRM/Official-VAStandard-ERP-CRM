@@ -766,6 +766,34 @@
 .vas-cil-cell-edit:has(input.vas-cil-cell-disp:disabled) {
     cursor: not-allowed;
 }
+/* Description at rest: wraps to two lines, then "…" (full text in the title tooltip).
+   Same font, padding and underline space as the input it replaces, so switching to the
+   editor does not shift the row. */
+.vas-cil-cell-edit .vas-cil-cell-disp--clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 0.1em 0;
+    border-bottom: 0.0938em solid transparent;
+    line-height: 1.35;
+    font-weight: 500;
+    color: var(--cil-text);
+    cursor: pointer;
+}
+
+    .vas-cil-cell-edit .vas-cil-cell-disp--clamp.vas-cil-cell-disp--ro {
+        cursor: not-allowed;
+    }
+    /* Empty description: show the placeholder like the input did. */
+    .vas-cil-cell-edit .vas-cil-cell-disp--clamp:empty::before {
+        content: attr(data-placeholder);
+        color: var(--cil-text-disabled);
+    }
+
 .vas-cil-cell-edit input.vas-cil-cell-disp--sub {
     font-size: 0.85em;
     font-weight: 400;

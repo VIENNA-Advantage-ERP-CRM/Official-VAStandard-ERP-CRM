@@ -1358,7 +1358,7 @@
             });
 
             $row.append(renderPrimaryCell(line));
-            $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_074_AddDescription", "Add description…"), { maxLength: colFieldLength("Description") }));
+            $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_074_AddDescription", "Add description…"), { maxLength: colFieldLength("Description"), clamp: true }));
             $row.append(renderQtyUomCell(line));
             $row.append(renderEditableCell(line, "price", v.PriceEntered, "0" + decSep + "00", { align: "right", amount: true, maxLength: colFieldLength("PriceEntered") }));
             $row.append(renderTaxCell(line));
@@ -1413,6 +1413,22 @@
                 if (opts.readOnly) $i.prop("disabled", true);
             }
             return $i;
+        }
+
+        /* Resting cell for free text that may be long (Description): a <div> instead of the
+           single-line readonly <input>, so the text wraps to at most two lines and ends in
+           "…" (CSS line-clamp, .vas-cil-cell-disp--clamp). Full text on hover; a click opens
+           the same editor as dispInput. */
+        function dispText(line, field, text, opts) {
+            opts = opts || {};
+            var editable = parent && parent.IsEditable;
+            var $d = $('<div class="vas-cil-cell-disp vas-cil-cell-disp--clamp"></div>');
+            $d.text(text || "");
+            if (opts.placeholder) $d.attr("data-placeholder", opts.placeholder);
+            $d.attr("title", text || "");
+            if (editable && !opts.readOnly) $d.on("click", function () { startEdit(line, field); });
+            else $d.addClass("vas-cil-cell-disp--ro");
+            return $d;
         }
 
         function renderPrimaryCell(line) {
@@ -1528,7 +1544,8 @@
                 setTimeout(function () { if (opts.amount) focusAndSelect($inp); else $inp.focus(); }, 0);
             } else {
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
-                wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
+                if (opts.clamp) wrap.append(dispText(line, field, disp, { placeholder: placeholder }));
+                else wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
             }
             return cell;
         }
