@@ -112,7 +112,7 @@
 .vas136-ring {
     position: relative;
     height: 100%;
-    max-height: 4em;
+    max-height: 5em;                            /* room for a decimal % inside */
     min-height: 2.5em;
     aspect-ratio: 1 / 1;
     width: auto;
@@ -145,16 +145,21 @@
 }
 
     .vas136-ring-mid b {
-        font-size: 1.05em;
+        font-size: 0.8em;                       /* "100,00 %" fits inside the ring */
+        white-space: nowrap;
         font-weight: 700;
         color: #102C3F;
         line-height: 1;
     }
 
     .vas136-ring-mid span {
-        font-size: 0.55em;
+        font-size: 0.5em;
         color: #748494;
         margin-top: 1px;                        /* px */
+        max-width: 74%;                         /* inner diameter of the ring */
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
 .vas136-legend {

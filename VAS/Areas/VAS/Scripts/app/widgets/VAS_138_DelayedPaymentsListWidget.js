@@ -169,7 +169,7 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -350,7 +350,7 @@
                 success: function (response) {
                     if (seq !== rowsSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { renderErrorState(data.error); return; }
+                    if (data && data.error) { console.log(data.error); renderErrorState(); return; }
                     listTotal = Number(data.total || 0);
                     widgetCurrency = { symbol: data.currency_symbol || widgetCurrency.symbol, iso: data.currency_iso || widgetCurrency.iso, precision: data.std_precision };
                     renderRows(data.items || []);
@@ -668,6 +668,16 @@
             if (state === 'upcoming') { return label('VAS_138_StateUpcoming', 'Upcoming'); }
             return label('VAS_138_StateCompleted', 'Completed');
         }
+        // VAI154: the server sends the state as an English word; shown through AD_Message
+        function projectStatusText(status) {
+            if (status === 'Delayed') { return label('VAS_138_StateDelayed'); }
+            if (status === 'On time') { return label('VAS_138_StateOnTime'); }
+            if (status === 'Ongoing') { return label('VAS_138_StateOngoing'); }
+            if (status === 'Upcoming') { return label('VAS_138_StateUpcoming'); }
+            if (status === 'Completed') { return label('VAS_138_StateCompleted'); }
+            return status;
+        }
+
         function projStatusClass(status) {
             if (status === 'Delayed') { return 'vas138-tag-delayed'; }
             if (status === 'Ongoing') { return 'vas138-tag-ongoing'; }
@@ -714,7 +724,7 @@
             return '<div class="vas138-proj">' +
                 '<div class="vas138-proj-head">' +
                     '<span class="vas138-proj-name" title="' + escapeHtml(project.name) + '">' + escapeHtml(project.name) + '</span>' +
-                    '<span class="vas138-tag ' + projStatusClass(project.status) + '">' + escapeHtml(project.status) + '</span>' +
+                    '<span class="vas138-tag ' + projStatusClass(project.status) + '">' + escapeHtml(projectStatusText(project.status)) + '</span>' +
                 '</div>' +
                 (breakdown ? '<div class="vas138-proj-bd">' + breakdown + '</div>' : '') +
                 '<div class="vas138-bar"><div style="width:' + Math.max(0, Math.min(100, progress)) + '%"></div></div>' +

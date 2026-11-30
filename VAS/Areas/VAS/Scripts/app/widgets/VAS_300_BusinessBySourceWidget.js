@@ -131,7 +131,7 @@
             if (translatedTexts === null) { loadMessages(); }
             var text = translatedTexts ? translatedTexts[key] : null;
             if (!text || text === key || String(text).charAt(0) === '[') {
-                return fallback != null ? fallback : key;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
         }

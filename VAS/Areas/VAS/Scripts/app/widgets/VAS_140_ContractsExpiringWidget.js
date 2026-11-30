@@ -151,7 +151,7 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -267,7 +267,7 @@
                 type: 'GET', cache: false,
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { renderCardsError(data.error); return; }
+                    if (data && data.error) { console.log(data.error); renderCardsError(); return; }
                     widgetCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     var hv90 = Number(data.highValueCount90 || 0);
                     $sub.text(label('VAS_140_Next90Days', 'Next 90 days') + ' · ' + formatCount(hv90) + ' ' + label('VAS_140_HighValue', 'high-value'));

@@ -107,6 +107,10 @@
         /** Loads every message key used by this widget in one VIS.Msg.translate call. */
         function loadMessages() {
             var elements = [
+                'VAS_137_StepComplete',
+                'VAS_137_StepFinalReview',
+                'VAS_137_StepProfileSetup',
+                'VAS_137_StepStarted',
                 'Loading',
                 'VAS_137_NeedsAttention',
                 'VAS_137_FilteredLists',
@@ -153,11 +157,20 @@
                 translatedTexts = {};
             }
         }
+        // VAI154: the server sends the onboarding step as an English word; shown through AD_Message
+        function stepText(step) {
+            if (step === 'Complete') { return label('VAS_137_StepComplete'); }
+            if (step === 'Final review') { return label('VAS_137_StepFinalReview'); }
+            if (step === 'Profile setup') { return label('VAS_137_StepProfileSetup'); }
+            if (step === 'Started') { return label('VAS_137_StepStarted'); }
+            return step || '';
+        }
+
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -354,7 +367,7 @@
             if (listFlag === 'unsegmented') {
                 return [item.code, item.rep || label('VAS_137_NoOwner', 'No owner')].filter(function (p) { return p; }).join(' · ');
             }
-            return (item.onbStep || '');
+            return stepText(item.onbStep);
         }
         function rowValue(item) {
             if (listFlag === 'overdue') { return '<span class="vas137-row-val vas137-danger"' + fullTitleAttr(item.amount, listCurrency) + '>' + escapeHtml(formatAmount(item.amount)) + '</span>'; }

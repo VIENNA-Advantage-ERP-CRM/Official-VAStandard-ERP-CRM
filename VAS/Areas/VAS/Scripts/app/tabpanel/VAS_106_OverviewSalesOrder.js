@@ -652,6 +652,8 @@
         // C_OrderLine_ID so a pager repaint (or a move to another page and back)
         // keeps what the reader opened. Reset with the record.
         var lineHistOpen = {};
+        // VAI154: the deleted lines are shown only after the reader opens them. Reset with the record.
+        var showDeletedLines = false;
 
         // How long refreshPanelData holds before it actually fetches.
         // On New Record / Copy Record the framework can call refreshPanelData
@@ -787,6 +789,7 @@
                     activityPage = 0;
                     linesPage = 0;
                     lineHistOpen = {};
+                    showDeletedLines = false;
                     readinessPage = 0;
                     render();
                     showBusy(false);
@@ -805,6 +808,7 @@
             activityPage = 0;
             linesPage = 0;
             lineHistOpen = {};
+            showDeletedLines = false;
             readinessPage = 0;
             render();
             showBusy(false);
@@ -1748,10 +1752,14 @@
 
         function renderOrderLines() {
             var lines = data.Lines || [];
-            if (!lines.length) return;
+            // VAI154: a history row without a line belongs to a line that has been deleted. An order whose lines
+            // were all deleted still gets the section, so they can be looked at.
+            var deleted = $.grep((data && data.History) || [], function (h) { return !h.C_OrderLine_ID; });
+            if (!lines.length && !deleted.length) return;
             var $wrap = collapsible("lines", getMsg("VAS_106_OrderLines", "Order Lines"));
 
-            var showContract = hasContractLines();
+            // VAI154: a deleted service line needs the Contract column too
+            var showContract = hasContractLines() || deleted.some(function (h) { return h.IsService; });
             var showDiscount = hasDiscountLines();
             var $tbl = $('<div class="vas_106-table vas_106-linesTable"></div>');
             if (!showContract) $tbl.addClass("vas_106-no-contract");
@@ -1809,6 +1817,10 @@
                 // numbers up by hand. Same treatment as the PO overview.
                 var histByLine = historyByLine();
                 $tbl.find(".vas_106-tBody, .vas_106-lineHist").remove();
+                // VAI154: deleted lines sit above the current lines; they are not paged or counted in the totals
+                for (var d = 0; showDeletedLines && d < deleted.length; d++) {
+                    $foot.before(buildDeletedRow(deleted[d], showContract, showDiscount));
+                }
                 for (var i = start; i < end; i++) {
                     var hist = histByLine[lines[i].C_OrderLine_ID] || [];
                     $foot.before(buildLineRow(lines[i], showContract, showDiscount, hist));
@@ -1820,6 +1832,35 @@
             }
 
             paintPage();
+
+            // VAI154: right end of the section header, as on the quotation panel: the number of order lines, then
+            // the history icon when the order has deleted lines
+            var $right = $('<span class="vas_106-dsecRight"></span>');
+            if (lines.length) {
+                $right.append($('<span class="vas_106-dsecCount"></span>').text(
+                    lines.length + " " + getMsg(lines.length === 1 ? "VAS_123_Line" : "VAS_123_Lines")));
+            }
+            if (deleted.length) {
+                var $delBtn = $('<button type="button" class="vas_106-histBtn vas_106-delBtn"></button>');
+                $delBtn.append(svgIcon("history"));
+                var paintDelBtn = function () {
+                    var label = histToggleLabel(showDeletedLines, deleted.length);
+                    $delBtn.toggleClass("vas_106-is-open", showDeletedLines)
+                        .attr("aria-expanded", showDeletedLines ? "true" : "false")
+                        .attr("title", label)
+                        .attr("aria-label", label);
+                };
+                paintDelBtn();
+                $delBtn.on("click", function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    showDeletedLines = !showDeletedLines;
+                    paintDelBtn();
+                    paintPage();
+                });
+                $right.append($delBtn);
+            }
+            $wrap.siblings(".vas_106-dsecHead").append($right);
 
             // The contract hint is gone with the flow it explained: it told the
             // reader to enable a toggle and fill a form that the panel no longer
@@ -1942,6 +1983,45 @@
             var by = h.UpdatedByName || "";
             $r.append($('<span class="vas_106-lhBy vas_106-ta-r"></span>').text(by).attr("title", by));
 
+            return $r;
+        }
+
+        // VAI154: one deleted line, on the same columns as the lines. View only: no actions, nothing in the
+        // Delivered and history columns.
+        function buildDeletedRow(h, showContract, showDiscount) {
+            var $r = $('<div class="vas_106-tRow vas_106-tBody vas_106-delRow"></div>');
+
+            var $item = $('<span class="vas_106-itItem"></span>');
+            var name = h.ItemName || (h.Description || "").trim();
+            var $title = $('<div class="vas_106-delTitle"></div>');
+            $title.append($('<span class="vas_106-itName"></span>').text(name).attr("title", name));
+            $title.append($('<span class="vas_106-delTag"></span>').text(getMsg("Deleted")));
+            $item.append($title);
+            var sub = (h.ProductValue || "").trim();
+            if (h.UOMName) sub += (sub ? " · " : "") + h.UOMName;
+            if (sub) $item.append($('<div class="vas_106-itSku"></div>').text(sub).attr("title", sub));
+            var changed = getMsg("VAS_106_ChangedOn", "Changed on") + ": " + formatDateTime(h.ChangedOn);
+            $item.append($('<div class="vas_106-itSku"></div>').text(changed).attr("title", changed));
+            $r.append($item);
+
+            $r.append($('<span class="vas_106-ta-c vas_106-delFig"></span>')
+                .text(formatNumber(+h.QtyEntered || 0, +h.UOMPrecision || 0)));
+            $r.append($('<span class="vas_106-ta-r vas_106-delFig"></span>').text(formatAmount(
+                +h.PriceEntered || 0, data.CurSymbol, data.ISO_Code, data.StdPrecision)));
+            if (showDiscount) {
+                $r.append($('<span class="vas_106-ta-c vas_106-delFig"></span>').text(
+                    (+h.Discount ? formatNumber(+h.Discount, 0) + "%" : "")));
+            }
+            $r.append($('<span class="vas_106-ta-r vas_106-delFig"></span>').text(formatAmount(
+                +h.LineNetAmt || 0, data.CurSymbol, data.ISO_Code, data.StdPrecision)));
+            $r.append($('<span></span>'));   // Delivered
+            $r.append($('<span></span>'));   // history action
+            // Contract cell as on a live service line (read only)
+            if (showContract) {
+                $r.append(buildContractCell({
+                    LineType: h.IsService ? "service" : "", C_Contract_ID: 0, IsContractFlag: h.HasContractTerms
+                }));
+            }
             return $r;
         }
 

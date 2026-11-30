@@ -1168,11 +1168,16 @@ namespace VAS.Models
                 sb.Append("       " + promisedExpr + " AS DatePromised,");
                 sb.Append("       u.UOMSymbol AS UOMSymbol,");
                 sb.Append("       COALESCE(u.StdPrecision, 0) AS UOMPrecision,");
-                sb.Append("       cur.StdPrecision AS CurrencyPrecision");
+                sb.Append("       cur.StdPrecision AS CurrencyPrecision,");
+                // VAI154: a deleted line has no C_OrderLine any more, so its history row carries what the panel shows
+                sb.Append("       olh.M_Product_ID AS M_Product_ID, olh.C_Charge_ID AS C_Charge_ID, olh.Description AS Description,");
+                sb.Append("       olh.PriceEntered AS PriceEntered, p.Value AS ProductValue, p.Name AS ProductName, ch.Name AS ChargeName, u.Name AS UOMName");
                 sb.Append("  FROM C_OrderLineHistory olh");
                 sb.Append("  INNER JOIN C_Order o ON (o.C_Order_ID = olh.C_Order_ID)");
                 sb.Append("  LEFT OUTER JOIN C_UOM u ON (u.C_UOM_ID = olh.C_UOM_ID)");
                 sb.Append("  INNER JOIN C_Currency cur ON (cur.C_Currency_ID = o.C_Currency_ID)");
+                sb.Append("  LEFT OUTER JOIN M_Product p ON (p.M_Product_ID = olh.M_Product_ID)");
+                sb.Append("  LEFT OUTER JOIN C_Charge ch ON (ch.C_Charge_ID = olh.C_Charge_ID)");
                 sb.Append(" WHERE olh.C_Order_ID = @orderId");
                 sb.Append(" ORDER BY olh.C_OrderLine_ID, olh.Updated DESC");
 
@@ -1197,6 +1202,15 @@ namespace VAS.Models
                     h.uOMSymbol      = Util.GetValueOfString(row["UOMSymbol"]);
                     h.uOMPrecision   = Util.GetValueOfInt(row["UOMPrecision"]);
                     h.currencyPrec   = Util.GetValueOfInt(row["CurrencyPrecision"]);
+                    // VAI154: details of the line itself, shown when the line has been deleted (C_OrderLine_ID is empty)
+                    h.m_Product_ID   = Util.GetValueOfInt(row["M_Product_ID"]);
+                    h.c_Charge_ID    = Util.GetValueOfInt(row["C_Charge_ID"]);
+                    h.description    = Util.GetValueOfString(row["Description"]);
+                    h.priceEntered   = row["PriceEntered"] != DBNull.Value ? Convert.ToDecimal(row["PriceEntered"]) : 0m;
+                    h.productValue   = Util.GetValueOfString(row["ProductValue"]);
+                    string itemName  = Util.GetValueOfString(row["ProductName"]);
+                    h.productName    = itemName.Length > 0 ? itemName : Util.GetValueOfString(row["ChargeName"]);
+                    h.uOMName        = Util.GetValueOfString(row["UOMName"]);
                     list.Add(h);
                 }
             }
