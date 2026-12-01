@@ -129,9 +129,9 @@ namespace VAS.Controllers
                 // customers already at 100%, which the two legend counts carry.
                 // Summed in SQL and divided here so no dialect-specific AVG rounding
                 // is involved.
-                double completionPercent = total > 0 ? Math.Round((double)progressTotal / total, 1) : 0;
-                double onboardedPercent = total > 0 ? Math.Round(100.0 * onboarded / total, 1) : 0;
-                double inProgressPercent = total > 0 ? Math.Round(100.0 * inProgress / total, 1) : 0;
+                double completionPercent = total > 0 ? Math.Round((double)progressTotal / total, 2) : 0;
+                double onboardedPercent = total > 0 ? Math.Round(100.0 * onboarded / total, 2) : 0;
+                double inProgressPercent = total > 0 ? Math.Round(100.0 * inProgress / total, 2) : 0;
 
                 var result = new
                 {

@@ -508,20 +508,25 @@
             if (!orderId || orderId <= 0) return;
             state.lineHistoryLoading = true;
             state.lineHistory        = null;
+            state.deletedLines       = [];
+            state.showDeletedLines   = false;
             state.lineHistOpen       = {}; // reset open drawers for new record
 
             postJSON('GetLineHistory', { C_Order_ID: orderId }, function (err, data) {
                 state.lineHistoryLoading = false;
                 // Build a map: c_OrderLine_ID → array of history rows (already newest-first from server)
                 var map  = {};
+                var deleted = [];
                 var rows = (!err && Array.isArray(data)) ? data : [];
                 for (var i = 0; i < rows.length; i++) {
                     var lineId = rows[i].c_OrderLine_ID || rows[i].C_OrderLine_ID || 0;
-                    if (!lineId) continue;
+                    // VAI154: a history row without a line belongs to a line that has been deleted
+                    if (!lineId) { deleted.push(rows[i]); continue; }
                     if (!map[lineId]) map[lineId] = [];
                     map[lineId].push(rows[i]);
                 }
                 state.lineHistory = map;
+                state.deletedLines = deleted;
                 renderLines(); // re-render lines with history toggles
             });
         }
@@ -1273,7 +1278,8 @@
             var prec      = (h.currencyPrecision != null) ? parseInt(h.currencyPrecision, 10) : 2;
 
             // §2.3: hide lines section when empty and record is closed/voided
-            if (!lines.length && (docStatus === 'CL' || docStatus === 'VO')) {
+            var deletedLines = state.deletedLines || [];
+            if (!lines.length && !deletedLines.length && (docStatus === 'CL' || docStatus === 'VO')) {
                 container.innerHTML = '';
                 return;
             }
@@ -1290,9 +1296,41 @@
             var pageEnd        = Math.min(pageStart + LINE_PAGE_SIZE, totalLines);
             var pageLines      = lines.slice(pageStart, pageEnd);
 
+            // VAI154: deleted lines (history rows without a line) are listed above the current lines, only after the user opens
+            // them with the history icon of the section header. They are for viewing only and are not counted in the number of
+            // lines or in the totals.
+            var deletedHtml = '';
+            for (var d = 0; state.showDeletedLines && d < deletedLines.length; d++) {
+                var dl    = deletedLines[d];
+                var dName = dl.productName || dl.description || '';
+                var dPrec = (dl.currencyPrec != null) ? parseInt(dl.currencyPrec, 10) : prec;
+                var dAmt  = fmtCurrency(toNum(dl.lineNetAmt), sym, dPrec);
+                var dMeta = (dl.productValue ? esc(dl.productValue) + ' · ' : '') +
+                            esc(fmtNum(toNum(dl.qtyEntered), 0, 4)) + ' ' + esc(dl.uOMName || '') +
+                            ' × ' + esc(fmtCurrency(toNum(dl.priceEntered || dl.priceActual), sym, dPrec));
+                deletedHtml +=
+                    '<div class="vas_123_qrp-lh-wrap">' +
+                        '<div class="vas_123_qrp-erow vas_123_qrp-erow--deleted" data-action="openDeletedLine" data-del-idx="' + d + '">' +
+                            '<div class="vas_123_qrp-etile vas_123_qrp-etile--info vas_123_qrp-etile--rect">' + (toNum(dl.c_Charge_ID) > 0 ? SVG_CHARGE : SVG_BOX) + '</div>' +
+                            '<div class="vas_123_qrp-emain">' +
+                                '<div class="vas_123_qrp-e-titlerow">' +
+                                    '<span class="vas_123_qrp-e-primary" title="' + esc(dName) + '">' + esc(dName) + '</span>' +
+                                    '<span class="vas_123_qrp-deltag">' + esc(msg('Deleted')) + '</span>' +
+                                '</div>' +
+                                '<p class="vas_123_qrp-e-meta" title="' + dMeta + '">' + dMeta + '</p>' +
+                                '<p class="vas_123_qrp-e-meta">' + esc(msg('VAS_123_HistChangedOn')) + ': ' + esc(fmtEngTs(dl.changedOn)) + '</p>' +
+                            '</div>' +
+                            '<div class="vas_123_qrp-etrail">' +
+                                '<p class="vas_123_qrp-e-value" title="' + esc(dAmt) + '">' + esc(dAmt) + '</p>' +
+                            '</div>' +
+                        '</div>' +
+                    '</div>';
+            }
+
             var bodyHtml;
             if (!lines.length) {
-                bodyHtml = '<p class="vas_123_qrp-emptyline">' + esc(msg('VAS_123_LinesEmpty')) + '</p>';
+                bodyHtml = (deletedHtml ? '<div class="vas_123_qrp-elist">' + deletedHtml + '</div>' : '') +
+                    '<p class="vas_123_qrp-emptyline">' + esc(msg('VAS_123_LinesEmpty')) + '</p>';
             } else {
                 var histMap  = state.lineHistory || {};
                 var rowsHtml = '';
@@ -1459,17 +1497,27 @@
                         '</div>';
                 }
 
-                bodyHtml = '<div class="vas_123_qrp-elist">' + rowsHtml + '</div>' + pagingHtml + totHtml;
+                bodyHtml = '<div class="vas_123_qrp-elist">' + deletedHtml + rowsHtml + '</div>' + pagingHtml + totHtml;
             }
 
             var countHtml = lines.length
                 ? '<span class="vas_123_qrp-sh-sum">' + lines.length + ' ' + esc(lines.length === 1 ? msg('VAS_123_Line') : msg('VAS_123_Lines')) + '</span>'
                 : '';
 
+            var deletedBtnHtml = '';
+            if (deletedLines.length) {
+                var delTitle = state.showDeletedLines
+                    ? msg('VAS_123_HistHide')
+                    : msg('VAS_123_HistShow') + ' (' + deletedLines.length + ')';
+                deletedBtnHtml =
+                    '<button type="button" class="vas_123_qrp-lh-toggle' + (state.showDeletedLines ? ' is-open' : '') + '"' +
+                        ' data-action="toggleDeletedLines" title="' + esc(delTitle) + '">' + SVG_CLOCK + '</button>';
+            }
+
             container.innerHTML =
                 '<div class="vas_123_qrp-sec-head">' +
                     '<h4 class="vas_123_qrp-sh-title">' + SVG_BOX + esc(msg('VAS_123_QuotationLines')) + '</h4>' +
-                    '<span class="vas_123_qrp-sh-right">' + countHtml + addBtnHtml + '</span>' +
+                    '<span class="vas_123_qrp-sh-right">' + countHtml + deletedBtnHtml + addBtnHtml + '</span>' +
                 '</div>' +
                 bodyHtml;
         }
@@ -2042,9 +2090,10 @@
         }
 
         // ── Action: Open line detail modal (D1) ───────────────────────────────
-        function openLineDetail(lineId) {
-            var lines = state.lines || [];
-            var line  = null;
+        // VAI154: deletedLine = history row of a deleted line; its popup is for viewing only
+        function openLineDetail(lineId, deletedLine) {
+            var lines = deletedLine ? [] : (state.lines || []);
+            var line  = deletedLine || null;
             for (var i = 0; i < lines.length; i++) {
                 var lid = lines[i].c_OrderLine_ID || lines[i].C_OrderLine_ID || 0;
                 if (String(lid) === String(lineId)) { line = lines[i]; break; }
@@ -2104,14 +2153,15 @@
                         '<p class="vas_123_qrp-m-label">' + esc(msg('VAS_123_LineAmount'))  + '</p>' +
                         '<p class="vas_123_qrp-m-value">' + esc(fmtCurrency(amt, sym, prec)) + '</p>' +
                     '</div>' +
+                    // a deleted line has no product type; it shows when it was last recorded instead
                     '<div class="vas_123_qrp-mcell">' +
-                        '<p class="vas_123_qrp-m-label">' + esc(msg('Type'))               + '</p>' +
-                        '<p class="vas_123_qrp-m-value">' + esc(typeDisplay)               + '</p>' +
+                        '<p class="vas_123_qrp-m-label">' + esc(deletedLine ? msg('VAS_123_HistChangedOn') : msg('Type')) + '</p>' +
+                        '<p class="vas_123_qrp-m-value">' + esc(deletedLine ? fmtEngTs(line.changedOn) : typeDisplay) + '</p>' +
                     '</div>' +
                 '</div>';
 
             // "Open Record" opens this line in the quotation window's Line tab
-            var openRecordBtn = (+lId > 0)
+            var openRecordBtn = (!deletedLine && +lId > 0)
                 ? '<button class="vas_123_qrp-btn vas_123_qrp-btn--primary"' +
                       ' data-action="openRecordFromLine"' +
                       ' data-line-id="' + (+lId) + '">' +
@@ -2127,7 +2177,7 @@
 
             showModal(
                 product,
-                (sku ? sku + ' · ' : '') + msg('VAS_123_LineDetail'),
+                (sku ? sku + ' · ' : '') + msg('VAS_123_LineDetail') + (deletedLine ? ' · ' + msg('Deleted') : ''),
                 bodyHtml,
                 footHtml,
                 false
@@ -3068,6 +3118,20 @@
             // Part 2 event bindings
 
             // Open quotation line detail modal (D1)
+            // VAI154: the history icon of the section header shows or hides the deleted lines
+            $root.on('click', '[data-action="toggleDeletedLines"]', function (e) {
+                e.stopPropagation();
+                state.showDeletedLines = !state.showDeletedLines;
+                renderLines();
+            });
+
+            // VAI154: a deleted line can only be viewed
+            $root.on('click', '[data-action="openDeletedLine"]', function (e) {
+                var deleted = (state.deletedLines || [])[parseInt($(this).data('delIdx'), 10)];
+                if (deleted) openLineDetail(0, deleted);
+                e.stopPropagation();
+            });
+
             $root.on('click', '[data-action="openLine"]', function (e) {
                 openLineDetail($(this).data('lineId'));
                 e.stopPropagation();
@@ -3559,6 +3623,8 @@
             state.opportunityLoading     = false;
             state.lines                  = null;
             state.linesLoading           = false;
+            state.deletedLines           = [];
+            state.showDeletedLines       = false;
             state.addresses              = null;
             state.addressesLoading       = false;
             state.terms                  = null;

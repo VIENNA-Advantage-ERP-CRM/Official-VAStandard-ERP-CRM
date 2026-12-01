@@ -1361,6 +1361,10 @@ namespace VASLogic.Models
                 string discountExpr = ColumnExists("C_OrderLineHistory", "Discount")
                     ? "COALESCE(olh.Discount, 0)" : "0";
 
+                // VAI154: billing frequency recorded with the version (a contract line carries one)
+                string frequencyExpr = ColumnExists("C_OrderLineHistory", "C_Frequency_ID")
+                    ? "COALESCE(olh.C_Frequency_ID, 0)" : "0";
+
                 string sql = @"SELECT olh.C_OrderLine_ID,
                                       COALESCE(ol.Line, olh.Line) AS LineNo,
                                       olh.Updated      AS ChangedOn,
@@ -1371,12 +1375,18 @@ namespace VASLogic.Models
                                       COALESCE(olh.LineNetAmt, 0) AS LineNetAmt,
                                       olh.Description  AS LineDescription,
                                       uom.Name         AS UOMName,
-                                      COALESCE(uom.StdPrecision, 0) AS UOMPrecision
+                                      COALESCE(uom.StdPrecision, 0) AS UOMPrecision,
+                                      p.Value          AS ProductValue,
+                                      COALESCE(p.Name, ch.Name) AS ItemName,
+                                      p.ProductType    AS ProductType,
+                                      " + frequencyExpr + @" AS FrequencyId
                                  FROM C_OrderLineHistory olh
                                 INNER JOIN C_Order o           ON (o.C_Order_ID = olh.C_Order_ID)
                                  LEFT OUTER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = olh.C_OrderLine_ID)
                                  LEFT OUTER JOIN C_UOM uom      ON (uom.C_UOM_ID = olh.C_UOM_ID)
                                  LEFT OUTER JOIN AD_User uu     ON (uu.AD_User_ID = olh.UpdatedBy)
+                                 LEFT OUTER JOIN M_Product p    ON (p.M_Product_ID = olh.M_Product_ID)
+                                 LEFT OUTER JOIN C_Charge ch    ON (ch.C_Charge_ID = olh.C_Charge_ID)
                                 WHERE olh.C_Order_ID = @C_Order_ID
                                 ORDER BY COALESCE(ol.Line, olh.Line), olh.Updated DESC";
                 DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
@@ -1396,6 +1406,11 @@ namespace VASLogic.Models
                     h.Description    = Util.GetValueOfString(r["LineDescription"]);
                     h.UOMName        = Util.GetValueOfString(r["UOMName"]);
                     h.UOMPrecision   = Util.GetValueOfInt(r["UOMPrecision"]);
+                    // VAI154: a deleted line has no C_OrderLine any more, so its history row names the item itself
+                    h.ProductValue   = Util.GetValueOfString(r["ProductValue"]);
+                    h.ItemName       = Util.GetValueOfString(r["ItemName"]);
+                    h.IsService      = Util.GetValueOfString(r["ProductType"]) == "S";
+                    h.HasContractTerms = Util.GetValueOfInt(r["FrequencyId"]) > 0;
                     history.Add(h);
                 }
             }
@@ -3415,6 +3430,13 @@ namespace VASLogic.Models
             public string    Description    { get; set; }
             public string    UOMName        { get; set; }
             public int       UOMPrecision   { get; set; }
+            // VAI154: shown for a deleted line (C_OrderLine_ID = 0): product search key and product / charge name
+            public string    ProductValue   { get; set; }
+            public string    ItemName       { get; set; }
+            // VAI154: Contract cell of a deleted line. The history keeps no contract flag or contract; a recorded
+            // billing frequency is what shows that the line was a contract line.
+            public bool      IsService        { get; set; }
+            public bool      HasContractTerms { get; set; }
         }
 
         public class DeliveryReadinessData

@@ -4271,6 +4271,16 @@ namespace VAdvantage.Model
             }	//	for all lines
             #endregion
 
+            // VAS 28-Nov-2026: Unique Serial No - a serial number of a ticked attribute group is in stock at most once
+            String serNoError = MSerNoUniqueRule.CheckStock(GetCtx(), GetAD_Client_ID(),
+                "t.M_InOutLine_ID IN (SELECT M_InOutLine_ID FROM M_InOutLine WHERE M_InOut_ID = " + GetM_InOut_ID() + ")", Get_Trx());
+            if (!String.IsNullOrEmpty(serNoError))
+            {
+                Get_Trx().Rollback();
+                _processMsg = serNoError;
+                return DocActionVariables.STATUS_INVALID;
+            }
+
             //	Counter Documents
             try
             {

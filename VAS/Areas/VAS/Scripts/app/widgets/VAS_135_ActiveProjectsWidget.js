@@ -153,7 +153,7 @@
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
-            if (!v || v === key || String(v).charAt(0) === '[') { return fallback || key; }
+            if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
         }
         function escapeHtml(value) {
@@ -213,6 +213,16 @@
             return label('VAS_135_StateCompleted', 'Completed');
         }
         // Status tag colour class per the Onfinity activity palette.
+        // VAI154: the server sends the state as an English word; shown through AD_Message
+        function projectStatusText(status) {
+            if (status === 'Delayed') { return label('VAS_135_StateDelayed'); }
+            if (status === 'On time') { return label('VAS_135_StateOnTime'); }
+            if (status === 'Ongoing') { return label('VAS_135_StateOngoing'); }
+            if (status === 'Upcoming') { return label('VAS_135_StateUpcoming'); }
+            if (status === 'Completed') { return label('VAS_135_StateCompleted'); }
+            return status;
+        }
+
         function statusClass(status) {
             if (status === 'Delayed') { return 'vas135-tag-delayed'; }
             if (status === 'Ongoing') { return 'vas135-tag-ongoing'; }
@@ -411,7 +421,7 @@
             return '<div class="vas135-proj">' +
                 '<div class="vas135-proj-head">' +
                     '<span class="vas135-proj-name" title="' + escapeHtml(project.name) + '">' + escapeHtml(project.name) + '</span>' +
-                    '<span class="vas135-tag ' + statusClass(project.status) + '">' + escapeHtml(project.status) + '</span>' +
+                    '<span class="vas135-tag ' + statusClass(project.status) + '">' + escapeHtml(projectStatusText(project.status)) + '</span>' +
                 '</div>' +
                 (breakdown ? '<div class="vas135-proj-bd">' + breakdown + '</div>' : '') +
                 '<div class="vas135-bar"><div style="width:' + Math.max(0, Math.min(100, progress)) + '%"></div></div>' +
