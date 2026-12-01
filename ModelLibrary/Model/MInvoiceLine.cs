@@ -4500,6 +4500,20 @@ namespace VAdvantage.Model
                     !(!String.IsNullOrEmpty(inv.GetConditionalFlag()) &&
                     (inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_Reversal) || inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_PrepareIt))))
                 {
+                    // Old tax is a SUMMARY tax (e.g. GST 5 % = SGST 2.5 % + CGST 2.5 %): its amounts live on the
+                    // child-tax rows only (CalculateChildTax deletes the summary row), so MInvoiceTax.Get(old) finds
+                    // nothing and recalculated the CURRENT tax instead - the child rows kept the old amounts and the
+                    // invoice total stayed too high (line changed from GST 5 % to 0 %: 3,000 + 50). Recalculate the
+                    // child rows from the lines that still carry the old summary tax.
+                    int oldTaxId = Util.GetValueOfInt(Get_ValueOld("C_Tax_ID"));
+                    MTax oldTaxRate = oldTaxId > 0 ? MTax.Get(GetCtx(), oldTaxId) : null;
+                    if (oldTaxRate != null && oldTaxRate.IsSummary())
+                    {
+                        if (!RecalculateOldSummaryTax(inv, oldTaxRate))
+                            return false;
+                    }
+                    else
+                    {
                     //	Recalculate Tax for old Tax
                     MInvoiceTax tax = MInvoiceTax.Get(this, GetPrecision(),
                         true, Get_TrxName());	//	old Tax
@@ -4510,16 +4524,17 @@ namespace VAdvantage.Model
                         if (!tax.Save(Get_TrxName()))
                             return true;
                     }
+                    }
 
                     // if Surcharge Tax is selected then calculate Tax for this Surcharge Tax.
                     if (Get_ColumnIndex("SurchargeAmt") > 0)
                     {
-                        tax = MInvoiceTax.GetSurcharge(this, GetPrecision(), true, Get_TrxName());  //	old Tax
-                        if (tax != null)
+                        MInvoiceTax surTax = MInvoiceTax.GetSurcharge(this, GetPrecision(), true, Get_TrxName());  //	old Tax
+                        if (surTax != null)
                         {
-                            if (!tax.CalculateSurchargeFromLines())
+                            if (!surTax.CalculateSurchargeFromLines())
                                 return false;
-                            if (!tax.Save(Get_TrxName()))
+                            if (!surTax.Save(Get_TrxName()))
                                 return false;
                         }
                     }
@@ -5309,6 +5324,78 @@ namespace VAdvantage.Model
             if (!iTax.Delete(true, Get_TrxName()))
                 return false;
 
+            return true;
+        }
+
+        /// <summary>
+        /// Recalculate the child-tax rows (C_InvoiceTax) of a summary tax that this line no longer uses (its
+        /// C_Tax_ID changed away from the summary tax). The base is taken from the invoice lines that still carry
+        /// the summary tax (0 when none is left), and each child row gets the same base and its own tax - the way
+        /// CalculateChildTax builds them for the current tax. No summary-level row is saved.
+        /// </summary>
+        /// <param name="invoice">invoice header</param>
+        /// <param name="summaryTax">the old summary tax</param>
+        /// <returns>true when all child rows were saved</returns>
+        private bool RecalculateOldSummaryTax(MInvoice invoice, MTax summaryTax)
+        {
+            // Transient summary-level tax line, only to total the remaining lines; never saved.
+            MInvoiceTax sumTax = new MInvoiceTax(GetCtx(), 0, Get_TrxName());
+            sumTax.SetClientOrg(this);
+            sumTax.SetC_Invoice_ID(GetC_Invoice_ID());
+            sumTax.SetC_Tax_ID(summaryTax.GetC_Tax_ID());
+            sumTax.SetPrecision(GetPrecision());
+            // Tax-included from the header price list, as MInvoiceTax.Get does
+            bool isTaxIncluded = Util.GetValueOfString(DB.ExecuteScalar("SELECT IsTaxIncluded FROM M_PriceList WHERE M_PriceList_ID = "
+                + invoice.GetM_PriceList_ID(), null, Get_TrxName())) == "Y";
+            sumTax.SetIsTaxIncluded(isTaxIncluded);
+            if (!sumTax.CalculateTaxFromLines(null))
+                return false;
+
+            MTax[] cTaxes = summaryTax.GetChildTaxes(false);
+            for (int j = 0; j < cTaxes.Length; j++)
+            {
+                MTax cTax = cTaxes[j];
+                MInvoiceTax childTax = null;
+                String sql = "SELECT * FROM C_InvoiceTax WHERE C_Invoice_ID=" + GetC_Invoice_ID() + " AND C_Tax_ID=" + cTax.GetC_Tax_ID();
+                try
+                {
+                    DataSet ds = DataBase.DB.ExecuteDataset(sql, null, Get_TrxName());
+                    if (ds != null && ds.Tables.Count > 0)
+                    {
+                        foreach (DataRow dr in ds.Tables[0].Rows)
+                        {
+                            childTax = new MInvoiceTax(GetCtx(), dr, Get_TrxName());
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    _log.Log(Level.SEVERE, sql, e);
+                }
+                // No row for this child -> nothing left over to correct
+                if (childTax == null)
+                    continue;
+
+                Decimal taxAmt = cTax.CalculateTax(sumTax.GetTaxBaseAmt(), false, GetPrecision());
+                childTax.Set_TrxName(Get_TrxName());
+                childTax.SetPrecision(GetPrecision());
+                childTax.SetIsTaxIncluded(isTaxIncluded);
+                childTax.SetTaxBaseAmt(sumTax.GetTaxBaseAmt());
+                childTax.SetTaxAmt(taxAmt);
+                if (childTax.Get_ColumnIndex("TaxBaseCurrencyAmt") > 0)
+                {
+                    decimal? baseTaxAmt = taxAmt;
+                    int primaryAcctSchemaCurrency = GetCtx().GetContextAsInt("$C_Currency_ID");
+                    if (invoice.GetC_Currency_ID() != primaryAcctSchemaCurrency)
+                    {
+                        baseTaxAmt = MConversionRate.Convert(GetCtx(), taxAmt, primaryAcctSchemaCurrency, invoice.GetC_Currency_ID(),
+                            invoice.GetDateAcct(), invoice.GetC_ConversionType_ID(), GetAD_Client_ID(), GetAD_Org_ID());
+                    }
+                    childTax.Set_Value("TaxBaseCurrencyAmt", baseTaxAmt);
+                }
+                if (!childTax.Save(Get_TrxName()))
+                    return false;
+            }
             return true;
         }
 

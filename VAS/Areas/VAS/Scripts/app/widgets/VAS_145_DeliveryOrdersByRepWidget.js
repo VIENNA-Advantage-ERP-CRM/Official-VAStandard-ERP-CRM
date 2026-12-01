@@ -2,13 +2,13 @@
  * Delivery Orders by Representative Widget (Delivery Order dashboard)
  * Widget number 145.
  * Widget size: 4 columns x 2 rows.
- * Per-representative 100% stacked status-mix bars (In Progress / Draft /
- * Completed / Voided) of outbound customer delivery orders for one selected
- * Month + Year (defaults: current month/year; future months of the current
- * year are disabled). 5 representatives per page, most orders first. A row
+ * Per-representative 100% stacked status-mix bars (Drafted / In Progress /
+ * Completed / Closed / Voided / Reversed) of outbound customer delivery orders
+ * for one selected Month + Year (defaults: current month/year; every month
+ * selectable). 5 representatives per page, most orders first. A row
  * click opens the drill-down modal listing that representative's delivery
- * orders (DO Number | Customer | Date | Status | Value) with per-currency
- * totals in the footer. Read-only. The representative is strictly
+ * orders (DO Number | Customer | Date | Status | Value) with values and one
+ * total in the base currency. Read-only. The representative is strictly
  * M_InOut.SalesRep_ID (resolved to AD_User.Name server-side).
  * Backend - VAS_145_DeliveryOrdersByRepWidget/GetRepresentativeSummary
  *           VAS_145_DeliveryOrdersByRepWidget/GetRepresentativeOrders
@@ -20,6 +20,7 @@
  *  3 | Draft                                            | VAS_145_Draft
  *  4 | Completed                                        | VAS_145_Completed
  *  5 | Voided                                           | VAS_145_Voided
+ *  5a| Closed / Reversed (VAS163 2026-11-30: Sr 75/78)  | VAS_145_Closed / VAS_145_Reversed
  *  6 | Filter by month                                  | VAS_145_FilterByMonth
  *  7 | Filter by year                                   | VAS_145_FilterByYear
  *  8 | Delivery Orders                                  | VAS_145_DeliveryOrders
@@ -41,6 +42,7 @@
  * 24 | Couldn't load                                    | VAS_CouldntLoad
  * 25 | Previous page / Next page                        | VAS_PreviousPage / VAS_NextPage
  * 26 | Close                                            | Close
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -102,15 +104,20 @@
            unknown, null) = In Progress. The summary counts arrive already
            bucketed by the matching SQL CASEs; this constant buckets the
            drill-down rows, chips and labels. */
+        /* VAS163 2026-11-30: Sr 75/78 one bucket (legend entry, colour, bar segment) per document status:
+           DR Drafted, IP (and every other open status) In Progress, CO Completed, CL Closed, VO Voided,
+           RE Reversed - CO+CL and VO+RE were grouped before. "count" is the summary field of the bucket. */
         var STATUS_BUCKETS = [
-            { key: 'inProgress', msgKey: 'VAS_145_InProgress', fallback: 'In Progress', seg: 'MPC-dor-seg-inprogress', chip: 'MPC-dor-st-inprogress' },
-            { key: 'draft', msgKey: 'VAS_145_Draft', fallback: 'Draft', seg: 'MPC-dor-seg-draft', chip: 'MPC-dor-st-draft' },
-            { key: 'completed', msgKey: 'VAS_145_Completed', fallback: 'Completed', seg: 'MPC-dor-seg-completed', chip: 'MPC-dor-st-completed' },
-            { key: 'voided', msgKey: 'VAS_145_Voided', fallback: 'Voided', seg: 'MPC-dor-seg-voided', chip: 'MPC-dor-st-voided' }
+            { key: 'draft', codes: ['DR'], count: 'draftCount', msgKey: 'VAS_145_Draft', fallback: 'Draft', seg: 'MPC-dor-seg-draft', chip: 'MPC-dor-st-draft' },
+            { key: 'inProgress', codes: [], count: 'inProgressCount', msgKey: 'VAS_145_InProgress', fallback: 'In Progress', seg: 'MPC-dor-seg-inprogress', chip: 'MPC-dor-st-inprogress' },
+            { key: 'completed', codes: ['CO'], count: 'completedCount', msgKey: 'VAS_145_Completed', fallback: 'Completed', seg: 'MPC-dor-seg-completed', chip: 'MPC-dor-st-completed' },
+            { key: 'closed', codes: ['CL'], count: 'closedCount', msgKey: 'VAS_145_Closed', fallback: 'Closed', seg: 'MPC-dor-seg-closed', chip: 'MPC-dor-st-closed' },
+            { key: 'voided', codes: ['VO'], count: 'voidedCount', msgKey: 'VAS_145_Voided', fallback: 'Voided', seg: 'MPC-dor-seg-voided', chip: 'MPC-dor-st-voided' },
+            { key: 'reversed', codes: ['RE'], count: 'reversedCount', msgKey: 'VAS_145_Reversed', fallback: 'Reversed', seg: 'MPC-dor-seg-reversed', chip: 'MPC-dor-st-reversed' }
         ];
-        var DRAFT_STATUSES = ['DR'];
-        var COMPLETED_STATUSES = ['CO', 'CL'];
-        var VOIDED_STATUSES = ['VO', 'RE'];
+        var IN_PROGRESS_BUCKET = STATUS_BUCKETS[1];
+        // data-msgkey of a summary row (its title / aria-label name every status bucket).
+        var BUCKET_MSG_KEYS = STATUS_BUCKETS.map(function (b) { return b.msgKey; }).join(', ');
 
         var now = new Date();
         var CURRENT_MONTH = now.getMonth() + 1;
@@ -142,10 +149,20 @@
 
         function statusBucket(docStatus) {
             var code = String(docStatus || '').toUpperCase();
-            if (DRAFT_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[1]; }
-            if (COMPLETED_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[2]; }
-            if (VOIDED_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[3]; }
-            return STATUS_BUCKETS[0];
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
+                if (STATUS_BUCKETS[i].codes.indexOf(code) >= 0) { return STATUS_BUCKETS[i]; }
+            }
+            return IN_PROGRESS_BUCKET;
+        }
+
+        /* VAS163 2026-11-30: Sr 75 "<count> <status>" for every bucket of a summary row (tooltip / aria text). */
+        function bucketCountParts(item) {
+            var parts = [];
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
+                var b = STATUS_BUCKETS[i];
+                parts.push(formatCount(item[b.count]) + ' ' + label(b.msgKey, b.fallback));
+            }
+            return parts;
         }
 
         /* VAS163 2026-11-12: the document currency (currencyIso / currencyPrecision from the
@@ -192,17 +209,12 @@
             clampFutureMonths();
         }
 
-        /* Future months are unselectable while the current year is chosen. */
+        /* VAS163 2026-11-30: Sr 79 every month is selectable, as in the other DO widgets (VAS_146 / VAS_154).
+           Months after the current month of the current year were disabled here (in November 2026 December
+           could not be picked), although Delivery Orders can carry a future movement date. The server already
+           accepts month 12. Kept as a function so the existing callers stay unchanged. */
         function clampFutureMonths() {
-            var isCurrentYear = state.year === CURRENT_YEAR;
-            $monthSelect.find('option').each(function () {
-                var m = Number($(this).val());
-                $(this).prop('disabled', isCurrentYear && m > CURRENT_MONTH);
-            });
-            if (isCurrentYear && state.month > CURRENT_MONTH) {
-                state.month = CURRENT_MONTH;
-                $monthSelect.val(String(state.month));
-            }
+            $monthSelect.find('option').prop('disabled', false);
         }
 
         /* ---- Summary (status-mix rows) ---- */
@@ -247,7 +259,7 @@
                     '</div>';
             }
             $body.html(html);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -255,12 +267,12 @@
             state.items = [];
             $body.html(
                 '<div class="MPC-dor-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $body.find('.MPC-dor-retry').on('click.' + eventNamespace, loadSummary);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -272,11 +284,7 @@
         function rowAriaLabel(item) {
             /* e.g. "View delivery orders for Diana Morris - 4 In Progress, 2
                Draft, 9 Completed, 1 Voided, 16 total". */
-            var counts = [item.inProgressCount, item.draftCount, item.completedCount, item.voidedCount];
-            var parts = [];
-            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
-                parts.push(formatCount(counts[i]) + ' ' + label(STATUS_BUCKETS[i].msgKey, STATUS_BUCKETS[i].fallback));
-            }
+            var parts = bucketCountParts(item); // VAS163 2026-11-30: Sr 75 all six statuses
             return label('VAS_145_ViewOrdersFor', 'View delivery orders for') + ' ' + item.representativeName +
                 ' - ' + parts.join(', ') + ', ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Total', 'total'); // VAS163 2026-11-12: locale counts
         }
@@ -285,8 +293,8 @@
             var total = state.items.length;
 
             if (!total) {
-                $body.html('<div class="MPC-dor-state">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
-                $footHelper.text('');
+                $body.html('<div class="MPC-dor-state" data-msgkey="VAS_145_NoOrdersInPeriod">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
+                $footHelper.text('').removeAttr('data-msgkey');
                 $pager.addClass('MPC-dor-hidden');
                 return;
             }
@@ -301,30 +309,26 @@
             var html = '';
             for (var index = start; index < end; index++) {
                 var item = state.items[index];
-                var counts = [item.inProgressCount, item.draftCount, item.completedCount, item.voidedCount];
-                var tooltipParts = [];
+                var tooltipParts = bucketCountParts(item); // VAS163 2026-11-30: Sr 75 all six statuses
+                var segments = '';
                 for (var b = 0; b < STATUS_BUCKETS.length; b++) {
-                    tooltipParts.push(formatCount(counts[b]) + ' ' + label(STATUS_BUCKETS[b].msgKey, STATUS_BUCKETS[b].fallback));
+                    segments += segHtml(STATUS_BUCKETS[b], Number(item[STATUS_BUCKETS[b].count] || 0), item.totalCount);
                 }
                 html +=
                     '<button type="button" class="MPC-dor-row MPC-dor-mix-row" data-index="' + index + '"' +
+                        ' data-msgkey="' + escapeHtml(BUCKET_MSG_KEYS + ', VAS_145_Total, VAS_145_ViewOrdersFor') + '"' +
                         ' title="' + escapeHtml(tooltipParts.join(', ') + ', ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Total', 'total')) + '"' +
                         ' aria-label="' + escapeHtml(rowAriaLabel(item)) + '">' +
                         '<span class="MPC-dor-mix-label" title="' + escapeHtml(item.representativeName) + '">' + escapeHtml(item.representativeName) + '</span>' +
-                        '<span class="MPC-dor-mix-track">' +
-                            segHtml(STATUS_BUCKETS[0], item.inProgressCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[1], item.draftCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[2], item.completedCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[3], item.voidedCount, item.totalCount) +
-                        '</span>' +
+                        '<span class="MPC-dor-mix-track">' + segments + '</span>' +
                         '<span class="MPC-dor-mix-total">' + escapeHtml(formatCount(item.totalCount)) + '</span>' +
                     '</button>';
             }
             $body.html(html);
 
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatCount(start + 1) + '–' + formatCount(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(total)); // VAS163 2026-11-12: locale counts
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatCount(start + 1) + '–' + formatCount(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of'); // VAS163 2026-11-12: locale counts
             $pager.removeClass('MPC-dor-hidden');
-            $pageText.text(formatCount(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(pageCount));
+            $pageText.text(formatCount(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(pageCount)).attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', state.page === 0);
             $nextButton.prop('disabled', state.page >= pageCount - 1);
         }
@@ -347,11 +351,11 @@
                         '</div>' +
                         '<div class="MPC-dor-m-body">' +
                             '<div class="MPC-dor-do-row MPC-dor-do-head">' +
-                                '<div>' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
-                                '<div class="MPC-dor-ta-r">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
+                                '<div data-msgkey="VAS_145_DONumber">' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Customer">' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Date">' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Status">' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
+                                '<div class="MPC-dor-ta-r" data-msgkey="VAS_145_Value">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
                             '</div>' +
                             '<div class="MPC-dor-m-rows"></div>' +
                         '</div>' +
@@ -367,7 +371,7 @@
 
             // Own key, like VAS_144 / VAS_146: the framework "Close" text reads "Close Window".
             var closeText = label('VAS_145_Close', 'Close');
-            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText });
+            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText, 'data-msgkey': 'VAS_145_Close' });
             $('body').append($modal);
 
             $modal.on('click' + modalEventNamespace, '.MPC-dor-m-close', closeModal);
@@ -384,8 +388,8 @@
             createModal();
             lastFocusedRow = index;
 
-            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || ''));
-            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders'));
+            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || '')).attr('data-msgkey', 'VAS_145_DeliveryOrders');
+            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders')).attr('data-msgkey', 'VAS_145_Orders');
             $modalFooter.text('');
 
             $modal.addClass('MPC-dor-open').attr('aria-hidden', 'false');
@@ -419,7 +423,7 @@
                         showModalError(item);
                         return;
                     }
-                    renderModalRows(item, result.items || []);
+                    renderModalRows(item, result.items || [], result.currency || {});
                 },
                 error: function (xhr, status) {
                     if (status !== 'abort') { showModalError(item); }
@@ -430,8 +434,8 @@
         function showModalError(item) {
             $modalRows.html(
                 '<div class="MPC-dor-m-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $modalRows.find('.MPC-dor-retry').on('click' + modalEventNamespace, function () {
@@ -440,14 +444,14 @@
             $modalFooter.text('');
         }
 
-        function renderModalRows(item, orders) {
+        function renderModalRows(item, orders, currency) {
             modalItem = item;
             modalOrders = orders || [];
             modalPage = 0;
 
             if (!modalOrders.length) {
                 modalSummaryText = '';
-                $modalRows.html('<div class="MPC-dor-m-state">' +
+                $modalRows.html('<div class="MPC-dor-m-state" data-msgkey="VAS_145_NoOrdersForRep, VAS_145_NoOrdersForRepIn">' +
                     escapeHtml(label('VAS_145_NoOrdersForRep', 'No delivery orders found for') + ' ' + item.representativeName +
                         ' ' + label('VAS_145_NoOrdersForRepIn', 'in') + ' ' + periodLabel()) +
                     '</div>');
@@ -455,28 +459,18 @@
                 return;
             }
 
-            /* Never sum unlike currencies: totals are accumulated per ISO code
-               and rendered one total per currency in the footer. */
-            var totalsByIso = {};
-            var precByIso = {}; // VAS163 2026-11-12
-            var isoOrder = [];
+            /* VAS163 2026-11-30: Sr 77 every value arrives converted to the base currency (the payload "currency"),
+               so the footer shows ONE total in that currency (was one total per document currency). */
+            currency = currency || {};
+            var totalValue = 0;
             for (var i = 0; i < modalOrders.length; i++) {
-                var iso = modalOrders[i].currencyIso || '';
-                if (totalsByIso[iso] == null) { totalsByIso[iso] = 0; isoOrder.push(iso); }
-                totalsByIso[iso] += Number(modalOrders[i].value || 0);
-                precByIso[iso] = modalOrders[i].currencyPrecision;
+                totalValue += Number(modalOrders[i].value || 0);
             }
-
-            var totalTexts = [];
-            for (var t = 0; t < isoOrder.length; t++) {
-                totalTexts.push(formatValue(totalsByIso[isoOrder[t]], isoOrder[t], precByIso[isoOrder[t]]));
-            }
-            var totalsLabel = isoOrder.length > 1
-                ? label('VAS_145_TotalValues', 'Total values')
-                : label('VAS_145_TotalValue', 'Total value');
+            var baseIso = currency.iso || (modalOrders[0] && modalOrders[0].currencyIso) || '';
+            var basePrec = (currency.iso ? currency.precision : (modalOrders[0] && modalOrders[0].currencyPrecision));
             modalSummaryText =
                 formatCount(modalOrders.length) + ' ' + label('VAS_145_DeliveryOrdersLower', 'delivery orders') +
-                ' · ' + totalsLabel + ' ' + totalTexts.join('; ');
+                ' · ' + label('VAS_145_TotalValue', 'Total value') + ' ' + formatValue(totalValue, baseIso, basePrec);
 
             renderModalPage();
         }
@@ -499,8 +493,8 @@
                     '<div class="MPC-dor-do-row">' +
                         '<div class="MPC-dor-do-id" title="' + escapeHtml(order.deliveryOrderNumber) + '"><a href="javascript:void(0)" class="MPC-dor-do-link" data-id="' + Number(order.deliveryOrderId || 0) + '">' + escapeHtml(order.deliveryOrderNumber) + '</a></div>' +
                         '<div class="MPC-dor-do-cell" title="' + escapeHtml(order.customerName) + '">' + escapeHtml(order.customerName) + '</div>' +
-                        '<div class="MPC-dor-do-cell">' + escapeHtml(formatDate(order.documentDate)) + '</div>' +
-                        '<div><span class="MPC-dor-do-status ' + bucket.chip + '"><span class="MPC-dor-dot"></span>' + escapeHtml(label(bucket.msgKey, bucket.fallback)) + '</span></div>' +
+                        '<div class="MPC-dor-do-cell" title="' + escapeHtml(formatDate(order.documentDate)) + '">' + escapeHtml(formatDate(order.documentDate)) + '</div>' +
+                        '<div><span class="MPC-dor-do-status ' + bucket.chip + '" data-msgkey="' + escapeHtml(bucket.msgKey) + '"><span class="MPC-dor-dot"></span>' + escapeHtml(label(bucket.msgKey, bucket.fallback)) + '</span></div>' +
                         '<div class="MPC-dor-do-amount" title="' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision)) + '">' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision)) + '</div>' +
                     '</div>';
             }
@@ -512,19 +506,22 @@
         function renderModalFooter(pageCount) {
             var pagerHtml = '';
             if (pageCount > 1) {
+                // VAS163 2026-11-30: Sr 76 bigger pager (CSS) with hover text on the buttons.
+                var prevText = escapeHtml(label('VAS_PreviousPage', 'Previous page'));
+                var nextText = escapeHtml(label('VAS_NextPage', 'Next page'));
                 pagerHtml =
                     '<span class="MPC-dor-m-pager">' +
-                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-prev">' +
+                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-prev" data-msgkey="VAS_PreviousPage" title="' + prevText + '" aria-label="' + prevText + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>' +
                         '</button>' +
                         '<span class="MPC-dor-m-pgtext">' + formatCount(modalPage + 1) + ' / ' + formatCount(pageCount) + '</span>' +
-                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-next">' +
+                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-next" data-msgkey="VAS_NextPage" title="' + nextText + '" aria-label="' + nextText + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>' +
                         '</button>' +
                     '</span>';
             }
             $modalFooter.html(
-                '<span class="MPC-dor-m-foot-text">' + escapeHtml(modalSummaryText) + '</span>' +
+                '<span class="MPC-dor-m-foot-text" data-msgkey="VAS_145_DeliveryOrdersLower, VAS_145_TotalValue">' + escapeHtml(modalSummaryText) + '</span>' +
                 pagerHtml
             );
             $modalFooter.find('.MPC-dor-m-prev')
@@ -553,7 +550,14 @@
 
         function legendItemHtml(bucket) {
             var text = label(bucket.msgKey, bucket.fallback);
-            return '<span class="MPC-dor-legend-item" title="' + escapeHtml(text) + '"><span class="MPC-dor-sw ' + bucket.seg + '"></span>' + escapeHtml(text) + '</span>';
+            return '<span class="MPC-dor-legend-item" data-msgkey="' + escapeHtml(bucket.msgKey) + '" title="' + escapeHtml(text) + '"><span class="MPC-dor-sw ' + bucket.seg + '"></span>' + escapeHtml(text) + '</span>';
+        }
+
+        /* VAS163 2026-11-30: Sr 75 a legend entry for every status bucket. */
+        function legendHtml() {
+            var html = '';
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) { html += legendItemHtml(STATUS_BUCKETS[i]); }
+            return html;
         }
 
         /* Navigate to the Delivery Order record WITHOUT spawning a second window
@@ -608,26 +612,21 @@
                             '</span>' +
                             '<span class="MPC-dor-titles">' +
                                 /* Full title on hover when it is truncated. */
-                                '<span class="MPC-dor-title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
+                                '<span class="MPC-dor-title" data-msgkey="VAS_145_Title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
                             '</span>' +
                             /* Month / Year filters on the header row, right after
                                the title (5-Nov sheet row 15 - supersedes the 30-Oct
                                own-row layout); the title truncates first. */
                             '<div class="MPC-dor-filters">' +
-                                '<select class="MPC-dor-select MPC-dor-month" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
-                                '<select class="MPC-dor-select MPC-dor-year" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-month" data-msgkey="VAS_145_FilterByMonth" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-year" data-msgkey="VAS_145_FilterByYear" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
                             '</div>' +
                         '</div>' +
                     '</div>' +
                     /* Status legend on its own full-width row so all four
                        statuses and their colors are always visible (never
                        clipped by the title column). */
-                    '<div class="MPC-dor-legend">' +
-                        legendItemHtml(STATUS_BUCKETS[0]) +
-                        legendItemHtml(STATUS_BUCKETS[1]) +
-                        legendItemHtml(STATUS_BUCKETS[2]) +
-                        legendItemHtml(STATUS_BUCKETS[3]) +
-                    '</div>' +
+                    '<div class="MPC-dor-legend">' + legendHtml() + '</div>' +
                     '<div class="MPC-dor-body"></div>' +
                     '<div class="MPC-dor-foot">' +
                         '<span class="MPC-dor-helper"></span>' +
@@ -651,8 +650,8 @@
             $footHelper = $card.find('.MPC-dor-helper');
             $pager = $card.find('.MPC-dor-pager');
             $pageText = $card.find('.MPC-dor-pgtext');
-            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel });
-            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel });
+            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel, 'data-msgkey': 'VAS_PreviousPage' });
+            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel, 'data-msgkey': 'VAS_NextPage' });
 
             modalEventNamespace += '-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
 

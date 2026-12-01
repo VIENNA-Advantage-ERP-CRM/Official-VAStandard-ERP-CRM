@@ -97,6 +97,10 @@
         /** Loads every message key used by this widget in one VIS.Msg.translate call. */
         function loadMessages() {
             var elements = [
+                'VAS_136_StepComplete',
+                'VAS_136_StepFinalReview',
+                'VAS_136_StepProfileSetup',
+                'VAS_136_StepStarted',
                 'Loading',
                 'VAS_136_OnboardingStatus',
                 'VAS_136_Complete',
@@ -138,11 +142,20 @@
                 translatedTexts = {};
             }
         }
+        // VAI154: the server sends the onboarding step as an English word; shown through AD_Message
+        function stepText(step) {
+            if (step === 'Complete') { return label('VAS_136_StepComplete'); }
+            if (step === 'Final review') { return label('VAS_136_StepFinalReview'); }
+            if (step === 'Profile setup') { return label('VAS_136_StepProfileSetup'); }
+            if (step === 'Started') { return label('VAS_136_StepStarted'); }
+            return step || '';
+        }
+
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -172,13 +185,13 @@
             if (!isFinite(n)) { n = 0; }
             return Math.round(n).toLocaleString(window.navigator.language);
         }
-        // Locale-aware percentage (value is already 0..100, e.g. 45 -> "45%").
-        function formatPercent(value, maxFraction) {
+        // Locale-aware percentage, always 2 decimals (value is already 0..100, e.g. 45 -> "45.00%").
+        function formatPercent(value) {
             var n = Number(value || 0);
             if (!isFinite(n)) { n = 0; }
             try {
-                return new Intl.NumberFormat(window.navigator.language, { style: 'percent', minimumFractionDigits: 0, maximumFractionDigits: maxFraction || 0 }).format(n / 100);
-            } catch (e) { return n + '%'; }
+                return new Intl.NumberFormat(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n / 100);
+            } catch (e) { return n.toFixed(2) + '%'; }
         }
         // Currency symbol placement for the browser locale: returns { symbol, before, space }.
         // With no ISO available the server-supplied symbol is kept, in front.
@@ -315,7 +328,7 @@
             var pct = Number(data.completionPercent || 0);
             if (!isFinite(pct) || pct < 0) { pct = 0; }
             if (pct > 100) { pct = 100; }
-            if ($sub) { $sub.text(formatPercent(Math.round(pct)) + ' ' + label('VAS_136_Complete', 'complete')); }
+            if ($sub) { $sub.text(formatPercent(pct) + ' ' + label('VAS_136_Complete', 'complete')); }
             // Arc length = completion reached; the base ring shows what is left.
             var dashOffset = RING_CIRC * (1 - pct / 100);
 
@@ -325,7 +338,7 @@
                     '<circle class="vas136-ring-val" cx="48" cy="48" r="' + RING_RADIUS + '" fill="none" stroke-width="10" stroke-linecap="round"' +
                         ' stroke-dasharray="' + RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + dashOffset.toFixed(2) + '"></circle>' +
                 '</svg>' +
-                '<div class="vas136-ring-mid"><b>' + formatPercent(Math.round(pct)) + '</b><span>' + escapeHtml(label('VAS_136_Complete', 'complete')) + '</span></div>' +
+                '<div class="vas136-ring-mid"><b>' + formatPercent(pct) + '</b><span title="' + escapeHtml(label('VAS_136_Complete', 'complete')) + '">' + escapeHtml(label('VAS_136_Complete', 'complete')) + '</span></div>' +
             '</div>';
 
             var legend = '<div class="vas136-legend">' +
@@ -395,8 +408,8 @@
                         '<span class="vas136-row-title" title="' + escapeHtml(c.name) + '">' + escapeHtml(c.name) + '</span>' +
                         '<span class="vas136-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                     '</span>' +
-                    '<span class="vas136-tag ' + stepClass(c.onbStep) + '">' + escapeHtml(c.onbStep) + '</span>' +
-                    '<span class="vas136-row-pct">' + formatPercent(progress, 2) + '</span>' +
+                    '<span class="vas136-tag ' + stepClass(c.onbStep) + '">' + escapeHtml(stepText(c.onbStep)) + '</span>' +
+                    '<span class="vas136-row-pct">' + formatPercent(progress) + '</span>' +
                 '</button>';
             }).join('');
 

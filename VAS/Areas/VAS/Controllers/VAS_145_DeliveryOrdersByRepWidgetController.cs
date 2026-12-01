@@ -35,6 +35,8 @@ namespace VAS.Controllers
     /// Widget number 145.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-18 Created
+    ///   VAS163      2026-11-30 Sr 75/78 own buckets for Closed and Reversed; Sr 77 DO value without tax
+    ///                          (SO price per product UOM) in the base currency, one currency per pop-up.
     /// </summary>
     public class VAS_145_DeliveryOrdersByRepWidgetController : Controller
     {
@@ -67,20 +69,21 @@ namespace VAS.Controllers
             DateTime dateTo = dateFrom.AddMonths(1);
 
             // Status buckets are baked into the CASEs below and mirrored by the
-            // widget's single frontend mapping constant: DR = Draft, CO/CL =
-            // Completed, VO/RE = Voided, everything else = In Progress.
+            // widget's single frontend mapping constant.
+            // VAS163 2026-11-30: Sr 75/78 each status its own bucket: DR = Drafted, CO = Completed, CL = Closed,
+            // VO = Voided, RE = Reversed, everything else = In Progress (CO+CL / VO+RE were grouped before).
             string rawSql = @"
                 SELECT io.SalesRep_ID AS Representative_ID,
                        rep.Name AS Representative_Name,
                        SUM(CASE
-                               WHEN io.DocStatus = 'DR' THEN 0
-                               WHEN io.DocStatus IN ('CO','CL') THEN 0
-                               WHEN io.DocStatus IN ('VO','RE') THEN 0
+                               WHEN io.DocStatus IN ('DR','CO','CL','VO','RE') THEN 0
                                ELSE 1
                            END) AS In_Progress_Count,
                        SUM(CASE WHEN io.DocStatus = 'DR' THEN 1 ELSE 0 END) AS Draft_Count,
-                       SUM(CASE WHEN io.DocStatus IN ('CO','CL') THEN 1 ELSE 0 END) AS Completed_Count,
-                       SUM(CASE WHEN io.DocStatus IN ('VO','RE') THEN 1 ELSE 0 END) AS Voided_Count,
+                       SUM(CASE WHEN io.DocStatus = 'CO' THEN 1 ELSE 0 END) AS Completed_Count,
+                       SUM(CASE WHEN io.DocStatus = 'CL' THEN 1 ELSE 0 END) AS Closed_Count,
+                       SUM(CASE WHEN io.DocStatus = 'VO' THEN 1 ELSE 0 END) AS Voided_Count,
+                       SUM(CASE WHEN io.DocStatus = 'RE' THEN 1 ELSE 0 END) AS Reversed_Count,
                        COUNT(*) AS Total_Count
                 FROM M_InOut io
                 INNER JOIN AD_User rep ON (rep.AD_User_ID = io.SalesRep_ID)
@@ -127,7 +130,9 @@ namespace VAS.Controllers
                         inProgressCount = Util.GetValueOfInt(dr["In_Progress_Count"]),
                         draftCount = Util.GetValueOfInt(dr["Draft_Count"]),
                         completedCount = Util.GetValueOfInt(dr["Completed_Count"]),
+                        closedCount = Util.GetValueOfInt(dr["Closed_Count"]), // VAS163 2026-11-30: Sr 75
                         voidedCount = Util.GetValueOfInt(dr["Voided_Count"]),
+                        reversedCount = Util.GetValueOfInt(dr["Reversed_Count"]), // VAS163 2026-11-30: Sr 75/78
                         totalCount = Util.GetValueOfInt(dr["Total_Count"])
                     });
                 }
@@ -185,19 +190,17 @@ namespace VAS.Controllers
             // the OUTER where-clause, where those aliases are out of scope
             // (ORA-00904). Logically it is the spec's per-DO
             // SUM(MovementQty * PriceActual) over the DO's active lines.
+            // VAS163 2026-11-30: Sr 77 the value is converted to the base currency per DO (one currency for all
+            // rows and one footer total), so the SO currency columns are no longer selected.
             string rawSql = @"
                 SELECT io.M_InOut_ID AS Delivery_Order_ID,
                        io.DocumentNo AS Delivery_Order_Number,
                        bp.Name AS Customer_Name,
                        io.MovementDate AS Document_Date,
                        io.DocStatus AS Document_Status,
-                       COALESCE(__VAS_DO_LINE_VALUE__, 0) AS Delivery_Order_Value,
-                       curr.ISO_Code AS Currency_ISO,
-                       curr.StdPrecision AS Currency_Precision
+                       COALESCE(__VAS_DO_LINE_VALUE__, 0) AS Delivery_Order_Value
                 FROM M_InOut io
                 INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID = io.C_BPartner_ID)
-                LEFT OUTER JOIN C_Order ord ON (ord.C_Order_ID = io.C_Order_ID)
-                LEFT OUTER JOIN C_Currency curr ON (curr.C_Currency_ID = ord.C_Currency_ID)
                 WHERE io.IsActive = 'Y'
                   AND io.IsSOTrx = 'Y'
                   AND io.MovementType = 'C-'
@@ -214,13 +217,10 @@ namespace VAS.Controllers
                 MRole.SQL_RO
             );
 
-            rawSql = rawSql.Replace("__VAS_DO_LINE_VALUE__", @"(
-                           SELECT SUM(COALESCE(iol.MovementQty, 0) * COALESCE(ol.PriceActual, 0))
-                           FROM M_InOutLine iol
-                           LEFT OUTER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
-                           WHERE iol.M_InOut_ID = io.M_InOut_ID
-                             AND iol.IsActive = 'Y'
-                       )");
+            // VAS163 2026-11-30: Sr 77 DO value = movement qty x SO price per product UOM without tax, converted
+            // to the base currency (same rule as the Shipping Method widget, 27-Nov).
+            int baseCurrencyId = GetBaseCurrencyId(ctx);
+            rawSql = rawSql.Replace("__VAS_DO_LINE_VALUE__", BuildDoAmountSubquery(baseCurrencyId));
 
             rawSql += " ORDER BY io.MovementDate DESC, io.DocumentNo DESC";
 
@@ -230,16 +230,22 @@ namespace VAS.Controllers
                 @"SELECT Name FROM AD_User WHERE AD_User_ID=@Rep_ID",
                 new SqlParameter[] { new SqlParameter("@Rep_ID", representativeId) }, null));
 
-            // Session/tenant default currency ISO - used only when a delivery
-            // order has no linked sales order (and therefore no document
-            // currency). One portable parameterized lookup, resolved once.
-            string defaultCurrencyIso = Util.GetValueOfString(DB.ExecuteScalar(
-                @"SELECT ISO_Code FROM C_Currency WHERE C_Currency_ID=@Currency_ID",
-                new SqlParameter[] { new SqlParameter("@Currency_ID", ctx.GetContextAsInt("$C_Currency_ID")) }, null));
-            // VAS163 2026-11-12: the currency precision is sent with each row (was a fixed 2 in the widget).
-            int defaultCurrencyPrecision = Util.GetValueOfInt(DB.ExecuteScalar(
-                @"SELECT StdPrecision FROM C_Currency WHERE C_Currency_ID=@Currency_ID",
-                new SqlParameter[] { new SqlParameter("@Currency_ID", ctx.GetContextAsInt("$C_Currency_ID")) }, null));
+            // VAS163 2026-11-30: Sr 77 every value is in the base currency (accounting schema 1); the session
+            // currency only when the tenant has no accounting schema currency.
+            int displayCurrencyId = baseCurrencyId > 0 ? baseCurrencyId : ctx.GetContextAsInt("$C_Currency_ID");
+            string defaultCurrencyIso = "";
+            string defaultCurrencySymbol = "";
+            int defaultCurrencyPrecision = 2;
+            DataSet curDs = DB.ExecuteDataset(
+                @"SELECT c.ISO_Code, c.CurSymbol, c.StdPrecision FROM C_Currency c WHERE c.C_Currency_ID=@Currency_ID",
+                new SqlParameter[] { new SqlParameter("@Currency_ID", displayCurrencyId) }, null);
+            if (curDs != null && curDs.Tables.Count > 0 && curDs.Tables[0].Rows.Count > 0)
+            {
+                DataRow curRow = curDs.Tables[0].Rows[0];
+                defaultCurrencyIso = Util.GetValueOfString(curRow["ISO_Code"]);
+                defaultCurrencySymbol = Util.GetValueOfString(curRow["CurSymbol"]);
+                defaultCurrencyPrecision = Util.GetValueOfInt(curRow["StdPrecision"]);
+            }
 
             List<object> items = new List<object>();
             IDataReader dr = null;
@@ -257,7 +263,6 @@ namespace VAS.Controllers
                 while (dr != null && dr.Read())
                 {
                     DateTime? documentDate = Util.GetValueOfDateTime(dr["Document_Date"]);
-                    string currencyIso = Util.GetValueOfString(dr["Currency_ISO"]);
 
                     items.Add(new
                     {
@@ -267,8 +272,8 @@ namespace VAS.Controllers
                         documentDate = documentDate.HasValue ? documentDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         documentStatus = Util.GetValueOfString(dr["Document_Status"]),
                         value = Util.GetValueOfDecimal(dr["Delivery_Order_Value"]),
-                        currencyIso = string.IsNullOrEmpty(currencyIso) ? defaultCurrencyIso : currencyIso,
-                        currencyPrecision = string.IsNullOrEmpty(currencyIso) ? defaultCurrencyPrecision : Util.GetValueOfInt(dr["Currency_Precision"])
+                        currencyIso = defaultCurrencyIso,
+                        currencyPrecision = defaultCurrencyPrecision
                     });
                 }
 
@@ -276,7 +281,9 @@ namespace VAS.Controllers
                 {
                     representativeId = representativeId,
                     representativeName = representativeName,
-                    items = items
+                    items = items,
+                    // VAS163 2026-11-30: Sr 77 the one (base) currency of all values and of the footer total.
+                    currency = new { iso = defaultCurrencyIso, symbol = defaultCurrencySymbol, precision = defaultCurrencyPrecision }
                 });
             }
             catch (Exception ex)
@@ -287,6 +294,59 @@ namespace VAS.Controllers
             {
                 if (dr != null) { dr.Close(); dr.Dispose(); }
             }
+        }
+
+        /// <summary>
+        /// VAS163 2026-11-30: Sr 77 computed DO value, correlated to the outer M_InOut alias "io": the sum over the
+        /// DO's active lines of MovementQty (product UOM) x the SO line price per product UOM without tax
+        /// (PriceActual * QtyEntered / QtyOrdered; on a tax-inclusive order - totals-based rule:
+        /// 2 * (GrandTotal - TotalLines) &lt; SUM(C_OrderTax.TaxAmt) - reduced by the net / gross ratio of the
+        /// line's tax), converted from the SO currency to the base currency with the SO's conversion type and
+        /// COALESCE(DateAcct, DateOrdered). A missing rate gives 0, as in the other SO / DO widgets; a DO line
+        /// without an SO line contributes 0. Injected after AddAccessSQL (its aliases must not reach it).
+        /// </summary>
+        /// <param name="baseCurrencyId">Base currency (accounting schema 1 of the tenant); 0 = no conversion.</param>
+        /// <returns>Scalar sub query text.</returns>
+        private static string BuildDoAmountSubquery(int baseCurrencyId)
+        {
+            string uomPriceSql = "(CASE WHEN COALESCE(ol.QtyOrdered, 0) <> 0 AND COALESCE(ol.QtyEntered, 0) <> 0 " +
+                                 "THEN ol.PriceActual * ol.QtyEntered / ol.QtyOrdered ELSE COALESCE(ol.PriceActual, 0) END)";
+            string netPriceSql = @"(CASE WHEN 2 * (COALESCE(so.GrandTotal, 0) - COALESCE(so.TotalLines, 0)) <
+                                 (SELECT COALESCE(SUM(COALESCE(ot.TaxAmt, 0)), 0) FROM C_OrderTax ot
+                                   WHERE ot.C_Order_ID = so.C_Order_ID AND ot.IsActive = 'Y')
+                            THEN " + uomPriceSql + @" * COALESCE(1 -
+                                 (SELECT COALESCE(SUM(COALESCE(otx.TaxAmt, 0)), 0) FROM C_OrderTax otx
+                                   WHERE otx.C_Order_ID = so.C_Order_ID AND otx.C_Tax_ID = ol.C_Tax_ID AND otx.IsActive = 'Y')
+                                 / NULLIF((SELECT SUM(olx.LineNetAmt) FROM C_OrderLine olx
+                                            WHERE olx.C_Order_ID = so.C_Order_ID AND olx.C_Tax_ID = ol.C_Tax_ID AND olx.IsActive = 'Y'), 0), 1)
+                            ELSE " + uomPriceSql + @" END)";
+            string amountSql = "COALESCE(iol.MovementQty, 0) * " + netPriceSql;
+            string convertedSql = baseCurrencyId > 0
+                ? "(CASE WHEN so.C_Currency_ID = " + baseCurrencyId + " THEN " + amountSql + " " +
+                  "ELSE COALESCE(currencyConvert(" + amountSql + ", so.C_Currency_ID, " + baseCurrencyId + ", " +
+                  "COALESCE(so.DateAcct, so.DateOrdered), so.C_ConversionType_ID, so.AD_Client_ID, so.AD_Org_ID), 0) END)"
+                : amountSql;
+
+            return @"
+            (SELECT COALESCE(SUM(" + convertedSql + @"), 0)
+             FROM M_InOutLine iol
+             INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
+             INNER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
+             WHERE iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')";
+        }
+
+        /// <summary>VAS163 2026-11-30: Sr 77 base currency = currency of the tenant's accounting schema 1.</summary>
+        /// <param name="ctx">Context.</param>
+        /// <returns>C_Currency_ID or 0.</returns>
+        private static int GetBaseCurrencyId(Ctx ctx)
+        {
+            if (ctx == null) { return 0; }
+            return Util.GetValueOfInt(DB.ExecuteScalar(@"
+                SELECT cs.C_Currency_ID
+                  FROM AD_ClientInfo ci
+                 INNER JOIN C_AcctSchema cs ON (cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID)
+                 WHERE ci.AD_Client_ID = @AD_Client_ID",
+                new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) }, null));
         }
 
         /// <summary>Wraps a success payload as a serialized JSON result.</summary>

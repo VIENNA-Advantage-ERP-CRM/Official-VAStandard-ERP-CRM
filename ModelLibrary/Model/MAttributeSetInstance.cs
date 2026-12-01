@@ -310,10 +310,39 @@ namespace VAdvantage.Model
                 if (M_SerNoCtl_ID != 0)
                 {
                     MSerNoCtl ctl = new MSerNoCtl(GetCtx(), M_SerNoCtl_ID, Get_TrxName());
-                    SetSerNo(ctl.CreateSerNo());
+                    // VAS 28-Nov-2026: Unique Serial No ticked -> locked counter that skips numbers already used
+                    if (MSerNoUniqueRule.IsUnique(GetM_AttributeSet_ID()))
+                        SetSerNo(ctl.CreateUniqueSerNo(GetAD_Client_ID() > 0 ? GetAD_Client_ID() : GetCtx().GetAD_Client_ID(), GetM_AttributeSet_ID()));
+                    else
+                        SetSerNo(ctl.CreateSerNo());
                 }
             }
             return GetSerNo();
+        }
+
+        /// <summary>
+        /// Before Save: with "Unique Serial No" ticked on the attribute group, a new or changed serial number must not
+        /// exist yet in that attribute group (VAS 28-Nov-2026). Records whose serial number does not change are never
+        /// checked again, so serial numbers that exist today keep working.
+        /// </summary>
+        /// <param name="newRecord">new record</param>
+        /// <returns>false when the serial number is already used</returns>
+        protected override bool BeforeSave(bool newRecord)
+        {
+            string serNo = GetSerNo();
+            if (!string.IsNullOrWhiteSpace(serNo) && GetM_AttributeSet_ID() > 0
+                && (newRecord || Is_ValueChanged("SerNo") || Is_ValueChanged("M_AttributeSet_ID"))
+                && MSerNoUniqueRule.IsUnique(GetM_AttributeSet_ID()))
+            {
+                string error = MSerNoUniqueRule.CheckDuplicate(GetCtx(), GetAD_Client_ID() > 0 ? GetAD_Client_ID() : GetCtx().GetAD_Client_ID(),
+                    GetM_AttributeSet_ID(), serNo, GetM_AttributeSetInstance_ID(), Get_Trx());
+                if (error != null)
+                {
+                    log.SaveError("VAS_SerNoDuplicate", error);
+                    return false;
+                }
+            }
+            return true;
         }
 
         /**

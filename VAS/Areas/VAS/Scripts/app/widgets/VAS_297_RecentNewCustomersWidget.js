@@ -148,6 +148,10 @@
         var translatedTexts = null;
         function loadMessages() {
             var elements = [
+                'VAS_297_StepComplete',
+                'VAS_297_StepFinalReview',
+                'VAS_297_StepProfileSetup',
+                'VAS_297_StepStarted',
                 "Loading",
                 "VAS_297_RecentNewCustomers",
                 "VAS_297_JoinedIn45Days",
@@ -197,11 +201,20 @@
                 translatedTexts = {};
             }
         }
+        // VAI154: the server sends the onboarding step as an English word; shown through AD_Message
+        function stepText(step) {
+            if (step === 'Complete') { return label('VAS_297_StepComplete'); }
+            if (step === 'Final review') { return label('VAS_297_StepFinalReview'); }
+            if (step === 'Profile setup') { return label('VAS_297_StepProfileSetup'); }
+            if (step === 'Started') { return label('VAS_297_StepStarted'); }
+            return step || '';
+        }
+
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var text = translatedTexts ? translatedTexts[key] : null;
             if (!text || text === key || String(text).charAt(0) === '[') {
-                return fallback != null ? fallback : key;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
         }
@@ -412,7 +425,7 @@
             var meta = label('VAS_297_Joined', 'Joined') + ' ' + daysAgo(item.newDays) + ' · ' + owner;
             var tag = item.onbDone
                 ? '<span class="vas297-tag vas297-tag-ontime">' + escapeHtml(label('VAS_297_Onboarded', 'Onboarded')) + '</span>'
-                : '<span class="vas297-tag vas297-tag-warn">' + escapeHtml(item.onbStep) + '</span>';
+                : '<span class="vas297-tag vas297-tag-warn">' + escapeHtml(stepText(item.onbStep)) + '</span>';
             return '<div class="vas297-row" data-id="' + Number(item.customerId) + '" data-step="' + escapeHtml(item.onbStep) + '">' +
                 '<span class="vas297-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<span class="vas297-row-main">' +
@@ -529,7 +542,7 @@
             var onbPct = data.onboardingPercent;
             if (onbPct != null && Number(onbPct) < 100) {
                 var pct = Math.max(0, Math.min(100, Number(onbPct)));
-                var stepText = currentDetailOnbStep ? ' · ' + escapeHtml(currentDetailOnbStep) : '';
+                var stepText = currentDetailOnbStep ? ' · ' + escapeHtml(stepText(currentDetailOnbStep)) : '';
                 signals += '<div class="vas297-signal"><span class="vas297-sig-ic" style="color:#0083DA;background:#0083DA1f">' + icon('rocket') + '</span>' +
                     '<div class="vas297-sig-main"><div class="vas297-sig-name">' + escapeHtml(label('VAS_297_Onboarding', 'Onboarding')) + ' ' + escapeHtml(formatPercent(Math.round(pct), 0)) + stepText + '</div>' +
                     '<div class="vas297-onbbar"><div style="width:' + pct + '%"></div></div></div></div>';

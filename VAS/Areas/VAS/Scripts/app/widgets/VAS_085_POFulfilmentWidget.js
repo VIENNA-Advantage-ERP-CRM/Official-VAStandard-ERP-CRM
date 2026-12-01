@@ -3,7 +3,12 @@
  * Purpose - Read-only 2x1 glass KPI tile showing the overall purchase-order
  *           fulfilment percentage (delivered qty / ordered qty) across completed
  *           POs for the period, in success-green, with a "▲/▼ X pts vs last month"
- *           point-change meta line. Not clickable, no icon.
+ *           point-change meta line and the previous month's % ("Oct: 56.9%").
+ *           Not clickable, no icon.
+ *           VAS163 2026-11-30: Completed POs only, Item product lines only (no other product
+ *           types, no charge lines), month of the line promise date (current and previous
+ *           month alike).
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  * Design  - design.md (Onfinity) "KPI And Summary Widget"; sizes in `em` against
  *           a widget-root clamp; label clamp anchored to --dash-inline-size.
  *           Namespaced vas-pof-*.
@@ -52,6 +57,7 @@
         var $root = $('<div class="vas-pof-root">');
         var $valueEl;
         var $metaEl;
+        var $prevEl;
         var $busy;
 
         function lbl(key, fallback) {
@@ -133,7 +139,23 @@
                 $valueEl.text(formatPercent(current));
                 $valueEl.attr('title', formatPercent(current));
             }
-            if ($metaEl) { $metaEl.text(metaText(change)); }
+            if ($metaEl) { $metaEl.text(metaText(change)).attr('data-msgkey', 'VAS_085_PointsShort, VAS_085_VsLastMonthShort'); }
+            // VAS163 2026-11-30: previous month's % on the card ("Oct: 56.9%"), month name in the browser culture
+            if ($prevEl) {
+                var text = previousText(data);
+                $prevEl.text(text).attr('title', text);
+            }
+        }
+
+        function previousText(data) {
+            if (data.previousPercent == null) { return ''; }
+            var month = '';
+            var parts = String(data.previousMonth || '').split('-');
+            if (parts.length >= 2) {
+                var d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+                try { month = d.toLocaleString(window.navigator.language, { month: 'short' }); } catch (e) { month = ''; }
+            }
+            return (month ? month + ': ' : '') + formatPercent(data.previousPercent);
         }
 
         /* Error state — keep the tile + label, show a dash; never break the
@@ -143,20 +165,23 @@
                 $valueEl.text('—');
                 $valueEl.removeAttr('title');
             }
-            if ($metaEl) { $metaEl.text(''); }
+            if ($metaEl) { $metaEl.text('').removeAttr('data-msgkey'); }
+            if ($prevEl) { $prevEl.text('').removeAttr('title'); }
         }
 
         function createWidget() {
             var $card = $(
                 '<div class="vas-pof-card vas-widget-bg">' +
-                '<div class="vas-pof-label">' + escapeHtml(lbl("VAS_085_POFulfilmentPct", "PO Fulfilment %")) + '</div>' +
+                '<div class="vas-pof-label" data-msgkey="VAS_085_POFulfilmentPct">' + escapeHtml(lbl("VAS_085_POFulfilmentPct", "PO Fulfilment %")) + '</div>' +
                 '<div class="vas-pof-value">—</div>' +
                 '<div class="vas-pof-meta"></div>' +
+                '<div class="vas-pof-meta vas-pof-prev"></div>' +
                 '</div>'
             );
 
             $valueEl = $card.find('.vas-pof-value');
-            $metaEl = $card.find('.vas-pof-meta');
+            $metaEl = $card.find('.vas-pof-meta').first();
+            $prevEl = $card.find('.vas-pof-prev');
 
             $root.append($card);
 

@@ -385,12 +385,13 @@ namespace VAS.Controllers
 
             int total = current.Count;
             result.TotalOrders = total;
-            result.OnTimePercent = total > 0 ? (decimal?)Math.Round(ontimeCount * 100m / total, 1) : null;
+            // VAS163 2026-11-30: Sr 311 percentages with 2 decimals (were 1)
+            result.OnTimePercent = total > 0 ? (decimal?)Math.Round(ontimeCount * 100m / total, 2) : null;
 
             foreach (string key in BucketOrder)
             {
                 int count = counts[key];
-                decimal percent = total > 0 ? Math.Round(count * 100m / total, 1) : 0m;
+                decimal percent = total > 0 ? Math.Round(count * 100m / total, 2) : 0m;
                 result.Buckets.Add(new BucketSummary
                 {
                     Key = key,
@@ -410,7 +411,7 @@ namespace VAS.Controllers
             }
 
             int prevTotal = previous.Count;
-            decimal? prevOnTimePercent = prevTotal > 0 ? (decimal?)Math.Round(prevOntimeCount * 100m / prevTotal, 1) : null;
+            decimal? prevOnTimePercent = prevTotal > 0 ? (decimal?)Math.Round(prevOntimeCount * 100m / prevTotal, 2) : null;
 
             result.ChangePoints = (result.OnTimePercent.HasValue && prevOnTimePercent.HasValue)
                 ? (decimal?)Math.Round(result.OnTimePercent.Value - prevOnTimePercent.Value, 1)
@@ -447,8 +448,8 @@ namespace VAS.Controllers
             result.Summary = new BucketOrdersSummary
             {
                 OrderCount = bucketCount,
-                SharePercent = total > 0 ? Math.Round(bucketCount * 100m / total, 1) : 0m,
-                OnTimeOverallPercent = total > 0 ? (decimal?)Math.Round(ontimeCount * 100m / total, 1) : null
+                SharePercent = total > 0 ? Math.Round(bucketCount * 100m / total, 2) : 0m, // VAS163 2026-11-30: Sr 311 2 decimals
+                OnTimeOverallPercent = total > 0 ? (decimal?)Math.Round(ontimeCount * 100m / total, 2) : null
             };
             result.Definition = BucketDefinitions[bucketKey];
             result.Total = bucketCount;

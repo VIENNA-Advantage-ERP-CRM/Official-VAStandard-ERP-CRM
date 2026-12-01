@@ -140,6 +140,7 @@
         var translatedTexts = null;
         function loadMessages() {
             var elements = [
+                'VAS_302_AssignFailed',
                 "Loading",
                 "VAS_302_NotSegmentedYet",
                 "VAS_302_NotInAnyList",
@@ -186,7 +187,7 @@
             if (translatedTexts === null) { loadMessages(); }
             var text = translatedTexts ? translatedTexts[key] : null;
             if (!text || text === key || String(text).charAt(0) === '[') {
-                return fallback != null ? fallback : key;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
         }
@@ -543,7 +544,7 @@
                 success: function (response) {
                     if (seq !== oneSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { toast(data.error); return; }
+                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed')); return; }
                     closeOne();
                     toast(label('VAS_302_AddedToast', 'Added to segment.'));
                     pageOffset = 0;
@@ -612,7 +613,7 @@
                 success: function (response) {
                     if (seq !== bulkSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { toast(data.error); return; }
+                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed')); return; }
                     closeBulk();
                     toast(label('VAS_302_BulkAddedToast', 'Customers segmented.'));
                     pageOffset = 0;
