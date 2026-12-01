@@ -42,6 +42,7 @@
  * 24 | Couldn't load                                    | VAS_CouldntLoad
  * 25 | Previous page / Next page                        | VAS_PreviousPage / VAS_NextPage
  * 26 | Close                                            | Close
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -115,6 +116,8 @@
             { key: 'reversed', codes: ['RE'], count: 'reversedCount', msgKey: 'VAS_145_Reversed', fallback: 'Reversed', seg: 'MPC-dor-seg-reversed', chip: 'MPC-dor-st-reversed' }
         ];
         var IN_PROGRESS_BUCKET = STATUS_BUCKETS[1];
+        // data-msgkey of a summary row (its title / aria-label name every status bucket).
+        var BUCKET_MSG_KEYS = STATUS_BUCKETS.map(function (b) { return b.msgKey; }).join(', ');
 
         var now = new Date();
         var CURRENT_MONTH = now.getMonth() + 1;
@@ -256,7 +259,7 @@
                     '</div>';
             }
             $body.html(html);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -264,12 +267,12 @@
             state.items = [];
             $body.html(
                 '<div class="MPC-dor-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $body.find('.MPC-dor-retry').on('click.' + eventNamespace, loadSummary);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -290,8 +293,8 @@
             var total = state.items.length;
 
             if (!total) {
-                $body.html('<div class="MPC-dor-state">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
-                $footHelper.text('');
+                $body.html('<div class="MPC-dor-state" data-msgkey="VAS_145_NoOrdersInPeriod">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
+                $footHelper.text('').removeAttr('data-msgkey');
                 $pager.addClass('MPC-dor-hidden');
                 return;
             }
@@ -313,6 +316,7 @@
                 }
                 html +=
                     '<button type="button" class="MPC-dor-row MPC-dor-mix-row" data-index="' + index + '"' +
+                        ' data-msgkey="' + escapeHtml(BUCKET_MSG_KEYS + ', VAS_145_Total, VAS_145_ViewOrdersFor') + '"' +
                         ' title="' + escapeHtml(tooltipParts.join(', ') + ', ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Total', 'total')) + '"' +
                         ' aria-label="' + escapeHtml(rowAriaLabel(item)) + '">' +
                         '<span class="MPC-dor-mix-label" title="' + escapeHtml(item.representativeName) + '">' + escapeHtml(item.representativeName) + '</span>' +
@@ -322,9 +326,9 @@
             }
             $body.html(html);
 
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatCount(start + 1) + '–' + formatCount(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(total)); // VAS163 2026-11-12: locale counts
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatCount(start + 1) + '–' + formatCount(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of'); // VAS163 2026-11-12: locale counts
             $pager.removeClass('MPC-dor-hidden');
-            $pageText.text(formatCount(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(pageCount));
+            $pageText.text(formatCount(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(pageCount)).attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', state.page === 0);
             $nextButton.prop('disabled', state.page >= pageCount - 1);
         }
@@ -347,11 +351,11 @@
                         '</div>' +
                         '<div class="MPC-dor-m-body">' +
                             '<div class="MPC-dor-do-row MPC-dor-do-head">' +
-                                '<div>' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
-                                '<div class="MPC-dor-ta-r">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
+                                '<div data-msgkey="VAS_145_DONumber">' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Customer">' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Date">' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Status">' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
+                                '<div class="MPC-dor-ta-r" data-msgkey="VAS_145_Value">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
                             '</div>' +
                             '<div class="MPC-dor-m-rows"></div>' +
                         '</div>' +
@@ -367,7 +371,7 @@
 
             // Own key, like VAS_144 / VAS_146: the framework "Close" text reads "Close Window".
             var closeText = label('VAS_145_Close', 'Close');
-            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText });
+            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText, 'data-msgkey': 'VAS_145_Close' });
             $('body').append($modal);
 
             $modal.on('click' + modalEventNamespace, '.MPC-dor-m-close', closeModal);
@@ -384,8 +388,8 @@
             createModal();
             lastFocusedRow = index;
 
-            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || ''));
-            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders'));
+            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || '')).attr('data-msgkey', 'VAS_145_DeliveryOrders');
+            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders')).attr('data-msgkey', 'VAS_145_Orders');
             $modalFooter.text('');
 
             $modal.addClass('MPC-dor-open').attr('aria-hidden', 'false');
@@ -430,8 +434,8 @@
         function showModalError(item) {
             $modalRows.html(
                 '<div class="MPC-dor-m-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $modalRows.find('.MPC-dor-retry').on('click' + modalEventNamespace, function () {
@@ -447,7 +451,7 @@
 
             if (!modalOrders.length) {
                 modalSummaryText = '';
-                $modalRows.html('<div class="MPC-dor-m-state">' +
+                $modalRows.html('<div class="MPC-dor-m-state" data-msgkey="VAS_145_NoOrdersForRep, VAS_145_NoOrdersForRepIn">' +
                     escapeHtml(label('VAS_145_NoOrdersForRep', 'No delivery orders found for') + ' ' + item.representativeName +
                         ' ' + label('VAS_145_NoOrdersForRepIn', 'in') + ' ' + periodLabel()) +
                     '</div>');
@@ -517,7 +521,7 @@
                     '</span>';
             }
             $modalFooter.html(
-                '<span class="MPC-dor-m-foot-text">' + escapeHtml(modalSummaryText) + '</span>' +
+                '<span class="MPC-dor-m-foot-text" data-msgkey="VAS_145_DeliveryOrdersLower, VAS_145_TotalValue">' + escapeHtml(modalSummaryText) + '</span>' +
                 pagerHtml
             );
             $modalFooter.find('.MPC-dor-m-prev')
@@ -608,14 +612,14 @@
                             '</span>' +
                             '<span class="MPC-dor-titles">' +
                                 /* Full title on hover when it is truncated. */
-                                '<span class="MPC-dor-title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
+                                '<span class="MPC-dor-title" data-msgkey="VAS_145_Title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
                             '</span>' +
                             /* Month / Year filters on the header row, right after
                                the title (5-Nov sheet row 15 - supersedes the 30-Oct
                                own-row layout); the title truncates first. */
                             '<div class="MPC-dor-filters">' +
-                                '<select class="MPC-dor-select MPC-dor-month" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
-                                '<select class="MPC-dor-select MPC-dor-year" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-month" data-msgkey="VAS_145_FilterByMonth" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-year" data-msgkey="VAS_145_FilterByYear" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
                             '</div>' +
                         '</div>' +
                     '</div>' +
@@ -646,8 +650,8 @@
             $footHelper = $card.find('.MPC-dor-helper');
             $pager = $card.find('.MPC-dor-pager');
             $pageText = $card.find('.MPC-dor-pgtext');
-            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel });
-            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel });
+            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel, 'data-msgkey': 'VAS_PreviousPage' });
+            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel, 'data-msgkey': 'VAS_NextPage' });
 
             modalEventNamespace += '-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
 

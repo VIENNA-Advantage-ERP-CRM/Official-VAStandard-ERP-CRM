@@ -8,6 +8,7 @@
  *           VAS163 2026-11-30: Completed POs only, Item product lines only (no other product
  *           types, no charge lines), month of the line promise date (current and previous
  *           month alike).
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  * Design  - design.md (Onfinity) "KPI And Summary Widget"; sizes in `em` against
  *           a widget-root clamp; label clamp anchored to --dash-inline-size.
  *           Namespaced vas-pof-*.
@@ -138,7 +139,7 @@
                 $valueEl.text(formatPercent(current));
                 $valueEl.attr('title', formatPercent(current));
             }
-            if ($metaEl) { $metaEl.text(metaText(change)); }
+            if ($metaEl) { $metaEl.text(metaText(change)).attr('data-msgkey', 'VAS_085_PointsShort, VAS_085_VsLastMonthShort'); }
             // VAS163 2026-11-30: previous month's % on the card ("Oct: 56.9%"), month name in the browser culture
             if ($prevEl) {
                 var text = previousText(data);
@@ -164,14 +165,14 @@
                 $valueEl.text('—');
                 $valueEl.removeAttr('title');
             }
-            if ($metaEl) { $metaEl.text(''); }
+            if ($metaEl) { $metaEl.text('').removeAttr('data-msgkey'); }
             if ($prevEl) { $prevEl.text('').removeAttr('title'); }
         }
 
         function createWidget() {
             var $card = $(
                 '<div class="vas-pof-card vas-widget-bg">' +
-                '<div class="vas-pof-label">' + escapeHtml(lbl("VAS_085_POFulfilmentPct", "PO Fulfilment %")) + '</div>' +
+                '<div class="vas-pof-label" data-msgkey="VAS_085_POFulfilmentPct">' + escapeHtml(lbl("VAS_085_POFulfilmentPct", "PO Fulfilment %")) + '</div>' +
                 '<div class="vas-pof-value">—</div>' +
                 '<div class="vas-pof-meta"></div>' +
                 '<div class="vas-pof-meta vas-pof-prev"></div>' +

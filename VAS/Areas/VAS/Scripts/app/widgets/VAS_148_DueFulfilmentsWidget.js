@@ -13,6 +13,7 @@
  * VAS163 2026-11-30: Issues-30Nov Sr 86-106 - column headings, attribute column, shipper, numeric limits,
  *           quantities in the line UOM, availability in the product UOM, success message instead of the
  *           confirmation view, instruction line removed.
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  * Summary Message Table
  *  #  | Current Text                                  | Message Key
  * ----+-----------------------------------------------+---------------------------
@@ -203,7 +204,7 @@
                 '<div class="vas-duf-card vas-widget-bg">' +
                 '<div class="vas-duf-head">' +
                 '<span class="vas-duf-ico">' + clockIcon() + '</span>' +
-                '<span class="vas-duf-title">' + escapeHtml(lbl('VAS_148_DUF_Title', 'Due Fulfilments')) + '</span>' +
+                '<span class="vas-duf-title" data-msgkey="VAS_148_DUF_Title">' + escapeHtml(lbl('VAS_148_DUF_Title', 'Due Fulfilments')) + '</span>' +
                 '<span class="vas-duf-spacer"></span>' +
                 '<span class="vas-duf-pill"></span>' +
                 '</div>' +
@@ -236,17 +237,17 @@
         }
 
         function renderError() {
-            $root.find('.vas-duf-pill').text('');
-            $root.find('.vas-duf-body').html('<div class="vas-duf-empty">' + escapeHtml(lbl('VAS_148_DUF_DataUnavailable', 'Data unavailable')) + '</div>');
+            $root.find('.vas-duf-pill').text('').removeAttr('data-msgkey');
+            $root.find('.vas-duf-body').html('<div class="vas-duf-empty" data-msgkey="VAS_148_DUF_DataUnavailable">' + escapeHtml(lbl('VAS_148_DUF_DataUnavailable', 'Data unavailable')) + '</div>');
             $root.find('.vas-duf-foot').html('');
         }
 
         function renderList() {
-            $root.find('.vas-duf-pill').text(lbl('VAS_148_DUF_CountLabel', 'Fulfilments') + ' ' + formatCount(totalRecords));
+            $root.find('.vas-duf-pill').text(lbl('VAS_148_DUF_CountLabel', 'Fulfilments') + ' ' + formatCount(totalRecords)).attr('data-msgkey', 'VAS_148_DUF_CountLabel');
 
             var $body = $root.find('.vas-duf-body');
             if (!fulfilments.length) {
-                $body.html('<div class="vas-duf-empty">' + escapeHtml(lbl('VAS_148_DUF_Empty', 'No due fulfilments')) + '</div>');
+                $body.html('<div class="vas-duf-empty" data-msgkey="VAS_148_DUF_Empty">' + escapeHtml(lbl('VAS_148_DUF_Empty', 'No due fulfilments')) + '</div>');
                 $root.find('.vas-duf-foot').html('');
                 return;
             }
@@ -268,7 +269,7 @@
                     '<span class="vas-duf-r2">' +
                     '<span class="vas-duf-wh" title="' + escapeHtml(f.warehouseName || '') + '">' + escapeHtml(f.warehouseName || '-') + '</span>' +
                     '<span class="vas-duf-addr" title="' + escapeHtml(f.shipToAddress || '') + '">' + escapeHtml(f.shipToAddress || '-') + '</span>' +
-                    '<span class="vas-duf-lc">' + escapeHtml(formatCount(f.lineCount)) + ' ' + escapeHtml(lbl('VAS_148_DUF_Lines', 'lines')) + '</span>' +
+                    '<span class="vas-duf-lc" data-msgkey="VAS_148_DUF_Lines">' + escapeHtml(formatCount(f.lineCount)) + ' ' + escapeHtml(lbl('VAS_148_DUF_Lines', 'lines')) + '</span>' +
                     '</span>' +
                     '</span>' +
                     '</button>';
@@ -278,7 +279,7 @@
             var first = totalRecords === 0 ? 0 : ((pageNo - 1) * pageSize) + 1;
             var last = Math.min(pageNo * pageSize, totalRecords);
             $root.find('.vas-duf-foot').html(
-                '<span class="vas-duf-help">' + escapeHtml(lbl('VAS_148_DUF_Showing', 'Showing')) + ' ' + formatCount(first) + '–' + formatCount(last) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(totalRecords) + '</span>' +
+                '<span class="vas-duf-help" data-msgkey="VAS_148_DUF_Showing, VAS_148_DUF_Of">' + escapeHtml(lbl('VAS_148_DUF_Showing', 'Showing')) + ' ' + formatCount(first) + '–' + formatCount(last) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(totalRecords) + '</span>' +
                 pagerHtml('vas-duf-prev', 'vas-duf-next', pageNo, totalPages)
             );
         }
@@ -363,7 +364,7 @@
                 '<div class="vas-duf-modal">' +
                 '<div class="vas-duf-mtitle">' +
                 '<div class="vas-duf-mtitle-l"><h3 class="vas-duf-mt-text"></h3><span class="vas-duf-mt-pill"></span></div>' +
-                '<button type="button" class="vas-duf-mclose" aria-label="' + escapeHtml(lbl('VAS_148_DUF_Close', 'Close')) + '">' + closeIcon() + '</button>' +
+                '<button type="button" class="vas-duf-mclose" data-msgkey="VAS_148_DUF_Close" aria-label="' + escapeHtml(lbl('VAS_148_DUF_Close', 'Close')) + '">' + closeIcon() + '</button>' +
                 '</div>' +
                 '<div class="vas-duf-mcontent"></div>' +
                 '<div class="vas-duf-mbusy vas-duf-hidden"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
@@ -412,14 +413,14 @@
         function renderModal() {
             $dialog.find('.vas-duf-mt-text').text((modalHeader.fulfilmentNo || '') + ' - ' + (modalHeader.customerName || ''))
                 .attr('title', (modalHeader.fulfilmentNo || '') + ' - ' + (modalHeader.customerName || ''));
-            $dialog.find('.vas-duf-mt-pill').text(lbl('VAS_148_DUF_NewDoDraft', 'New DO · Draft'));
+            $dialog.find('.vas-duf-mt-pill').text(lbl('VAS_148_DUF_NewDoDraft', 'New DO · Draft')).attr('data-msgkey', 'VAS_148_DUF_NewDoDraft');
 
             var defaultPriority = modalHeader.defaultPriorityRule || '5';
             var header =
                 '<div class="vas-duf-optrow">' +
-                field3(lbl('VAS_148_DUF_DocType', 'Document Type'), '<select class="vas-duf-f vas-duf-f-doc">' + optionList(modalData.docTypes, 'id', 'name', '') + '</select>') +
-                field3(lbl('VAS_148_DUF_Priority', 'Priority'), '<select class="vas-duf-f vas-duf-f-pri">' + optionList(modalData.priorities, 'value', 'name', defaultPriority) + '</select>') +
-                field3(lbl('VAS_148_DUF_Warehouse', 'Warehouse'), '<select class="vas-duf-f vas-duf-f-wh">' + optionList(modalData.warehouses, 'id', 'name', selectedWarehouseId) + '</select>') +
+                field3('VAS_148_DUF_DocType', 'Document Type', '<select class="vas-duf-f vas-duf-f-doc">' + optionList(modalData.docTypes, 'id', 'name', '') + '</select>') +
+                field3('VAS_148_DUF_Priority', 'Priority', '<select class="vas-duf-f vas-duf-f-pri">' + optionList(modalData.priorities, 'value', 'name', defaultPriority) + '</select>') +
+                field3('VAS_148_DUF_Warehouse', 'Warehouse', '<select class="vas-duf-f vas-duf-f-wh">' + optionList(modalData.warehouses, 'id', 'name', selectedWarehouseId) + '</select>') +
                 '</div>';
 
             // VAS163 2026-11-30: Sr 98 - the instruction line under the header fields is removed.
@@ -427,24 +428,24 @@
             var lineHead =
                 '<div class="vas-duf-lhead">' +
                 '<span></span>' +
-                '<span>' + escapeHtml(lbl('VAS_148_DUF_Product', 'Product')) + '</span>' +
-                '<span>' + escapeHtml(lbl('VAS_148_DUF_Attribute', 'Attribute')) + '</span>' +
-                '<span>' + escapeHtml(lbl('VAS_148_DUF_Locator', 'Locator')) + '</span>' +
-                '<span class="r">' + escapeHtml(lbl('VAS_148_DUF_RemainingQty', 'Remaining Quantity')) + '</span>' +
-                '<span>' + escapeHtml(lbl('VAS_148_DUF_UOM', 'UOM')) + '</span>' +
+                '<span data-msgkey="VAS_148_DUF_Product">' + escapeHtml(lbl('VAS_148_DUF_Product', 'Product')) + '</span>' +
+                '<span data-msgkey="VAS_148_DUF_Attribute">' + escapeHtml(lbl('VAS_148_DUF_Attribute', 'Attribute')) + '</span>' +
+                '<span data-msgkey="VAS_148_DUF_Locator">' + escapeHtml(lbl('VAS_148_DUF_Locator', 'Locator')) + '</span>' +
+                '<span class="r" data-msgkey="VAS_148_DUF_RemainingQty">' + escapeHtml(lbl('VAS_148_DUF_RemainingQty', 'Remaining Quantity')) + '</span>' +
+                '<span data-msgkey="VAS_148_DUF_UOM">' + escapeHtml(lbl('VAS_148_DUF_UOM', 'UOM')) + '</span>' +
                 '</div>';
 
             // VAS163 2026-11-30: Sr 90 - Shipper (enabled only for shipping method Shipper); Sr 91 / 92 - packages and
             // weights are text boxes of at most 10 characters that accept digits only (weights: one decimal point).
             var shipment =
-                '<div class="vas-duf-shhead">' + escapeHtml(lbl('VAS_148_DUF_Shipment', 'Shipment')) + '</div>' +
+                '<div class="vas-duf-shhead" data-msgkey="VAS_148_DUF_Shipment">' + escapeHtml(lbl('VAS_148_DUF_Shipment', 'Shipment')) + '</div>' +
                 '<div class="vas-duf-shiprow">' +
-                field5(lbl('VAS_148_DUF_ShippingMethod', 'Shipping Method'), '<select class="vas-duf-f vas-duf-f-ship">' + optionList(modalData.shippingMethods, 'value', 'name', 'D') + '</select>') +
-                field5(lbl('VAS_148_DUF_FreightCategory', 'Freight Category'), '<select class="vas-duf-f vas-duf-f-frt"><option value="0"></option>' + optionList(modalData.freightCategories, 'id', 'name', '') + '</select>') +
-                field5(lbl('VAS_148_DUF_Shipper', 'Shipper'), '<select class="vas-duf-f vas-duf-f-shp" disabled><option value="0"></option></select>') +
-                field5(lbl('VAS_148_DUF_Packages', 'No. of Packages'), '<input type="text" inputmode="numeric" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="0" class="vas-duf-f vas-duf-f-num vas-duf-f-pkg" placeholder="0" autocomplete="off" />') +
-                field5(lbl('VAS_148_DUF_GrossWeight', 'Gross Weight (kg)'), '<input type="text" inputmode="decimal" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="1" class="vas-duf-f vas-duf-f-num vas-duf-f-gw" placeholder="0.00" autocomplete="off" />') +
-                field5(lbl('VAS_148_DUF_TareWeight', 'Tare Weight (kg)'), '<input type="text" inputmode="decimal" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="1" class="vas-duf-f vas-duf-f-num vas-duf-f-tw" placeholder="0.00" autocomplete="off" />') +
+                field3('VAS_148_DUF_ShippingMethod', 'Shipping Method', '<select class="vas-duf-f vas-duf-f-ship">' + optionList(modalData.shippingMethods, 'value', 'name', 'D') + '</select>') +
+                field3('VAS_148_DUF_FreightCategory', 'Freight Category', '<select class="vas-duf-f vas-duf-f-frt"><option value="0"></option>' + optionList(modalData.freightCategories, 'id', 'name', '') + '</select>') +
+                field3('VAS_148_DUF_Shipper', 'Shipper', '<select class="vas-duf-f vas-duf-f-shp" disabled><option value="0"></option></select>') +
+                field3('VAS_148_DUF_Packages', 'No. of Packages', '<input type="text" inputmode="numeric" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="0" class="vas-duf-f vas-duf-f-num vas-duf-f-pkg" placeholder="0" autocomplete="off" />') +
+                field3('VAS_148_DUF_GrossWeight', 'Gross Weight (kg)', '<input type="text" inputmode="decimal" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="1" class="vas-duf-f vas-duf-f-num vas-duf-f-gw" placeholder="0.00" autocomplete="off" />') +
+                field3('VAS_148_DUF_TareWeight', 'Tare Weight (kg)', '<input type="text" inputmode="decimal" maxlength="' + NUMERIC_MAX_LENGTH + '" data-decimals="1" class="vas-duf-f vas-duf-f-num vas-duf-f-tw" placeholder="0.00" autocomplete="off" />') +
                 '</div>';
 
             setModalContent(
@@ -457,7 +458,7 @@
                 '</div>' +
                 '<div class="vas-duf-mfoot">' +
                 '<div class="vas-duf-sum"></div>' +
-                '<button type="button" class="vas-duf-gen">' + sendIcon() + '<span>' + escapeHtml(lbl('VAS_148_DUF_Generate', 'Generate Delivery Order')) + '</span></button>' +
+                '<button type="button" class="vas-duf-gen">' + sendIcon() + '<span data-msgkey="VAS_148_DUF_Generate">' + escapeHtml(lbl('VAS_148_DUF_Generate', 'Generate Delivery Order')) + '</span></button>' +
                 '</div>'
             );
             fillShippers();
@@ -520,7 +521,7 @@
                 var first = start + 1;
                 var last = Math.min(start + linePageSize, lineOrder.length);
                 $lp.html(
-                    '<span class="vas-duf-help">' + escapeHtml(lbl('VAS_148_DUF_Showing', 'Showing')) + ' ' + formatCount(first) + '–' + formatCount(last) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(lineOrder.length) + ' ' + escapeHtml(lbl('VAS_148_DUF_Lines', 'lines')) + '</span>' +
+                    '<span class="vas-duf-help" data-msgkey="VAS_148_DUF_Showing, VAS_148_DUF_Of, VAS_148_DUF_Lines">' + escapeHtml(lbl('VAS_148_DUF_Showing', 'Showing')) + ' ' + formatCount(first) + '–' + formatCount(last) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(lineOrder.length) + ' ' + escapeHtml(lbl('VAS_148_DUF_Lines', 'lines')) + '</span>' +
                     pagerHtml('vas-duf-lprev', 'vas-duf-lnext', linePage, tp)
                 );
             } else {
@@ -534,8 +535,8 @@
             if (!line.isItem) { return '<span class="vas-duf-badge none"></span>'; }
             var tip = lbl('VAS_148_DUF_OnHand', 'On hand') + ': ' + formatQty(line.onHandQty, line.baseUomPrecision) + ' ' + (line.baseUomName || '');
             return isAvailable(line)
-                ? '<span class="vas-duf-badge ok" title="' + escapeHtml(tip) + '">' + escapeHtml(lbl('VAS_148_DUF_Available', 'Available')) + '</span>'
-                : '<span class="vas-duf-badge bad" title="' + escapeHtml(tip) + '">' + escapeHtml(lbl('VAS_148_DUF_Short', 'Short')) + '</span>';
+                ? '<span class="vas-duf-badge ok" data-msgkey="VAS_148_DUF_Available, VAS_148_DUF_OnHand" title="' + escapeHtml(tip) + '">' + escapeHtml(lbl('VAS_148_DUF_Available', 'Available')) + '</span>'
+                : '<span class="vas-duf-badge bad" data-msgkey="VAS_148_DUF_Short, VAS_148_DUF_OnHand" title="' + escapeHtml(tip) + '">' + escapeHtml(lbl('VAS_148_DUF_Short', 'Short')) + '</span>';
         }
 
         function rowClass(line) {
@@ -547,11 +548,11 @@
             var locOpts = optionList(modalData.locators, 'locatorId', 'locatorName', line.locatorId);
             var step = line.uomPrecision > 0 ? Math.pow(10, -line.uomPrecision).toFixed(line.uomPrecision) : '1';
             return '<div class="' + rowClass(line) + '" data-id="' + escapeHtml(line.orderLineId) + '">' +
-                '<button type="button" class="vas-duf-chk' + (line.checked ? ' on' : '') + '" data-id="' + escapeHtml(line.orderLineId) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_Include', 'Include') + ' ' + line.productName) + '">' + (line.checked ? checkIcon() : '') + '</button>' +
+                '<button type="button" class="vas-duf-chk' + (line.checked ? ' on' : '') + '" data-msgkey="VAS_148_DUF_Include" data-id="' + escapeHtml(line.orderLineId) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_Include', 'Include') + ' ' + line.productName) + '">' + (line.checked ? checkIcon() : '') + '</button>' +
                 '<span class="vas-duf-lprod"><span class="vas-duf-lname" title="' + escapeHtml(line.productName) + '">' + escapeHtml(line.productName) + '</span>' + badgeFor(line) + '</span>' +
                 '<span class="vas-duf-lattr" title="' + escapeHtml(line.attribute) + '">' + escapeHtml(line.attribute) + '</span>' +
-                '<select class="vas-duf-loc" data-id="' + escapeHtml(line.orderLineId) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_LocatorFor', 'Locator for') + ' ' + line.productName) + '"' + disabled + '>' + locOpts + '</select>' +
-                '<input type="number" min="0" max="' + escapeHtml(line.requiredQty) + '" step="' + step + '" inputmode="' + (line.uomPrecision > 0 ? 'decimal' : 'numeric') + '" class="vas-duf-qty" data-id="' + escapeHtml(line.orderLineId) + '" data-precision="' + line.uomPrecision + '" value="' + escapeHtml(line.qty) + '" title="' + escapeHtml(formatQty(line.requiredQty, line.uomPrecision) + ' ' + line.uomName) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_QuantityFor', 'Quantity for') + ' ' + line.productName) + '"' + disabled + ' />' +
+                '<select class="vas-duf-loc" data-msgkey="VAS_148_DUF_LocatorFor" data-id="' + escapeHtml(line.orderLineId) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_LocatorFor', 'Locator for') + ' ' + line.productName) + '"' + disabled + '>' + locOpts + '</select>' +
+                '<input type="number" min="0" max="' + escapeHtml(line.requiredQty) + '" step="' + step + '" inputmode="' + (line.uomPrecision > 0 ? 'decimal' : 'numeric') + '" class="vas-duf-qty" data-msgkey="VAS_148_DUF_QuantityFor" data-id="' + escapeHtml(line.orderLineId) + '" data-precision="' + line.uomPrecision + '" value="' + escapeHtml(line.qty) + '" title="' + escapeHtml(formatQty(line.requiredQty, line.uomPrecision) + ' ' + line.uomName) + '" aria-label="' + escapeHtml(lbl('VAS_148_DUF_QuantityFor', 'Quantity for') + ' ' + line.productName) + '"' + disabled + ' />' +
                 '<span class="vas-duf-uom" title="' + escapeHtml(line.uomName) + '">' + escapeHtml(line.uomName) + '</span>' +
                 '</div>';
         }
@@ -693,7 +694,7 @@
                 '<b>' + formatCount(sel.length) + '</b> ' + escapeHtml(lbl('VAS_148_DUF_SelSummary', 'of {t} lines selected').replace('{t}', formatCount(total))) +
                 ' · ' + escapeHtml(lbl('VAS_148_DUF_Qty', 'qty')) + ' <b>' + formatQty(qtySum) + '</b>' +
                 ' · ' + escapeHtml(lbl('VAS_148_DUF_WillBeDraft', 'DO will be created in Draft'))
-            );
+            ).attr('data-msgkey', 'VAS_148_DUF_SelSummary, VAS_148_DUF_Qty, VAS_148_DUF_WillBeDraft');
             $dialog.find('.vas-duf-gen').prop('disabled', sel.length === 0);
         }
 
@@ -752,14 +753,14 @@
 
         /* ================= helpers / icons ================= */
 
-        function field3(label, control) {
-            return '<div class="vas-duf-field"><label class="vas-duf-flabel">' + escapeHtml(label) + '</label>' + control + '</div>';
+        /* VAS163 2026-12-01: the label carries its message key (data-msgkey). */
+        function field3(key, fallback, control) {
+            return '<div class="vas-duf-field"><label class="vas-duf-flabel" data-msgkey="' + escapeHtml(key) + '">' + escapeHtml(lbl(key, fallback)) + '</label>' + control + '</div>';
         }
-        function field5(label, control) { return field3(label, control); }
         function pagerHtml(prevCls, nextCls, page, pages) {
             return '<span class="vas-duf-pager">' +
                 '<button type="button" class="vas-duf-pgbtn ' + prevCls + '"' + (page <= 1 ? ' disabled' : '') + '>' + chevL() + '</button>' +
-                '<span class="vas-duf-pgtext">' + formatCount(page) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(Math.max(pages, 1)) + '</span>' +
+                '<span class="vas-duf-pgtext" data-msgkey="VAS_148_DUF_Of">' + formatCount(page) + ' ' + escapeHtml(lbl('VAS_148_DUF_Of', 'of')) + ' ' + formatCount(Math.max(pages, 1)) + '</span>' +
                 '<button type="button" class="vas-duf-pgbtn ' + nextCls + '"' + (page >= pages ? ' disabled' : '') + '>' + chevR() + '</button>' +
                 '</span>';
         }

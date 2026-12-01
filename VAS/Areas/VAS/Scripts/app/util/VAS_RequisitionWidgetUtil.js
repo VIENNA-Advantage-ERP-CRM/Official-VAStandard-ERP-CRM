@@ -23,6 +23,11 @@
  * VAS163 2026-11-13: VAS_305_Days, VAS_305_Attribute, VAS_305_UOM, VAS_305_NoLines, VAS_305_DocPO, VAS_305_DocBPO,
  * VAS_305_DocMT, VAS_305_DocIU, VAS_305_DocRFQ
  * VAS163 2026-11-20: VAS_305_OnTime no longer used (every future date shows 'Due in N days', Sr 38)
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard). The helpers that place a
+ * caller's text take its key as an optional extra argument: chip(cls, text, keys), header(.., titleKey, subtitleKey),
+ * gridHead(heads, right, keys), table(.., keys), renderRows cfg.emptyKey / cfg.helpKey, showList opts.titleKey /
+ * subtitleKey / docStatusLabelKey, openModal view.titleKey, buildKpi cfg.titleKey / unitKey / metaKey / listTitleKey /
+ * listSubKey (a key string, or a function of the data returning it).
  */
 ; VAS = window.VAS || {};
 
@@ -39,6 +44,32 @@
         if (!t || t === key || t === '[' + key + ']') { return fallback; }
         return t;
     };
+
+    /* VAS163 2026-12-01: ' data-msgkey="..."' for the message key(s) an element shows ('' when none). */
+    function mk(keys) {
+        return keys ? ' data-msgkey="' + keys + '"' : '';
+    }
+
+    /* VAS163 2026-12-01: a key argument given as a string or as a function of the data. */
+    function keyOf(k, a, b, c) {
+        return (typeof k === 'function' ? k(a, b, c) : k) || '';
+    }
+
+    /* VAS163 2026-12-01: key U.unit uses for n (the singular key when n is 1). */
+    var SINGULAR_KEY = {
+        lines: 'VAS_305_Line1', reqs: 'VAS_305_Req1', requisitions: 'VAS_305_Requisition1',
+        results: 'VAS_305_Result1', categories: 'VAS_305_Category1', days: 'VAS_305_Day1'
+    };
+    function unitKey(n, key, fallback) {
+        return Number(n) === 1 && SINGULAR_KEY[fallback] ? SINGULAR_KEY[fallback] : key;
+    }
+    /** VAS163 2026-12-01: message key U.unit(n, key, fallback) shows, for the callers' data-msgkey (cards 307-310). */
+    U.unitKey = unitKey;
+
+    /* VAS163 2026-12-01: data-msgkey of the first element of an HTML string (chip keys). */
+    function htmlKey(html) {
+        return $('<div>').html(html || '').children().first().attr('data-msgkey') || '';
+    }
 
     U.esc = function (v) {
         return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -153,8 +184,8 @@
 
     /* ---------- chips ---------- */
 
-    U.chip = function (cls, text) {
-        return '<span class="vas-rqw-chip ' + cls + '">' + U.esc(text) + '</span>';
+    U.chip = function (cls, text, keys) {
+        return '<span class="vas-rqw-chip ' + cls + '"' + mk(keys) + '>' + U.esc(text) + '</span>';
     };
 
     /** Need-by chip for a quantity still to come. */
@@ -162,11 +193,11 @@
         var d = U.daysFromToday(iso);
         if (d == null) { return ''; }
         // VAS163 2026-11-13: row 1127 - full day text ('Late 63 days', 'Due in 1 day') instead of '63d'
-        if (d < 0) { return U.chip('r', U.lbl('VAS_305_Late', 'Late') + ' ' + (-d) + ' ' + U.unit(-d, 'VAS_305_Days', 'days')); }
-        if (d === 0) { return U.chip('a', U.lbl('VAS_305_DueToday', 'Due today')); }
+        if (d < 0) { return U.chip('r', U.lbl('VAS_305_Late', 'Late') + ' ' + (-d) + ' ' + U.unit(-d, 'VAS_305_Days', 'days'), 'VAS_305_Late, ' + unitKey(-d, 'VAS_305_Days', 'days')); }
+        if (d === 0) { return U.chip('a', U.lbl('VAS_305_DueToday', 'Due today'), 'VAS_305_DueToday'); }
         // VAS163 2026-11-20: Sr 38 - every future date shows 'Due in N days' (was 'On time' beyond 2 days); amber
         // up to 2 days, blue after that
-        return U.chip(d <= 2 ? 'a' : 'b', U.lbl('VAS_305_DueIn', 'Due in') + ' ' + d + ' ' + U.unit(d, 'VAS_305_Days', 'days'));
+        return U.chip(d <= 2 ? 'a' : 'b', U.lbl('VAS_305_DueIn', 'Due in') + ' ' + d + ' ' + U.unit(d, 'VAS_305_Days', 'days'), 'VAS_305_DueIn, ' + unitKey(d, 'VAS_305_Days', 'days'));
     };
 
     /** Line state chip (received / notordered / partordered / ordered / late). */
@@ -205,15 +236,15 @@
 
     U.stateChip = function (state, needBy) {
         switch (state) {
-            case 'received': return U.chip('g', U.lbl('VAS_305_ReceivedState', 'Received'));
-            case 'ordered': return U.chip('a', U.lbl('VAS_305_OrderedState', 'Ordered'));
-            case 'partreceived': return U.chip('a', U.lbl('VAS_305_PartReceived', 'Part received'));
-            case 'partordered': return U.chip('a', U.lbl('VAS_305_PartOrdered', 'Part ordered'));
+            case 'received': return U.chip('g', U.lbl('VAS_305_ReceivedState', 'Received'), 'VAS_305_ReceivedState');
+            case 'ordered': return U.chip('a', U.lbl('VAS_305_OrderedState', 'Ordered'), 'VAS_305_OrderedState');
+            case 'partreceived': return U.chip('a', U.lbl('VAS_305_PartReceived', 'Part received'), 'VAS_305_PartReceived');
+            case 'partordered': return U.chip('a', U.lbl('VAS_305_PartOrdered', 'Part ordered'), 'VAS_305_PartOrdered');
             // VAS163 2026-11-30: Sr 83 non-item / charge lines: status from the invoiced quantity
-            case 'invoiced': return U.chip('g', U.lbl('VAS_305_InvoicedState', 'Invoiced'));
-            case 'partinvoiced': return U.chip('a', U.lbl('VAS_305_PartInvoiced', 'Partially Invoiced'));
-            case 'late': return U.needChip(needBy) || U.chip('r', U.lbl('VAS_305_Late', 'Late'));
-            default: return U.chip('b', U.lbl('VAS_305_NotOrdered', 'Not ordered'));
+            case 'invoiced': return U.chip('g', U.lbl('VAS_305_InvoicedState', 'Invoiced'), 'VAS_305_InvoicedState');
+            case 'partinvoiced': return U.chip('a', U.lbl('VAS_305_PartInvoiced', 'Partially Invoiced'), 'VAS_305_PartInvoiced');
+            case 'late': return U.needChip(needBy) || U.chip('r', U.lbl('VAS_305_Late', 'Late'), 'VAS_305_Late');
+            default: return U.chip('b', U.lbl('VAS_305_NotOrdered', 'Not ordered'), 'VAS_305_NotOrdered');
         }
     };
 
@@ -275,20 +306,20 @@
 
     /* ---------- widget scaffolding ---------- */
 
-    U.header = function (icon, title, subtitle, pillId) {
+    U.header = function (icon, title, subtitle, pillId, titleKey, subtitleKey) {
         return '<div class="vas-rqw-hd"><div class="vas-rqw-hl"><span class="vas-rqw-iw">' + icon + '</span><div style="min-width:0">' +
-            '<div class="vas-rqw-tt" title="' + U.esc(title) + '">' + U.esc(title) + '</div>' +
-            (subtitle ? '<div class="vas-rqw-st" title="' + U.esc(subtitle) + '">' + U.esc(subtitle) + '</div>' : '') +
+            '<div class="vas-rqw-tt"' + mk(titleKey) + ' title="' + U.esc(title) + '">' + U.esc(title) + '</div>' +
+            (subtitle ? '<div class="vas-rqw-st"' + mk(subtitleKey) + ' title="' + U.esc(subtitle) + '">' + U.esc(subtitle) + '</div>' : '') +
             '</div></div>' + (pillId ? '<span class="vas-rqw-pill" data-pill="' + pillId + '"></span>' : '') + '</div>';
     };
 
     U.busy = function ($root, on) { $root.find('> .vas-rqw-card > .vas-rqw-busy, > .vas-rqw-busy').toggleClass('on', !!on); };
 
     /** Grid header row; right = array of column indexes aligned right. */
-    U.gridHead = function (heads, right) {
+    U.gridHead = function (heads, right, keys) {
         return '<div class="vas-rqw-gh">' + heads.map(function (h, i) {
             // VAS163 2026-11-20: Sr 34 - hover title on the headings too (they can be cut on narrow widgets)
-            return '<span class="' + (right && right.indexOf(i) >= 0 ? 'vas-rqw-r' : '') + '" title="' + U.esc(h) + '">' + U.esc(h) + '</span>';
+            return '<span class="' + (right && right.indexOf(i) >= 0 ? 'vas-rqw-r' : '') + '"' + mk(keys && keys[i]) + ' title="' + U.esc(h) + '">' + U.esc(h) + '</span>';
         }).join('') + '</div>';
     };
 
@@ -301,9 +332,9 @@
         var rows = cfg.rows || [];
         var $tb = cfg.$tb;
         if (!rows.length) {
-            $tb.html(cfg.head + '<div class="vas-rqw-msg">' + U.esc(cfg.emptyText || U.lbl('VAS_305_NothingHere', 'Nothing here')) + '</div>');
-            cfg.$help.text('');
-            cfg.$pager.empty();
+            $tb.html(cfg.head + '<div class="vas-rqw-msg"' + mk(cfg.emptyText ? keyOf(cfg.emptyKey) : 'VAS_305_NothingHere') + '>' + U.esc(cfg.emptyText || U.lbl('VAS_305_NothingHere', 'Nothing here')) + '</div>');
+            cfg.$help.text('').attr('data-msgkey', null);
+            cfg.$pager.empty().attr('data-msgkey', null);
             return;
         }
         $tb.html(cfg.head + '<div class="vas-rqw-gr">' + cfg.cell(rows[0]) + '</div>');
@@ -324,11 +355,12 @@
         });
         var help = cfg.helpText ? cfg.helpText(start + 1, start + slice.length, rows.length)
             : U.lbl('VAS_305_Showing', 'Showing') + ' ' + (start + 1) + '–' + (start + slice.length) + ' ' + U.lbl('VAS_305_Of', 'of') + ' ' + rows.length;
-        cfg.$help.text(help).attr('title', help);
-        if (pages <= 1) { cfg.$pager.empty(); return; }
-        cfg.$pager.html('<button type="button" data-p="-1" aria-label="' + U.esc(U.lbl('VAS_305_PrevPage', 'Previous page')) + '"' + (st.page ? '' : ' disabled') + '>' + U.icon.prev + '</button>' +
+        var helpKey = cfg.helpText ? keyOf(cfg.helpKey, start + 1, start + slice.length, rows.length) : 'VAS_305_Showing, VAS_305_Of';
+        cfg.$help.text(help).attr('title', help).attr('data-msgkey', helpKey || null);
+        if (pages <= 1) { cfg.$pager.empty().attr('data-msgkey', null); return; }
+        cfg.$pager.html('<button type="button" data-p="-1" data-msgkey="VAS_305_PrevPage" aria-label="' + U.esc(U.lbl('VAS_305_PrevPage', 'Previous page')) + '"' + (st.page ? '' : ' disabled') + '>' + U.icon.prev + '</button>' +
             (st.page + 1) + ' ' + U.esc(U.lbl('VAS_305_Of', 'of')) + ' ' + pages +
-            '<button type="button" data-p="1" aria-label="' + U.esc(U.lbl('VAS_305_NextPage', 'Next page')) + '"' + (st.page < pages - 1 ? '' : ' disabled') + '>' + U.icon.next + '</button>');
+            '<button type="button" data-p="1" data-msgkey="VAS_305_NextPage" aria-label="' + U.esc(U.lbl('VAS_305_NextPage', 'Next page')) + '"' + (st.page < pages - 1 ? '' : ' disabled') + '>' + U.icon.next + '</button>').attr('data-msgkey', 'VAS_305_Of');
         cfg.$pager.find('button').off('click').on('click', function () {
             st.page += Number($(this).attr('data-p'));
             U.renderRows(cfg);
@@ -465,9 +497,9 @@
         $ov = $('<div class="vas-rqw-ov" role="dialog" aria-modal="true">' +
             '<div class="vas-rqw-panel">' +
             '<div class="vas-rqw-ph"><div class="l">' +
-            '<button type="button" class="vas-rqw-icn" data-act="back" hidden aria-label="' + U.esc(U.lbl('VAS_305_Back', 'Back')) + '">' + U.icon.prev + '</button>' +
+            '<button type="button" class="vas-rqw-icn" data-act="back" hidden data-msgkey="VAS_305_Back" aria-label="' + U.esc(U.lbl('VAS_305_Back', 'Back')) + '">' + U.icon.prev + '</button>' +
             U.icon.req + '<span class="ttl"></span></div>' +
-            '<button type="button" class="vas-rqw-icn" data-act="close" aria-label="' + U.esc(U.lbl('VAS_305_Close', 'Close')) + '">' + U.icon.close + '</button></div>' +
+            '<button type="button" class="vas-rqw-icn" data-act="close" data-msgkey="VAS_305_Close" aria-label="' + U.esc(U.lbl('VAS_305_Close', 'Close')) + '">' + U.icon.close + '</button></div>' +
             '<div class="vas-rqw-pb"></div><div class="vas-rqw-pf"></div></div></div>');
         $('body').append($ov);
         $ov.on('click', function (e) {
@@ -483,17 +515,17 @@
     }
 
     function paint() {
-        $ov.find('.ttl').text(current.title);
+        $ov.find('.ttl').text(current.title).attr('data-msgkey', current.titleKey || null);
         var $b = $ov.find('.vas-rqw-pb').html(current.body);
         $b.scrollTop(0);
         $ov.find('.vas-rqw-pf').html((current.foot || '') +
-            '<button type="button" class="vas-rqw-btn" data-act="close">' + U.esc(U.lbl('VAS_305_Close', 'Close')) + '</button>');
+            '<button type="button" class="vas-rqw-btn" data-act="close" data-msgkey="VAS_305_Close">' + U.esc(U.lbl('VAS_305_Close', 'Close')) + '</button>');
         $ov.find('[data-act="back"]').prop('hidden', !stack.length);
         if (current.after) { current.after($ov); }
         $ov.find('[data-act="close"]').last().trigger('focus');
     }
 
-    /** Opens a view {title, body, foot, after($ov)}; from an open popup it is pushed (Back returns). */
+    /** Opens a view {title, titleKey, body, foot, after($ov)}; from an open popup it is pushed (Back returns). */
     U.openModal = function (view) {
         if ($ov && current) { stack.push(current); } else { stack = []; }
         ensureShell();
@@ -509,8 +541,8 @@
         $ov = null; stack = []; current = null;
     };
 
-    function table(cols, right, heads, rowsHtml) {
-        return '<div class="vas-rqw-tb" style="--vas-rqw-cols:' + cols + '">' + U.gridHead(heads, right) + rowsHtml.join('') + '</div>';
+    function table(cols, right, heads, rowsHtml, keys) {
+        return '<div class="vas-rqw-tb" style="--vas-rqw-cols:' + cols + '">' + U.gridHead(heads, right, keys) + rowsHtml.join('') + '</div>';
     }
     U.table = table;
 
@@ -521,6 +553,7 @@
      * Popup list of requisitions (KPI, donut slice, ...); a row opens the requisition.
      * opts (VAS163 2026-11-20): { docStatusLabel } - when set, a 'Requisition status' column (document status of the
      * requisition, server docStatusName) is shown before the Status column (Sr 60, Requisitions by Status).
+     * VAS163 2026-12-01: opts.titleKey / subtitleKey / docStatusLabelKey - message keys of those texts (data-msgkey).
      */
     U.showList = function (widget, title, subtitle, records, cur, opts) {
         records = records || [];
@@ -535,40 +568,44 @@
             var need = U.dateLong(r.needBy);
             var chip = r.isLate ? U.needChip(r.needBy) : U.statusChip(r.status, r.statusName);
             var chipText = $('<div>').html(chip).text();
+            var chipKey = htmlKey(chip); // VAS163 2026-12-01: key of the chip text in the cell's hover title
             return '<div class="vas-rqw-gr" data-r="' + r.requisitionId + '"><span class="b" title="' + U.esc(r.documentNo) + '">' + U.esc(r.documentNo) + '</span>' +
                 '<span title="' + U.esc(r.requester || '') + '">' + U.esc(r.requester || '') + '</span><span class="m" title="' + U.esc(r.warehouse || '') + '">' + U.esc(r.warehouse || '') + '</span>' +
                 '<span class="vas-rqw-r" title="' + U.esc(need) + '">' + U.esc(need) + '</span><span class="vas-rqw-r vas-rqw-wrap" title="' + U.esc(val) + '">' + U.esc(val) + '</span>' +
                 (opts.docStatusLabel ? '<span title="' + U.esc(r.docStatusName || '') + '">' + U.esc(r.docStatusName || '') + '</span>' : '') +
-                '<span title="' + U.esc(chipText) + '">' + chip + '</span></div>';
+                '<span' + mk(chipKey) + ' title="' + U.esc(chipText) + '">' + chip + '</span></div>';
         };
         var listHtml = function () {
-            if (!records.length) { return '<div class="vas-rqw-msg">' + U.esc(U.lbl('VAS_305_NothingHere', 'Nothing here')) + '</div>'; }
+            if (!records.length) { return '<div class="vas-rqw-msg" data-msgkey="VAS_305_NothingHere">' + U.esc(U.lbl('VAS_305_NothingHere', 'Nothing here')) + '</div>'; }
             var start = page * LIST_PAGE;
             var slice = records.slice(start, start + LIST_PAGE);
             // the Value heading carries no currency sign: each row shows its own currency (Sr 27)
             var heads = [U.lbl('VAS_305_Requisition', 'Requisition'), U.lbl('VAS_305_Requester', 'Requested by'), U.lbl('VAS_305_Warehouse', 'Warehouse'),
                 U.lbl('VAS_305_NeedBy', 'Need by'), U.lbl('VAS_305_Value', 'Value')];
+            var headKeys = ['VAS_305_Requisition', 'VAS_305_Requester', 'VAS_305_Warehouse', 'VAS_305_NeedBy', 'VAS_305_Value'];
             var cols = 'minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr) 6.6em minmax(7.5em,1.1fr)';
-            if (opts.docStatusLabel) { heads.push(opts.docStatusLabel); cols += ' minmax(5.5em,0.9fr)'; }
+            if (opts.docStatusLabel) { heads.push(opts.docStatusLabel); headKeys.push(opts.docStatusLabelKey || ''); cols += ' minmax(5.5em,0.9fr)'; }
             heads.push(U.lbl('VAS_305_Status', 'Status'));
+            headKeys.push('VAS_305_Status');
             cols += ' 8em';
-            var html = table(cols, [3, 4], heads, slice.map(rowHtml));
+            var html = table(cols, [3, 4], heads, slice.map(rowHtml), headKeys);
             if (pages > 1) {
                 // VAS163 2026-11-17: Sr 29 - 12 rows per page, pager under the table
-                html += '<div class="vas-rqw-lpg"><span class="vas-rqw-hp">' + U.esc(U.lbl('VAS_305_Showing', 'Showing') + ' ' + (start + 1) + '–' + (start + slice.length) + ' ' +
-                    U.lbl('VAS_305_Of', 'of') + ' ' + records.length) + '</span><span class="vas-rqw-pg">' +
-                    '<button type="button" data-lp="-1" aria-label="' + U.esc(U.lbl('VAS_305_PrevPage', 'Previous page')) + '"' + (page ? '' : ' disabled') + '>' + U.icon.prev + '</button>' +
+                html += '<div class="vas-rqw-lpg"><span class="vas-rqw-hp" data-msgkey="VAS_305_Showing, VAS_305_Of">' + U.esc(U.lbl('VAS_305_Showing', 'Showing') + ' ' + (start + 1) + '–' + (start + slice.length) + ' ' +
+                    U.lbl('VAS_305_Of', 'of') + ' ' + records.length) + '</span><span class="vas-rqw-pg" data-msgkey="VAS_305_Of">' +
+                    '<button type="button" data-lp="-1" data-msgkey="VAS_305_PrevPage" aria-label="' + U.esc(U.lbl('VAS_305_PrevPage', 'Previous page')) + '"' + (page ? '' : ' disabled') + '>' + U.icon.prev + '</button>' +
                     (page + 1) + ' ' + U.esc(U.lbl('VAS_305_Of', 'of')) + ' ' + pages +
-                    '<button type="button" data-lp="1" aria-label="' + U.esc(U.lbl('VAS_305_NextPage', 'Next page')) + '"' + (page < pages - 1 ? '' : ' disabled') + '>' + U.icon.next + '</button></span></div>';
+                    '<button type="button" data-lp="1" data-msgkey="VAS_305_NextPage" aria-label="' + U.esc(U.lbl('VAS_305_NextPage', 'Next page')) + '"' + (page < pages - 1 ? '' : ' disabled') + '>' + U.icon.next + '</button></span></div>';
             }
             return html;
         };
         var bodyHtml = function () {
-            return '<div class="vas-rqw-sh"><b>' + U.esc(title) + '</b><span>' + U.esc(subtitle || '') + '</span></div>' +
+            return '<div class="vas-rqw-sh"><b' + mk(opts.titleKey) + '>' + U.esc(title) + '</b><span' + mk(opts.subtitleKey) + '>' + U.esc(subtitle || '') + '</span></div>' +
                 '<div class="vas-rqw-lst">' + listHtml() + '</div>';
         };
         var view = {
             title: title,
+            titleKey: opts.titleKey,
             body: bodyHtml(),
             after: function ($m) {
                 var $pb = $m.find('.vas-rqw-pb');
@@ -591,7 +628,8 @@
         if (!requisitionId) { return; }
         U.openModal({
             title: U.lbl('VAS_305_Requisition', 'Requisition'),
-            body: '<div class="vas-rqw-msg">' + U.esc(U.lbl('VAS_305_Loading', 'Loading…')) + '</div>'
+            titleKey: 'VAS_305_Requisition',
+            body: '<div class="vas-rqw-msg" data-msgkey="VAS_305_Loading">' + U.esc(U.lbl('VAS_305_Loading', 'Loading…')) + '</div>'
         });
         var token = current;
         U.get('VAS_RequisitionWidgetCommon/GetRequisitionDetail', { requisitionId: requisitionId })
@@ -602,7 +640,7 @@
             })
             .fail(function (err) {
                 if (current !== token) { return; }
-                current = { title: U.lbl('VAS_305_Requisition', 'Requisition'), body: '<div class="vas-rqw-msg err">' + U.esc(err) + '</div>' };
+                current = { title: U.lbl('VAS_305_Requisition', 'Requisition'), titleKey: 'VAS_305_Requisition', body: '<div class="vas-rqw-msg err"' + mk(err === U.lbl('VAS_305_LoadError', 'Could not load the data.') ? 'VAS_305_LoadError' : '') + '>' + U.esc(err) + '</div>' };
                 paint();
             });
     };
@@ -614,9 +652,11 @@
         var ed = U.daysFromToday(h.earliestNeedBy);
         // VAS163 2026-11-13: row 1127 - 'In 5 days' instead of 'In 5d'
         var edTxt = ed == null ? '' : ed < 0 ? (-ed) + ' ' + U.lbl('VAS_305_DaysAgo', 'days ago') : ed === 0 ? U.lbl('VAS_305_Today', 'Today') : U.lbl('VAS_305_InDays', 'In') + ' ' + ed + ' ' + U.unit(ed, 'VAS_305_Days', 'days');
-        var mc = function (l, v, cls, meta) {
-            return '<div class="vas-rqw-mc"><div class="ml">' + U.esc(l) + '</div><div class="mv ' + (cls || '') + '" title="' + U.esc(v) + '">' + U.esc(v || '—') + '</div>' +
-                (meta ? '<div class="mm">' + U.esc(meta) + '</div>' : '') + '</div>';
+        var edKey = ed == null ? '' : ed < 0 ? 'VAS_305_DaysAgo' : ed === 0 ? 'VAS_305_Today' : 'VAS_305_InDays, ' + unitKey(ed, 'VAS_305_Days', 'days');
+        // VAS163 2026-12-01: lk / mk2 = message key of the caption / meta line (data-msgkey)
+        var mc = function (l, v, cls, meta, lk, mk2) {
+            return '<div class="vas-rqw-mc"><div class="ml"' + mk(lk) + '>' + U.esc(l) + '</div><div class="mv ' + (cls || '') + '" title="' + U.esc(v) + '">' + U.esc(v || '—') + '</div>' +
+                (meta ? '<div class="mm"' + mk(mk2) + '>' + U.esc(meta) + '</div>' : '') + '</div>';
         };
         // VAS163 2026-11-13: row 1142 - document types raised from a requisition line (PO, blanket PO, material
         // transfer, inventory use, RFQ); the chip keeps the short code, its hover title the full type name.
@@ -630,11 +670,12 @@
         var docOf = function (x) {
             var done = x.type === 'PO' ? (x.receivedQty >= x.qty) : (x.docStatus === 'CO' || x.docStatus === 'CL');
             var full = (DOC_TYPES[x.type] ? DOC_TYPES[x.type]() : x.type) + ' ' + x.documentNo;
-            return { html: '<span class="vas-rqw-chip ' + (done ? 'g' : 'n') + '" title="' + U.esc(full) + '">' + U.esc((x.type || '') + ' ' + x.documentNo) + '</span>', text: full };
+            var key = DOC_TYPES[x.type] ? 'VAS_305_Doc' + x.type : ''; // VAS163 2026-12-01: key of the type name in the hover title
+            return { html: '<span class="vas-rqw-chip ' + (done ? 'g' : 'n') + '"' + mk(key) + ' title="' + U.esc(full) + '">' + U.esc((x.type || '') + ' ' + x.documentNo) + '</span>', text: full, key: key };
         };
         var textOf = function (html) { return $('<div>').html(html).text(); };
-        var cell = function (cls, html, title) {
-            return '<span' + (cls ? ' class="' + cls + '"' : '') + ' title="' + U.esc(title == null ? textOf(html) : title) + '">' + html + '</span>';
+        var cell = function (cls, html, title, keys) {
+            return '<span' + (cls ? ' class="' + cls + '"' : '') + mk(keys) + ' title="' + U.esc(title == null ? textOf(html) : title) + '">' + html + '</span>';
         };
         // VAS163 2026-11-13: row 1134 - 'Ord. / Rcvd.' and 'Documents' only when at least one line has a value
         var showOrd = lines.some(function (l) { return Number(l.orderedQty || 0) !== 0 || Number(l.receivedQty || 0) !== 0; });
@@ -644,35 +685,38 @@
         // VAS163 2026-11-27: Sr 85 Attribute column only when at least one line has an attribute set instance
         var showAttr = lines.some(function (l) { return String(l.attribute || '').trim() !== ''; });
         var cols = [
-            { w: 'minmax(0,1.7fr)', head: U.lbl('VAS_305_Product', 'Product'), cell: function (l) { return cell('b', U.esc(l.product), l.product); } }
+            { w: 'minmax(0,1.7fr)', head: U.lbl('VAS_305_Product', 'Product'), hk: 'VAS_305_Product', cell: function (l) { return cell('b', U.esc(l.product), l.product); } }
         ];
         if (showAttr) {
-            cols.push({ w: 'minmax(0,1fr)', head: U.lbl('VAS_305_Attribute', 'Attribute'), cell: function (l) { return cell('m', U.esc(l.attribute || ''), l.attribute || ''); } });
+            cols.push({ w: 'minmax(0,1fr)', head: U.lbl('VAS_305_Attribute', 'Attribute'), hk: 'VAS_305_Attribute', cell: function (l) { return cell('m', U.esc(l.attribute || ''), l.attribute || ''); } });
         }
         cols = cols.concat([
             // VAS163 2026-11-17: Sr 7 - qty and Ord. / Rcvd. come from the server in the line's UOM (QtyEntered)
-            { w: '4.4em', right: true, head: U.lbl('VAS_305_Qty', 'Qty'), cell: function (l) { return cell('vas-rqw-r', U.esc(U.num(l.qty))); } },
-            { w: 'minmax(3.5em,0.6fr)', head: U.lbl('VAS_305_UOM', 'UOM'), cell: function (l) { return cell('m', U.esc(l.uom || ''), l.uom || ''); } },
+            { w: '4.4em', right: true, head: U.lbl('VAS_305_Qty', 'Qty'), hk: 'VAS_305_Qty', cell: function (l) { return cell('vas-rqw-r', U.esc(U.num(l.qty))); } },
+            { w: 'minmax(3.5em,0.6fr)', head: U.lbl('VAS_305_UOM', 'UOM'), hk: 'VAS_305_UOM', cell: function (l) { return cell('m', U.esc(l.uom || ''), l.uom || ''); } },
             // VAS163 2026-11-20: Need by column wider, the date carries the year
-            { w: '6.6em', right: true, head: U.lbl('VAS_305_NeedBy', 'Need by'), cell: function (l) { return cell('vas-rqw-r', U.esc(U.date(l.needBy)), U.dateLong(l.needBy)); } },
+            { w: '6.6em', right: true, head: U.lbl('VAS_305_NeedBy', 'Need by'), hk: 'VAS_305_NeedBy', cell: function (l) { return cell('vas-rqw-r', U.esc(U.date(l.needBy)), U.dateLong(l.needBy)); } },
             // VAS163 2026-11-17: Sr 11 - line amount in the price-list currency of the requisition (server ISO + precision)
-            { w: '7.2em', right: true, head: U.lbl('VAS_305_Amount', 'Amount'), cell: function (l) { return cell('vas-rqw-r', U.esc(U.docMoney(l.amount, cur))); } }
+            { w: '7.2em', right: true, head: U.lbl('VAS_305_Amount', 'Amount'), hk: 'VAS_305_Amount', cell: function (l) { return cell('vas-rqw-r', U.esc(U.docMoney(l.amount, cur))); } }
         ]);
         if (showOrd) {
-            cols.push({ w: '6em', right: true, head: U.lbl('VAS_305_OrderedReceived', 'Ord. / Rcvd.'), cell: function (l) { return cell('vas-rqw-r', U.esc(U.num(l.orderedQty) + ' / ' + U.num(l.receivedQty))); } });
+            cols.push({ w: '6em', right: true, head: U.lbl('VAS_305_OrderedReceived', 'Ord. / Rcvd.'), hk: 'VAS_305_OrderedReceived', cell: function (l) { return cell('vas-rqw-r', U.esc(U.num(l.orderedQty) + ' / ' + U.num(l.receivedQty))); } });
         }
         if (showDocs) {
             cols.push({
-                w: 'minmax(0,1.4fr)', head: U.lbl('VAS_305_Documents', 'Documents'), cell: function (l) {
+                w: 'minmax(0,1.4fr)', head: U.lbl('VAS_305_Documents', 'Documents'), hk: 'VAS_305_Documents', cell: function (l) {
                     var ds = (l.documents || []).map(docOf);
-                    return '<span class="vas-rqw-docs" style="white-space:normal" title="' + U.esc(ds.map(function (x) { return x.text; }).join(', ')) + '">' +
+                    // VAS163 2026-12-01: every type-name key in the hover title, once each
+                    var dk = ds.map(function (x) { return x.key; }).filter(function (k, i, a) { return k && a.indexOf(k) === i; }).join(', ');
+                    return '<span class="vas-rqw-docs"' + mk(dk) + ' style="white-space:normal" title="' + U.esc(ds.map(function (x) { return x.text; }).join(', ')) + '">' +
                         (ds.length ? ds.map(function (x) { return x.html; }).join(' ') : '<span class="m">—</span>') + '</span>';
                 }
             });
         }
         cols.push({
-            w: '7.6em', head: U.lbl('VAS_305_Status', 'Status'), cell: function (l) {
-                return cell('', h.docStatus === 'CO' ? U.stateChip(l.isLate ? 'late' : (l.state === 'ordered' && l.receivedQty > 0 ? 'partreceived' : l.state), l.needBy) : U.statusChip(h.docStatus === 'VO' || h.docStatus === 'RE' || h.docStatus === 'CL' ? 'CL' : 'DR', h.docStatusName));
+            w: '7.6em', head: U.lbl('VAS_305_Status', 'Status'), hk: 'VAS_305_Status', cell: function (l) {
+                var st = h.docStatus === 'CO' ? U.stateChip(l.isLate ? 'late' : (l.state === 'ordered' && l.receivedQty > 0 ? 'partreceived' : l.state), l.needBy) : U.statusChip(h.docStatus === 'VO' || h.docStatus === 'RE' || h.docStatus === 'CL' ? 'CL' : 'DR', h.docStatusName);
+                return cell('', st, null, htmlKey(st)); // VAS163 2026-12-01: the hover title carries the chip's key
             }
         });
         var rows = lines.map(function (l) {
@@ -683,34 +727,35 @@
         // VAS163 2026-11-17: Sr 22 - a requisition without lines shows only its header and detail card: the whole
         // lines section (title, table / empty message and the totals under it) is left out.
         var linesHtml = !lines.length ? '' :
-            '<div class="vas-rqw-sh"><b>' + U.esc(U.lbl('VAS_305_Lines', 'Lines')) + '</b><span>' + U.esc(lines.length + ' ' + U.unit(lines.length, 'VAS_305_LinesCount', 'lines')) + '</span></div>' +
-            table(cols.map(function (c) { return c.w; }).join(' '), right, cols.map(function (c) { return c.head; }), rows) +
+            '<div class="vas-rqw-sh"><b data-msgkey="VAS_305_Lines">' + U.esc(U.lbl('VAS_305_Lines', 'Lines')) + '</b><span' + mk(unitKey(lines.length, 'VAS_305_LinesCount', 'lines')) + '>' + U.esc(lines.length + ' ' + U.unit(lines.length, 'VAS_305_LinesCount', 'lines')) + '</span></div>' +
+            table(cols.map(function (c) { return c.w; }).join(' '), right, cols.map(function (c) { return c.head; }), rows, cols.map(function (c) { return c.hk; })) +
             // VAS163 2026-11-17: Sr 14 / Sr 11 - exact totals in the price-list currency
-            '<div class="vas-rqw-tot"><span>' + U.esc(U.lbl('VAS_305_Total', 'Total')) + ' <b>' + U.esc(U.docMoney(h.totalAmount, cur)) + '</b></span>' +
-            '<span>' + U.esc(U.lbl('VAS_305_StillOpen', 'Still to come')) + ' <b>' + U.esc(U.docMoney(h.openAmount, cur)) + '</b></span></div>';
+            '<div class="vas-rqw-tot"><span data-msgkey="VAS_305_Total">' + U.esc(U.lbl('VAS_305_Total', 'Total')) + ' <b>' + U.esc(U.docMoney(h.totalAmount, cur)) + '</b></span>' +
+            '<span data-msgkey="VAS_305_StillOpen">' + U.esc(U.lbl('VAS_305_StillOpen', 'Still to come')) + ' <b>' + U.esc(U.docMoney(h.openAmount, cur)) + '</b></span></div>';
         var body =
             '<div class="vas-rqw-hero ' + tone + '"><div class="top"><div><div class="t">' + U.esc(h.documentNo) + '</div>' +
             // VAS163 2026-11-13: row 1122 - 'Raised' is the creation date of the requisition (Created), not the document date
-            '<div class="s">' + U.esc(U.lbl('VAS_305_RaisedBy', 'Raised') + ' ' + U.dateLong(h.created || h.dateDoc) + ' · ' + (h.requester || '')) + '</div></div>' +
-            '<span class="pl">' + U.esc(pillTxt) + '</span></div>' +
-            '<div class="v">' + U.esc(U.docMoney(h.totalAmount, cur, true)) + '<small>' + U.esc(h.lineCount + ' ' + U.unit(h.lineCount, 'VAS_305_LinesCount', 'lines') + ' · ' +
+            '<div class="s" data-msgkey="VAS_305_RaisedBy">' + U.esc(U.lbl('VAS_305_RaisedBy', 'Raised') + ' ' + U.dateLong(h.created || h.dateDoc) + ' · ' + (h.requester || '')) + '</div></div>' +
+            '<span class="pl"' + mk(h.isLate ? 'VAS_305_Late' : '') + '>' + U.esc(pillTxt) + '</span></div>' +
+            '<div class="v">' + U.esc(U.docMoney(h.totalAmount, cur, true)) + '<small' + mk(unitKey(h.lineCount, 'VAS_305_LinesCount', 'lines') + ', VAS_305_FullyReceived') + '>' + U.esc(h.lineCount + ' ' + U.unit(h.lineCount, 'VAS_305_LinesCount', 'lines') + ' · ' +
                 h.receivedLines + ' ' + U.lbl('VAS_305_FullyReceived', 'fully received')) + '</small></div></div>' +
             // VAS163 2026-11-17: Sr 25 - three fields per line: Requested by, Priority, Requisition date /
             // Warehouse, Source warehouse, Date required (3-column grid, see .vas-rqw-dcard)
             '<div class="vas-rqw-dcard">' +
-            mc(U.lbl('VAS_305_RequestedBy', 'Requested by'), h.requester) +
-            mc(U.lbl('VAS_305_Priority', 'Priority'), h.priority) +
-            mc(U.lbl('VAS_305_RequisitionDate', 'Requisition date'), U.dateLong(h.dateDoc)) +
-            mc(U.lbl('VAS_305_Warehouse', 'Warehouse'), h.warehouse) +
-            mc(U.lbl('VAS_305_SourceWarehouse', 'Source warehouse'), h.sourceWarehouse) +
+            mc(U.lbl('VAS_305_RequestedBy', 'Requested by'), h.requester, '', '', 'VAS_305_RequestedBy') +
+            mc(U.lbl('VAS_305_Priority', 'Priority'), h.priority, '', '', 'VAS_305_Priority') +
+            mc(U.lbl('VAS_305_RequisitionDate', 'Requisition date'), U.dateLong(h.dateDoc), '', '', 'VAS_305_RequisitionDate') +
+            mc(U.lbl('VAS_305_Warehouse', 'Warehouse'), h.warehouse, '', '', 'VAS_305_Warehouse') +
+            mc(U.lbl('VAS_305_SourceWarehouse', 'Source warehouse'), h.sourceWarehouse, '', '', 'VAS_305_SourceWarehouse') +
             // VAS163 2026-11-17: Sr 5 - the server now sends the header Date Required here (current after an edit)
-            mc(U.lbl('VAS_305_EarliestNeedBy', 'Earliest need-by'), U.dateLong(h.earliestNeedBy), h.isLate ? 'risk' : '', edTxt) +
+            mc(U.lbl('VAS_305_EarliestNeedBy', 'Earliest need-by'), U.dateLong(h.earliestNeedBy), h.isLate ? 'risk' : '', edTxt, 'VAS_305_EarliestNeedBy', edKey) +
             '</div>' +
             linesHtml;
         return {
             title: U.lbl('VAS_305_Requisition', 'Requisition') + ' ' + (h.documentNo || ''),
+            titleKey: 'VAS_305_Requisition',
             body: body,
-            foot: '<button type="button" class="vas-rqw-btn primary" data-open="' + h.requisitionId + '">' + U.esc(U.lbl('VAS_305_OpenRequisition', 'Open requisition')) + '</button>',
+            foot: '<button type="button" class="vas-rqw-btn primary" data-open="' + h.requisitionId + '" data-msgkey="VAS_305_OpenRequisition">' + U.esc(U.lbl('VAS_305_OpenRequisition', 'Open requisition')) + '</button>',
             after: function ($m) {
                 $m.find('[data-open]').off('click').on('click', function () { U.openRequisition(widget, Number($(this).attr('data-open'))); });
             }
@@ -722,6 +767,8 @@
     /**
      * Builds a KPI widget constructor. cfg: { url, title, tone ('' | 'amb' | 'red'), unit(d),
      * meta(d), listTitle, listSub(d) } - texts are already-resolved strings or functions of the data.
+     * VAS163 2026-12-01: optional titleKey, unitKey, metaKey, listTitleKey, listSubKey - the message key(s) of those
+     * texts (string or function of the data; several keys comma-separated) for data-msgkey.
      */
     U.buildKpi = function (cfg) {
         var T = function (v) { return typeof v === 'function' ? v() : v; };
@@ -734,14 +781,15 @@
 
             this.Initalize = function () {
                 $card = $('<button type="button" class="vas-rqw-card vas-rqw-kpi ' + (cfg.tone || '') + '">' +
-                    '<span class="vas-rqw-kl">' + U.esc(T(cfg.title)) + '</span>' +
-                    '<span class="vas-rqw-kv"><b>–</b></span><span class="vas-rqw-km">' + U.esc(U.lbl('VAS_305_Loading', 'Loading…')) + '</span>' +
+                    '<span class="vas-rqw-kl"' + mk(keyOf(cfg.titleKey)) + '>' + U.esc(T(cfg.title)) + '</span>' +
+                    '<span class="vas-rqw-kv"><b>–</b></span><span class="vas-rqw-km" data-msgkey="VAS_305_Loading">' + U.esc(U.lbl('VAS_305_Loading', 'Loading…')) + '</span>' +
                     '<span class="vas-rqw-busy"><i></i></span></button>');
                 $root.empty().append($card);
                 $card.on('click', function () {
                     this.blur();
                     if (!data) { return; }
-                    U.showList(self, T(cfg.listTitle), cfg.listSub(data), data.records, data.currency);
+                    U.showList(self, T(cfg.listTitle), cfg.listSub(data), data.records, data.currency,
+                        { titleKey: keyOf(cfg.listTitleKey, data), subtitleKey: keyOf(cfg.listSubKey, data) });
                 });
                 self.reload();
             };
@@ -757,15 +805,16 @@
                     // grouping); the list popup rows keep the full amount. The full amount is the hover title.
                     var amt = U.docMoney(d.amount, d.currency, true);
                     var amtFull = U.docMoney(d.amount, d.currency, false);
-                    $card.find('.vas-rqw-kv').html('<b>' + U.esc(U.num(d.count)) + '</b><small>' + U.esc(cfg.unit(d)) + '</small>' +
+                    $card.find('.vas-rqw-kv').html('<b>' + U.esc(U.num(d.count)) + '</b><small' + mk(keyOf(cfg.unitKey, d)) + '>' + U.esc(cfg.unit(d)) + '</small>' +
                         '<span class="sep"></span><b class="amt" title="' + U.esc(amtFull) + '">' + U.esc(amt) + '</b>');
                     var meta = cfg.meta(d);
-                    $card.find('.vas-rqw-km').text(meta).attr('title', meta);
-                    $card.attr('aria-label', T(cfg.title) + ': ' + d.count + ' ' + cfg.unit(d) + ', ' + amt);
+                    $card.find('.vas-rqw-km').text(meta).attr('title', meta).attr('data-msgkey', keyOf(cfg.metaKey, d) || null);
+                    $card.attr('aria-label', T(cfg.title) + ': ' + d.count + ' ' + cfg.unit(d) + ', ' + amt)
+                        .attr('data-msgkey', [keyOf(cfg.titleKey), keyOf(cfg.unitKey, d)].filter(function (k) { return k; }).join(', ') || null);
                 }).fail(function (err) {
                     data = null;
                     $card.find('.vas-rqw-kv').html('<b>–</b>');
-                    $card.find('.vas-rqw-km').text(err);
+                    $card.find('.vas-rqw-km').text(err).attr('data-msgkey', err === U.lbl('VAS_305_LoadError', 'Could not load the data.') ? 'VAS_305_LoadError' : null);
                 }).always(function () {
                     $card.find('.vas-rqw-busy').removeClass('on');
                 });

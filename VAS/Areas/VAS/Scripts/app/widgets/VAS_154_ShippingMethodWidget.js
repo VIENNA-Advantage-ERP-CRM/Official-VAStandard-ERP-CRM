@@ -40,6 +40,7 @@
  * 23  | January,...,December                      | VAS_154_SHM_MonthsFull
  * 24  | Filter by month                           | VAS_154_SHM_FilterByMonth
  * 25  | Filter by year                            | VAS_154_SHM_FilterByYear
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -118,6 +119,8 @@
         function monthsShort() { return browserMonths('short'); }
         function monthsFull() { return browserMonths('long'); }
         function methodName(code) { for (var i = 0; i < METHODS.length; i++) { if (METHODS[i].code === code) { return lbl(METHODS[i].key, METHODS[i].fb); } } return code; }
+        // Message key shown by methodName(code) (data-msgkey; '' when the code is not a known method).
+        function methodKey(code) { for (var i = 0; i < METHODS.length; i++) { if (METHODS[i].code === code) { return METHODS[i].key; } } return ''; }
 
         var currency = {};
 
@@ -188,13 +191,13 @@
                 // VAS163 2026-11-11: Row 7 Month / Year filters inline right after the title (same line as the
                 // widget name, left-aligned, never shrinking); the subtitle sits on the line below.
                 '<div class="vas-shm-titlerow">' +
-                '<div class="vas-shm-title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
+                '<div class="vas-shm-title" data-msgkey="VAS_154_SHM_Title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
                 '<div class="vas-shm-filters">' +
-                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth', 'Filter by month')) + '"></select></span>' +
-                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear', 'Filter by year')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" data-msgkey="VAS_154_SHM_FilterByMonth" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth', 'Filter by month')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" data-msgkey="VAS_154_SHM_FilterByYear" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear', 'Filter by year')) + '"></select></span>' +
                 '</div>' +
                 '</div>' +
-                '<div class="vas-shm-sub" title="' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
+                '<div class="vas-shm-sub" data-msgkey="VAS_154_SHM_Subtitle" title="' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
@@ -265,8 +268,8 @@
             $root.find('.vas-shm-donut').html('');
             $root.find('.vas-shm-legend').html(
                 '<div class="vas-shm-errbox">' +
-                '<div class="vas-shm-errmsg">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>' +
-                '<button type="button" class="vas-shm-retry">' + escapeHtml(lbl('VAS_154_SHM_Retry', 'Retry')) + '</button>' +
+                '<div class="vas-shm-errmsg" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>' +
+                '<button type="button" class="vas-shm-retry" data-msgkey="VAS_154_SHM_Retry">' + escapeHtml(lbl('VAS_154_SHM_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
         }
@@ -280,7 +283,7 @@
         function donutSvg() {
             var r = 44, cx = 60, cy = 60, sw = 14;
             var circ = 2 * Math.PI * r;
-            var svg = '<svg viewBox="0 0 120 120" class="vas-shm-svg" role="group" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">';
+            var svg = '<svg viewBox="0 0 120 120" class="vas-shm-svg" role="group" data-msgkey="VAS_154_SHM_Title" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">';
             // background muted ring
             svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#EDF2F6" stroke-width="' + sw + '"></circle>';
 
@@ -296,6 +299,7 @@
                     var len = frac * circ;
                     var dash = Math.max(len - gap, 0.001);
                     svg += '<circle class="vas-shm-seg" data-method="' + m.code + '" tabindex="0" role="button" ' +
+                        'data-msgkey="' + m.key + ', VAS_154_SHM_DeliveryOrders" ' +
                         'aria-label="' + escapeHtml(methodName(m.code) + ': ' + formatCount(count) + ' ' + lbl('VAS_154_SHM_DeliveryOrders', 'delivery orders')) + '" ' +
                         'cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + m.color + '" stroke-width="' + sw + '" ' +
                         'stroke-dasharray="' + dash.toFixed(2) + ' ' + (circ - dash).toFixed(2) + '" ' +
@@ -305,7 +309,7 @@
                 svg += '</g>';
             }
             svg += '<text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="vas-shm-ctr-num">' + formatCount(totalCount) + '</text>';
-            svg += '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" class="vas-shm-ctr-lab">' + escapeHtml(lbl('VAS_154_SHM_DOs', 'DOs')) + '</text>';
+            svg += '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" class="vas-shm-ctr-lab" data-msgkey="VAS_154_SHM_DOs">' + escapeHtml(lbl('VAS_154_SHM_DOs', 'DOs')) + '</text>';
             svg += '</svg>';
             return svg;
         }
@@ -320,9 +324,9 @@
                 var pct = totalCount > 0 ? (d.count / totalCount) * 100 : 0;
                 var pctText = Number(pct).toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 html +=
-                    '<button type="button" class="vas-shm-lg" data-method="' + m.code + '" aria-label="' + escapeHtml(methodName(m.code)) + '">' +
+                    '<button type="button" class="vas-shm-lg" data-method="' + m.code + '" data-msgkey="' + m.key + '" aria-label="' + escapeHtml(methodName(m.code)) + '">' +
                     '<span class="vas-shm-sw" style="background:' + m.color + '"></span>' +
-                    '<span class="vas-shm-lg-name">' + escapeHtml(methodName(m.code)) + '</span>' +
+                    '<span class="vas-shm-lg-name" data-msgkey="' + m.key + '">' + escapeHtml(methodName(m.code)) + '</span>' +
                     '<span class="vas-shm-lg-count">' + formatCount(d.count) + '</span>' +
                     '<span class="vas-shm-lg-pct" title="' + escapeHtml(pctText + '%') + '">' + escapeHtml(pctText) + '%</span>' +
                     '<span class="vas-shm-lg-amt">' + escapeHtml(formatMoneyShort(d.amount)) + '</span>' +
@@ -340,7 +344,7 @@
                 '<div class="vas-shm-modal">' +
                 '<div class="vas-shm-mhead">' +
                 '<div class="vas-shm-mhead-l"><div class="vas-shm-mtitle"></div><div class="vas-shm-msub"></div></div>' +
-                '<button type="button" class="vas-shm-mclose" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Close', 'Close')) + '">' + closeIcon() + '</button>' +
+                '<button type="button" class="vas-shm-mclose" data-msgkey="VAS_154_SHM_Close" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Close', 'Close')) + '">' + closeIcon() + '</button>' +
                 '</div>' +
                 '<div class="vas-shm-mbody"></div>' +
                 '<div class="vas-shm-mfoot"></div>' +
@@ -368,8 +372,8 @@
             $('body').addClass('vas-shm-body-lock');
 
             var periodLabel = periodText(selMonth, selYear, 'long'); // VAS163 2026-11-12
-            $dialog.find('.vas-shm-mtitle').text(methodName(code) + ' - ' + lbl('VAS_154_SHM_ModalOrders', 'Delivery Orders'));
-            $dialog.find('.vas-shm-msub').text(periodLabel);
+            $dialog.find('.vas-shm-mtitle').text(methodName(code) + ' - ' + lbl('VAS_154_SHM_ModalOrders', 'Delivery Orders')).attr('data-msgkey', methodKey(code) + ', VAS_154_SHM_ModalOrders');
+            $dialog.find('.vas-shm-msub').text(periodLabel).removeAttr('data-msgkey');
             $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-mloading">…</div>');
             $dialog.find('.vas-shm-mfoot').text('');
             $dialog.find('.vas-shm-mclose').focus();
@@ -382,12 +386,12 @@
                 success: function (res) {
                     if (myToken !== loadToken) { return; }
                     var data = parseResponse(res);
-                    if (!data || data.error) { $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>'); return; }
+                    if (!data || data.error) { $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>'); return; }
                     renderModal(code, data, periodLabel);
                 },
                 error: function () {
                     if (myToken !== loadToken) { return; }
-                    $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>');
+                    $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>');
                 }
             });
         }
@@ -402,21 +406,21 @@
 
         function renderModalPage() {
             var total = modalRows.length;
-            $dialog.find('.vas-shm-msub').text(modalPeriodLabel + ' - ' + formatCount(total) + ' ' + lbl('VAS_154_SHM_Records', 'records'));
+            $dialog.find('.vas-shm-msub').text(modalPeriodLabel + ' - ' + formatCount(total) + ' ' + lbl('VAS_154_SHM_Records', 'records')).attr('data-msgkey', 'VAS_154_SHM_Records');
 
             if (!total) {
-                $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_NoRecords', 'No delivery orders for this method in {p}.').replace('{p}', modalPeriodLabel)) + '</div>');
+                $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_NoRecords">' + escapeHtml(lbl('VAS_154_SHM_NoRecords', 'No delivery orders for this method in {p}.').replace('{p}', modalPeriodLabel)) + '</div>');
                 $dialog.find('.vas-shm-mfoot').html('');
                 return;
             }
 
             var head =
                 '<div class="vas-shm-dohead">' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_DoNumber', 'DO Number')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_SoNumber', 'SO Number')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_Customer', 'Customer')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_Date', 'Date')) + '</div>' +
-                '<div class="r">' + escapeHtml(lbl('VAS_154_SHM_Amount', 'Amount')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_DoNumber">' + escapeHtml(lbl('VAS_154_SHM_DoNumber', 'DO Number')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_SoNumber">' + escapeHtml(lbl('VAS_154_SHM_SoNumber', 'SO Number')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_Customer">' + escapeHtml(lbl('VAS_154_SHM_Customer', 'Customer')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_Date">' + escapeHtml(lbl('VAS_154_SHM_Date', 'Date')) + '</div>' +
+                '<div class="r" data-msgkey="VAS_154_SHM_Amount">' + escapeHtml(lbl('VAS_154_SHM_Amount', 'Amount')) + '</div>' +
                 '</div>';
 
             var pageCount = Math.max(1, Math.ceil(total / MODAL_ROWS_PER_PAGE));
@@ -447,7 +451,7 @@
                 '<span class="vas-shm-mtot">' + escapeHtml(formatMoney(modalTotalAmount, totalCurrency(modalRows))) + '</span>' +
                 '<span class="vas-shm-pager">' +
                 '<button type="button" class="vas-shm-pgbtn vas-shm-mprev"' + (modalPage <= 0 ? ' disabled' : '') + '>' + chevL() + '</button>' +
-                '<span class="vas-shm-pgtext">' + formatCount(modalPage + 1) + ' ' + lbl('VAS_154_SHM_Of', 'of') + ' ' + formatCount(pageCount) + '</span>' +
+                '<span class="vas-shm-pgtext" data-msgkey="VAS_154_SHM_Of">' + formatCount(modalPage + 1) + ' ' + lbl('VAS_154_SHM_Of', 'of') + ' ' + formatCount(pageCount) + '</span>' +
                 '<button type="button" class="vas-shm-pgbtn vas-shm-mnext"' + (modalPage >= pageCount - 1 ? ' disabled' : '') + '>' + chevR() + '</button>' +
                 '</span>';
             $dialog.find('.vas-shm-mfoot').html(footHtml);

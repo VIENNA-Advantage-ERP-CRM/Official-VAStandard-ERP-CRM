@@ -34,6 +34,7 @@
  * 15 | Previous page / Next page                        | VAS_PreviousPage / VAS_NextPage
  * 16 | Couldn't load / Close                             | VAS_CouldntLoad / Close
  * 17 | Previous period / Next period                    | VAS_143_PrevPeriod / VAS_143_NextPeriod
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -110,6 +111,12 @@
             return VIS.Msg.getMsg(key);
         }
 
+        // Records the message key(s) a DOM node shows (data-msgkey coding standard).
+        function withKey(node, keys) {
+            node.setAttribute('data-msgkey', keys);
+            return node;
+        }
+
         function el(tag, className, text) {
             var node = document.createElement(tag);
             if (className) { node.className = className; }
@@ -166,7 +173,7 @@
             var icon = el('span', 'MPC-dis-ico');
             icon.appendChild(svg('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>'));
             var titles = el('div', 'MPC-dis-titles');
-            titles.appendChild(el('div', 'MPC-dis-title', lbl('VAS_143_DIS_Title', 'DO Invoicing Status')));
+            titles.appendChild(withKey(el('div', 'MPC-dis-title', lbl('VAS_143_DIS_Title', 'DO Invoicing Status')), 'VAS_143_DIS_Title'));
             $subtitle = $('<div class="MPC-dis-subtitle"></div>');
             titles.appendChild($subtitle[0]);
             head.appendChild(icon);
@@ -197,15 +204,15 @@
             var foot = el('div', 'MPC-dis-foot');
             $footHelper = $('<span class="MPC-dis-foot-helper"></span>');
             var switcher = el('div', 'MPC-dis-switcher');
-            $prevPeriodBtn = $('<button type="button" class="MPC-dis-chev"></button>').attr('aria-label', lbl('VAS_143_PrevPeriod'));
+            $prevPeriodBtn = $('<button type="button" class="MPC-dis-chev"></button>').attr('aria-label', lbl('VAS_143_PrevPeriod')).attr('data-msgkey', 'VAS_143_PrevPeriod');
             $prevPeriodBtn.append(svg('<path d="m15 18-6-6 6-6"/>'));
             $periodLabels = $('<span class="MPC-dis-period-labels"></span>');
             PERIODS.forEach(function (p) {
                 var meta = PERIOD_MSG[p];
-                var btn = $('<button type="button" class="MPC-dis-period-btn"></button>').attr('data-period', p).text(lbl(meta.msgKey, meta.fallback));
+                var btn = $('<button type="button" class="MPC-dis-period-btn"></button>').attr('data-period', p).text(lbl(meta.msgKey, meta.fallback)).attr('data-msgkey', meta.msgKey);
                 $periodLabels.append(btn);
             });
-            $nextPeriodBtn = $('<button type="button" class="MPC-dis-chev"></button>').attr('aria-label', lbl('VAS_143_NextPeriod'));
+            $nextPeriodBtn = $('<button type="button" class="MPC-dis-chev"></button>').attr('aria-label', lbl('VAS_143_NextPeriod')).attr('data-msgkey', 'VAS_143_NextPeriod');
             $nextPeriodBtn.append(svg('<path d="m9 18 6-6-6-6"/>'));
             switcher.appendChild($prevPeriodBtn[0]);
             switcher.appendChild($periodLabels[0]);
@@ -230,7 +237,7 @@
 
         function buildStatBlock(category, msgKey, fallback, valueClass) {
             var $blockEl = $('<button type="button" class="MPC-dis-stat"></button>').attr({ 'data-category': category, 'aria-haspopup': 'dialog' });
-            var $label = $('<span class="MPC-dis-stat-label"></span>').text(lbl(msgKey, fallback));
+            var $label = $('<span class="MPC-dis-stat-label"></span>').text(lbl(msgKey, fallback)).attr('data-msgkey', msgKey);
             var $count = $('<span class="MPC-dis-stat-value ' + valueClass + '">—</span>');
             var $meta = $('<span class="MPC-dis-stat-meta"></span>');
             $blockEl.append($label, $count, $meta);
@@ -246,7 +253,7 @@
             $modalTitle = $('<div class="MPC-dis-m-title"></div>');
             $modalSubtitle = $('<div class="MPC-dis-m-subtitle"></div>');
             $titleGroup.append($modalTitle, $modalSubtitle);
-            $modalClose = $('<button type="button" class="MPC-dis-m-close"></button>').attr('aria-label', lbl('Close', 'Close'));
+            $modalClose = $('<button type="button" class="MPC-dis-m-close"></button>').attr('aria-label', lbl('Close', 'Close')).attr('data-msgkey', 'Close');
             $modalClose.append(svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'));
             $head.append($titleGroup, $modalClose);
 
@@ -255,10 +262,10 @@
             var $footer = $('<div class="MPC-dis-m-foot"></div>');
             $modalFootHelper = $('<span class="MPC-dis-m-foot-helper"></span>');
             $modalPager = $('<span class="MPC-dis-pager"></span>');
-            $modalPrev = $('<button type="button" class="MPC-dis-pgbtn"></button>').attr('aria-label', lbl('VAS_PreviousPage', 'Previous page'));
+            $modalPrev = $('<button type="button" class="MPC-dis-pgbtn"></button>').attr('aria-label', lbl('VAS_PreviousPage', 'Previous page')).attr('data-msgkey', 'VAS_PreviousPage');
             $modalPrev.append(svg('<path d="m15 18-6-6 6-6"/>'));
             $modalPageText = $('<span class="MPC-dis-pgtext"></span>');
-            $modalNext = $('<button type="button" class="MPC-dis-pgbtn"></button>').attr('aria-label', lbl('VAS_NextPage', 'Next page'));
+            $modalNext = $('<button type="button" class="MPC-dis-pgbtn"></button>').attr('aria-label', lbl('VAS_NextPage', 'Next page')).attr('data-msgkey', 'VAS_NextPage');
             $modalNext.append(svg('<path d="m9 18 6-6-6-6"/>'));
             $modalPager.append($modalPrev, $modalPageText, $modalNext);
             $footer.append($modalFootHelper, $modalPager);
@@ -337,31 +344,31 @@
         function renderSummary() {
             var s = state.summary;
 
-            $subtitle.text(lbl('VAS_143_DIS_Subtitle', 'All delivery orders') + ' · ' + s.periodLabel);
+            $subtitle.text(lbl('VAS_143_DIS_Subtitle', 'All delivery orders') + ' · ' + s.periodLabel).attr('data-msgkey', 'VAS_143_DIS_Subtitle');
 
             $blockRaisedCount.text(fmtNum(s.raisedCount));
-            $blockRaisedMeta.text(formatCompact(s.raisedValue) + ' ' + lbl('VAS_143_DIS_Billed', 'billed'));
+            $blockRaisedMeta.text(formatCompact(s.raisedValue) + ' ' + lbl('VAS_143_DIS_Billed', 'billed')).attr('data-msgkey', 'VAS_143_DIS_Billed');
 
             $blockCompletedCount.text(fmtNum(s.completedCount));
-            $blockCompletedMeta.text(formatCompact(s.completedValue) + ' ' + lbl('VAS_143_DIS_Settled', 'settled'));
+            $blockCompletedMeta.text(formatCompact(s.completedValue) + ' ' + lbl('VAS_143_DIS_Settled', 'settled')).attr('data-msgkey', 'VAS_143_DIS_Settled');
 
             $blockOpenCount.text(fmtNum(s.openCount));
-            $blockOpenMeta.text(formatCompact(s.openValue) + ' ' + lbl('VAS_143_DIS_Pending', 'pending'));
+            $blockOpenMeta.text(formatCompact(s.openValue) + ' ' + lbl('VAS_143_DIS_Pending', 'pending')).attr('data-msgkey', 'VAS_143_DIS_Pending');
 
             // VAS163 2026-11-27: Sr 69 the "+100% vs prior month" trend text is removed; only "21 DOs" stays.
-            $footHelper.text(fmtNum(s.doCount) + ' ' + lbl('VAS_143_DIS_DOsWord', 'DOs'));
+            $footHelper.text(fmtNum(s.doCount) + ' ' + lbl('VAS_143_DIS_DOsWord', 'DOs')).attr('data-msgkey', 'VAS_143_DIS_DOsWord');
         }
 
         function showSummaryError() {
             if (state.loaded) {
                 // Keep last good data visible; surface a small inline note only.
-                $footHelper.text($footHelper.text() + ' · ' + lbl('VAS_CouldntLoad', "Couldn't load"));
+                $footHelper.text($footHelper.text() + ' · ' + lbl('VAS_CouldntLoad', "Couldn't load")).attr('data-msgkey', 'VAS_143_DIS_DOsWord, VAS_CouldntLoad');
                 return;
             }
             $blockRaisedCount.text('—');
             $blockCompletedCount.text('—');
             $blockOpenCount.text('—');
-            $footHelper.text(lbl('VAS_CouldntLoad', "Couldn't load"));
+            $footHelper.text(lbl('VAS_CouldntLoad', "Couldn't load")).attr('data-msgkey', 'VAS_CouldntLoad');
         }
 
         /* ---- Modal ---- */
@@ -378,7 +385,7 @@
                 open: ['VAS_143_DIS_ModalTitleOpen', 'Open Balance Invoices']
             };
             var t = titleKeys[category] || titleKeys.raised;
-            $modalTitle.text(lbl(t[0], t[1]));
+            $modalTitle.text(lbl(t[0], t[1])).attr('data-msgkey', t[0]);
             $modalSubtitle.text(state.summary ? state.summary.periodLabel : '');
 
             showModalMessage('');
@@ -438,9 +445,10 @@
             lastFocusedEl = null;
         }
 
-        function showModalMessage(message) {
+        function showModalMessage(message, msgKey) {
             if (message) {
-                $modalBody.empty().append(el('div', 'MPC-dis-m-state', message));
+                var stateNode = el('div', 'MPC-dis-m-state', message);
+                $modalBody.empty().append(msgKey ? withKey(stateNode, msgKey) : stateNode);
             }
         }
 
@@ -463,7 +471,7 @@
             }).then(function (res) { return res.text(); }).then(function (text) {
                 var data = parseResponse(text);
                 if (!data || data.error) {
-                    showModalMessage(lbl('VAS_CouldntLoad', "Couldn't load"));
+                    showModalMessage(lbl('VAS_CouldntLoad', "Couldn't load"), 'VAS_CouldntLoad');
                     return;
                 }
                 currency = data.currency || currency;
@@ -476,7 +484,7 @@
                 }
             }).catch(function (err) {
                 if (err && err.name === 'AbortError') { return; }
-                showModalMessage(lbl('VAS_CouldntLoad', "Couldn't load"));
+                showModalMessage(lbl('VAS_CouldntLoad', "Couldn't load"), 'VAS_CouldntLoad');
             });
         }
 
@@ -485,20 +493,20 @@
             var total = modalState.total;
 
             if (!rows.length) {
-                $modalBody.empty().append(el('div', 'MPC-dis-m-state', lbl('VAS_143_DIS_EmptyState', 'No invoices in this period.')));
-                $modalFootHelper.text(lbl('VAS_Showing', 'Showing') + ' 0–0 ' + lbl('VAS_Of', 'of') + ' 0');
-                $modalPageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1');
+                $modalBody.empty().append(withKey(el('div', 'MPC-dis-m-state', lbl('VAS_143_DIS_EmptyState', 'No invoices in this period.')), 'VAS_143_DIS_EmptyState'));
+                $modalFootHelper.text(lbl('VAS_Showing', 'Showing') + ' 0–0 ' + lbl('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Showing, VAS_Of');
+                $modalPageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1').attr('data-msgkey', 'VAS_Of');
                 $modalPrev.prop('disabled', true);
                 $modalNext.prop('disabled', true);
                 return;
             }
 
             var grid = el('div', 'MPC-dis-grid');
-            grid.appendChild(el('div', 'MPC-dis-gh', lbl('VAS_143_DIS_ColInvoice', 'invoice')));
-            grid.appendChild(el('div', 'MPC-dis-gh', lbl('VAS_143_DIS_ColAgainst', 'against')));
-            grid.appendChild(el('div', 'MPC-dis-gh MPC-dis-col-customer', lbl('VAS_143_DIS_ColCustomer', 'customer')));
-            grid.appendChild(el('div', 'MPC-dis-gh MPC-dis-align-right', lbl('VAS_143_DIS_ColAmount', 'amount')));
-            grid.appendChild(el('div', 'MPC-dis-gh MPC-dis-align-right', lbl('VAS_143_DIS_ColStatus', 'status')));
+            grid.appendChild(withKey(el('div', 'MPC-dis-gh', lbl('VAS_143_DIS_ColInvoice', 'invoice')), 'VAS_143_DIS_ColInvoice'));
+            grid.appendChild(withKey(el('div', 'MPC-dis-gh', lbl('VAS_143_DIS_ColAgainst', 'against')), 'VAS_143_DIS_ColAgainst'));
+            grid.appendChild(withKey(el('div', 'MPC-dis-gh MPC-dis-col-customer', lbl('VAS_143_DIS_ColCustomer', 'customer')), 'VAS_143_DIS_ColCustomer'));
+            grid.appendChild(withKey(el('div', 'MPC-dis-gh MPC-dis-align-right', lbl('VAS_143_DIS_ColAmount', 'amount')), 'VAS_143_DIS_ColAmount'));
+            grid.appendChild(withKey(el('div', 'MPC-dis-gh MPC-dis-align-right', lbl('VAS_143_DIS_ColStatus', 'status')), 'VAS_143_DIS_ColStatus'));
 
             rows.forEach(function (row) {
                 var invoiceCell = el('div', 'MPC-dis-gc');
@@ -553,7 +561,7 @@
 
                 var statusMeta = STATUS_META[row.status] || STATUS_META['Raised'];
                 var statusCell = el('div', 'MPC-dis-gc MPC-dis-align-right');
-                statusCell.appendChild(el('span', 'MPC-dis-pill ' + statusMeta.cls, lbl(statusMeta.msgKey, statusMeta.fallback)));
+                statusCell.appendChild(withKey(el('span', 'MPC-dis-pill ' + statusMeta.cls, lbl(statusMeta.msgKey, statusMeta.fallback)), statusMeta.msgKey));
                 grid.appendChild(statusCell);
             });
 
@@ -562,9 +570,9 @@
             var from = (modalState.page * modalState.pageSize) + 1;
             var to = Math.min(total, from + rows.length - 1);
             // VAS163 2026-11-12: counts in the browser culture.
-            $modalFootHelper.text(lbl('VAS_Showing', 'Showing') + ' ' + fmtNum(from) + '–' + fmtNum(to) + ' ' + lbl('VAS_Of', 'of') + ' ' + fmtNum(total));
+            $modalFootHelper.text(lbl('VAS_Showing', 'Showing') + ' ' + fmtNum(from) + '–' + fmtNum(to) + ' ' + lbl('VAS_Of', 'of') + ' ' + fmtNum(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of');
             var pageCount = Math.max(1, Math.ceil(total / modalState.pageSize));
-            $modalPageText.text(fmtNum(modalState.page + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + fmtNum(pageCount));
+            $modalPageText.text(fmtNum(modalState.page + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + fmtNum(pageCount)).attr('data-msgkey', 'VAS_Of');
             $modalPrev.prop('disabled', modalState.page <= 0);
             $modalNext.prop('disabled', modalState.page >= pageCount - 1);
         }
