@@ -245,6 +245,7 @@
                             related.push(toItem(list[i], false));
                         }
                     }
+                    scaleAccessoryQty();
                     filter = "all";
                     openDetail = -1;
                     mainDetailOpen = false;
@@ -261,8 +262,24 @@
                 RelatedProductType: d.RelatedProductType, RelatedType: d.RelatedType,
                 AttributeSetInstance_ID: d.AttributeSetInstance_ID || 0, UOM_ID: d.UOM_ID,
                 QtyEntered: num(d.QtyEntered) || 1, PriceStd: num(d.PriceStd), PriceList: num(d.PriceList),
-                selected: isMain || mandatory, mandatory: mandatory
+                selected: isMain || mandatory, mandatory: mandatory,
+                // VAI147 27 Nov 2026 - sales order accessories: the main product line, the accessory qty per main unit
+                // (related row Quantity), whether the user typed the qty, and the main line it belongs to once saved
+                isMain: isMain, PerQty: num(d.QtyEntered) || 1, qtyEdited: false, MainOrderLine_ID: 0
             };
+        };
+
+        // VAI147 27 Nov 2026 - an accessory (type C) defaults to its qty per main unit x main qty, until the user types a qty
+        function scaleAccessoryQty() {
+            if (mainItem == null) {
+                return;
+            }
+            for (var i = 0; i < related.length; i++) {
+                var it = related[i];
+                if (it.RelatedProductType == "C" && !it.qtyEdited && !it.MainOrderLine_ID) {
+                    it.QtyEntered = it.PerQty * (mainItem.QtyEntered || 1);
+                }
+            }
         };
 
         // New price after the unit or attribute of a line changed
@@ -551,7 +568,9 @@
                     Product_ID: lines[i].Product_ID, Product: lines[i].Product, Value: lines[i].Value,
                     AttributeSetInstance_ID: lines[i].AttributeSetInstance_ID, UOM_ID: lines[i].UOM_ID,
                     RelatedProductType: lines[i].RelatedProductType, RelatedType: lines[i].RelatedType,
-                    QtyEntered: lines[i].QtyEntered, PriceStd: lines[i].PriceStd, PriceList: lines[i].PriceList
+                    QtyEntered: lines[i].QtyEntered, PriceStd: lines[i].PriceStd, PriceList: lines[i].PriceList,
+                    // VAI147 27 Nov 2026 - the server links accessory lines to the main line saved in the same run
+                    IsMain: lines[i].isMain === true, MainOrderLine_ID: lines[i].MainOrderLine_ID || 0
                 });
             }
             setBusy(true);
@@ -581,7 +600,7 @@
                         showResult(res);
                         return;
                     }
-                    keepFailedLines(lines, failed);
+                    keepFailedLines(lines, failed, res.MainOrderLine_ID || 0);
                     showResult(res);
                 },
                 error: function () {
@@ -591,11 +610,19 @@
         };
 
         // After a partial save only the failed lines stay in the pop-up, so a retry does not add the others twice
-        function keepFailedLines(sent, failed) {
+        function keepFailedLines(sent, failed, savedMainLineId) {
             var failedItems = [];
             for (var i = 0; i < failed.length; i++) {
                 if (sent[failed[i].LineIndex]) {
                     failedItems.push(sent[failed[i].LineIndex]);
+                }
+            }
+            // VAI147 27 Nov 2026 - the main line is saved: a retried accessory still links to it
+            if (savedMainLineId > 0) {
+                for (var k = 0; k < failedItems.length; k++) {
+                    if (!failedItems[k].isMain && failedItems[k].RelatedProductType == "C") {
+                        failedItems[k].MainOrderLine_ID = savedMainLineId;
+                    }
                 }
             }
             if (failedItems.indexOf(mainItem) < 0) {
@@ -648,6 +675,9 @@
             $productArea.on("change", '[data-main="qty"]', function () {
                 mainItem.QtyEntered = fromInput($(this).val()) || 1;
                 $(this).val(toInput(mainItem.QtyEntered));
+                // VAI147 27 Nov 2026 - accessory qty follows the main qty
+                scaleAccessoryQty();
+                renderRows();
                 updateFooter();
             });
 
@@ -677,6 +707,7 @@
             $rows.on("change", "[data-qty]", function () {
                 var i = VIS.Utility.Util.getValueOfInt($(this).attr("data-qty"));
                 related[i].QtyEntered = fromInput($(this).val()) || 1;
+                related[i].qtyEdited = true; // VAI147 27 Nov 2026 - typed qty is kept when the main qty changes
                 $(this).val(toInput(related[i].QtyEntered));
                 $rows.find('[data-amt="' + i + '"]').text(money(related[i].QtyEntered * related[i].PriceStd));
                 updateFooter();

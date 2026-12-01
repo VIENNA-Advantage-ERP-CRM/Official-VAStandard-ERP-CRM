@@ -1297,6 +1297,11 @@ namespace VAdvantage.Model
                 // Added by Bharat on 05 Jan 2018 to set Values for Blanket Sales Order from Sales Quotation.
                 MDocType docType = new MDocType(GetCtx(), GetC_DocTypeTarget_ID(), Get_TrxName());
                 string docBaseType = docType.GetDocBaseType();
+
+                // VAI147: accessory lines point to their main line; the link is set again after all lines are copied
+                bool hasMainLink = fromLines.Length > 0 && fromLines[0].Get_ColumnIndex("VAS_MainOrderLine_ID") >= 0;
+                Dictionary<int, int> newLineIds = new Dictionary<int, int>();
+                List<KeyValuePair<int, int>> accessoryLinks = new List<KeyValuePair<int, int>>();
                 for (int i = 0; i < fromLines.Length; i++)
                 {
                     //issue JID_1474 If full quantity of any line is released from blanket order then system will not create that line in Release order
@@ -1389,8 +1394,24 @@ namespace VAdvantage.Model
 
                     //
                     line.SetProcessed(false);
+                    int oldMainLineId = 0;
+                    if (hasMainLink)
+                    {
+                        oldMainLineId = Util.GetValueOfInt(fromLines[i].Get_Value("VAS_MainOrderLine_ID"));
+                        line.Set_Value("VAS_MainOrderLine_ID", null);
+                    }
                     if (line.Save(Get_TrxName()))
+                    {
                         count++;
+                        if (hasMainLink)
+                        {
+                            newLineIds[fromLines[i].GetC_OrderLine_ID()] = line.GetC_OrderLine_ID();
+                            if (oldMainLineId > 0)
+                            {
+                                accessoryLinks.Add(new KeyValuePair<int, int>(line.GetC_OrderLine_ID(), oldMainLineId));
+                            }
+                        }
+                    }
                     //	Cross Link
                     if (counter)
                     {
@@ -1409,6 +1430,21 @@ namespace VAdvantage.Model
                 if (fromLines.Length != count)
                 {
                     log.Log(Level.SEVERE, "Line difference - From=" + fromLines.Length + " <> Saved=" + count);
+                }
+
+                // VAI147: link copied accessory lines to the copy of their main line (a main line not copied leaves the link empty)
+                foreach (KeyValuePair<int, int> link in accessoryLinks)
+                {
+                    int newMainLineId;
+                    if (newLineIds.TryGetValue(link.Value, out newMainLineId))
+                    {
+                        SqlParameter[] param = new SqlParameter[]
+                        {
+                            new SqlParameter("@main", newMainLineId),
+                            new SqlParameter("@line", link.Key)
+                        };
+                        DB.ExecuteQuery("UPDATE C_OrderLine SET VAS_MainOrderLine_ID=@main WHERE C_OrderLine_ID=@line", param, Get_Trx());
+                    }
                 }
 
                 if (!CalculateTaxTotal())   //	setTotals
@@ -3167,6 +3203,43 @@ namespace VAdvantage.Model
         }
 
         /// <summary>
+        /// VAI147 27 Nov 2026 - Line numbers of non-stocked lines without Main order line whose product is an
+        /// accessory (related type C) of the product of another line of this order
+        /// </summary>
+        /// <param name="lines">Lines of the order</param>
+        /// <returns>Line numbers, comma separated; empty when none</returns>
+        private string GetUnlinkedAccessoryLines(MOrderLine[] lines)
+        {
+            if (lines.Length == 0 || lines[0].Get_ColumnIndex("VAS_MainOrderLine_ID") < 0)
+            {
+                return "";
+            }
+            string sql = @"SELECT ol.Line FROM C_OrderLine ol
+                           INNER JOIN M_Product p ON (p.M_Product_ID=ol.M_Product_ID)
+                           WHERE ol.C_Order_ID=@orderId AND ol.IsActive='Y' AND p.IsStocked='N' AND ol.VAS_MainOrderLine_ID IS NULL
+                           AND EXISTS (SELECT 1 FROM C_OrderLine m
+                               INNER JOIN M_RelatedProduct rp ON (rp.M_Product_ID=m.M_Product_ID AND rp.RelatedProduct_ID=ol.M_Product_ID
+                               AND rp.RelatedProductType='C' AND rp.IsActive='Y')
+                               WHERE m.C_Order_ID=ol.C_Order_ID AND m.C_OrderLine_ID<>ol.C_OrderLine_ID AND m.IsActive='Y')
+                           ORDER BY ol.Line";
+            DataSet ds = DB.ExecuteDataset(sql, new SqlParameter[] { new SqlParameter("@orderId", GetC_Order_ID()) }, Get_Trx());
+            if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
+            {
+                return "";
+            }
+            StringBuilder lineNos = new StringBuilder();
+            foreach (DataRow dr in ds.Tables[0].Rows)
+            {
+                if (lineNos.Length > 0)
+                {
+                    lineNos.Append(", ");
+                }
+                lineNos.Append(Util.GetValueOfInt(dr["Line"]));
+            }
+            return lineNos.ToString();
+        }
+
+        /// <summary>
         /// Prepare Document
         /// </summary>
         /// <returns>new status (In Progress or Invalid)</returns>
@@ -3220,6 +3293,18 @@ namespace VAdvantage.Model
             {
                 _processMsg = "@NoLines@";
                 return DocActionVariables.STATUS_INVALID;
+            }
+
+            // VAI147 27 Nov 2026 - sales order accessories (S7): a non-stocked accessory of a main product on this
+            // order needs its Main order line, otherwise the production order cannot find the stock item
+            if (IsSOTrx() && !IsReturnTrx() && !IsSalesQuotation())
+            {
+                string unlinked = GetUnlinkedAccessoryLines(lines);
+                if (!string.IsNullOrEmpty(unlinked))
+                {
+                    _processMsg = Msg.GetMsg(GetCtx(), "VAS_AccessoryNeedsMainLine") + " " + unlinked;
+                    return DocActionVariables.STATUS_INVALID;
+                }
             }
 
             // In case of blanket transaction or sales quotation no need to  check curency conversion.
