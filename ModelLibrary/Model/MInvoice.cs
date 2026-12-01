@@ -43,6 +43,9 @@ namespace VAdvantage.Model
         private String _processMsg = null;
         /**	Just Prepared Flag			*/
         private bool _justPrepared = false;
+        /** Credit warning from PrepareIt (credit limit exceeded with a non-blocking Credit Validation such as
+            Warning on All, or customer on Credit Watch); shown after Prepare and with the completion message */
+        private String _creditWarning = null;
 
         /** Lookups that give the same answer for every line of this invoice (used by the MInvoiceLine save hooks) */
         private Dictionary<string, object> _lineLookupCache = null;
@@ -3040,7 +3043,8 @@ namespace VAdvantage.Model
             }
 
 
-            //	Credit Status check only in case of AR Invoice 
+            //	Credit Status check only in case of AR Invoice
+            _creditWarning = null;
             if (IsSOTrx() && !IsReversal() && !IsReturnTrx())
             {
                 bool checkCreditStatus = true;
@@ -3146,6 +3150,18 @@ namespace VAdvantage.Model
                             }
                         }
                     }
+
+                    // Not blocked: keep the warning so the user sees it (it was dropped before, so an invoice over
+                    // the credit limit with Credit Validation "Warning on All" completed with no message).
+                    if (!crdAll && !String.IsNullOrEmpty(retMsg))
+                        _creditWarning = retMsg;
+                    // Within the limit, but the customer (or location, per Credit Status Setting On) has Credit Status
+                    // "Credit Watch": the open balance is above the Credit Watch % of the credit limit (90 % when empty).
+                    // Not a block - only the same notice BeforeSave shows (VIS_BPCreditWatch), so Prepare / Complete
+                    // tell the user as well. The status is the one stored on the business partner (MBPartner
+                    // .SetSOCreditStatus), not recalculated here.
+                    else if (crdAll && bp.IsCreditWatch(GetC_BPartner_Location_ID()))
+                        _creditWarning = Msg.GetMsg(GetCtx(), "VIS_BPCreditWatch");
                 }
             }
 
@@ -3179,6 +3195,9 @@ namespace VAdvantage.Model
             _justPrepared = true;
             if (!DOCACTION_Complete.Equals(GetDocAction()))
                 SetDocAction(DOCACTION_Complete);
+            // Credit warning (non-blocking) is the Prepare message; CompleteIt adds it to its own message.
+            if (!String.IsNullOrEmpty(_creditWarning))
+                _processMsg = _creditWarning;
             return DocActionVariables.STATUS_INPROGRESS;
         }
 
@@ -6219,6 +6238,9 @@ namespace VAdvantage.Model
                 log.Info(timeEstimation + " - " + GetDocumentNo());
 
                 _processMsg = Info.ToString().Trim();
+                // Credit warning from PrepareIt (limit exceeded with Warning on All, or Credit Watch) - completed, but say so
+                if (!String.IsNullOrEmpty(_creditWarning))
+                    _processMsg = String.IsNullOrEmpty(_processMsg) ? _creditWarning : _processMsg + " - " + _creditWarning;
                 SetProcessed(true);
                 SetDocAction(DOCACTION_Close);
             }
