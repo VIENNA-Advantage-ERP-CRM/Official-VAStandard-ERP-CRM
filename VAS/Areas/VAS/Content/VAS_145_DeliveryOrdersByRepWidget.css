@@ -3,7 +3,8 @@
    drill-down modal. Widget size: 4 columns x 2 rows (the dashboard grid owns
    the outer size). Internals in em on the widget root anchor; the modal is
    fixed rem chrome; borders/radii/shadows px. Status colors: In Progress
-   #0083DA, Draft #C9D4DD, Completed #20A464, Voided #D14545. */
+   #0083DA, Draft #C9D4DD, Completed #20A464, Closed #5B5FC7, Voided #D14545,
+   Reversed #E08A00. */
 
 .MPC-dor-root {
     width: 100%;
@@ -251,6 +252,9 @@
 .MPC-dor-seg-draft { background: #C9D4DD; }
 .MPC-dor-seg-completed { background: #20A464; }
 .MPC-dor-seg-voided { background: #D14545; }
+/* VAS163 2026-11-30: Sr 75/78 own colours for Closed (indigo) and Reversed (amber). */
+.MPC-dor-seg-closed { background: #5B5FC7; }
+.MPC-dor-seg-reversed { background: #E08A00; }
 
 .MPC-dor-mix-total {
     font-weight: 700;
@@ -554,6 +558,11 @@
 .MPC-dor-st-completed .MPC-dor-dot { background: #20A464; }
 .MPC-dor-st-voided { background: #FBEAEA; color: #A33F3F; }
 .MPC-dor-st-voided .MPC-dor-dot { background: #D14545; }
+/* VAS163 2026-11-30: Sr 75/78 Closed and Reversed status chips. */
+.MPC-dor-st-closed { background: #ECECFA; color: #3F43A8; }
+.MPC-dor-st-closed .MPC-dor-dot { background: #5B5FC7; }
+.MPC-dor-st-reversed { background: #FDF1DF; color: #8A5300; }
+.MPC-dor-st-reversed .MPC-dor-dot { background: #E08A00; }
 
 /* Modal loading skeleton / states */
 .MPC-dor-m-skel-row {
@@ -596,27 +605,31 @@
     white-space: nowrap;
 }
 
+/* VAS163 2026-11-30: Sr 76 pop-up pager as big as the other DO widgets' pagers (VAS_154: 24 x 24 button,
+   14 px icon, .875em text at the 16 px base): the pager resets the footer's .6875em back to the overlay base
+   (1 / .6875 = 1.4545em), then 1.5em buttons, .875em icons and .875em text (was 12 px / 11 px / 8.25 px). */
 .MPC-dor-m-pager {
     display: flex;
     align-items: center;
-    gap: 0.4em;
+    gap: 0.5em;
     flex-shrink: 0;
+    font-size: 1.4545em;
 }
 
 .MPC-dor-m-foot .MPC-dor-pgbtn {
-    width: 1.1em;
-    height: 1.1em;
-    border-radius: 0.4em;
+    width: 1.5em;
+    height: 1.5em;
+    border-radius: 0.375em;
 }
 
 .MPC-dor-m-foot .MPC-dor-pgbtn svg {
-    width: 0.65em;
-    height: 0.65em;
+    width: 0.875em;
+    height: 0.875em;
 }
 
 .MPC-dor-m-pgtext {
     font-weight: 500;
-    font-size: 0.75em;
+    font-size: 0.875em;
     font-variant-numeric: tabular-nums;
     color: #102C3F;
 }

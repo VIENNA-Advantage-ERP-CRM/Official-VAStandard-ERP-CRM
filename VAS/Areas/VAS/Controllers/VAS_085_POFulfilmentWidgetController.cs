@@ -29,6 +29,9 @@ namespace VIS.Controllers
     ///              the PO line, net of completed vendor returns, instead of C_OrderLine.QtyDelivered
     ///              (match-driven: capped at the invoiced qty when the invoice came first, and not
     ///              reduced by vendor returns). Per line: LEAST(GREATEST(received - returned, 0), ordered).
+    ///   VAS163     2026-11-30 Completed POs only (closed left out), Item product lines only (no service /
+    ///              other product types, no charge lines), month of a line = its promise date (line, else
+    ///              PO) - same filters for the current and the previous month; previous month % returned.
     /// </summary>
     public class VAS_085_POFulfilmentWidgetController : Controller
     {
@@ -61,15 +64,18 @@ namespace VIS.Controllers
             DateTime previousStart = currentStart.AddMonths(-1);
             DateTime previousEndNext = currentStart;
 
-            /* Closing a PO (MOrder.CloseIt) rewrites QtyOrdered to QtyDelivered and parks the
-               short-received rest in QtyLostSales, so a closed PO read as 100% fulfilled whatever
-               was actually received. The quantity originally ordered is QtyOrdered + QtyLostSales
-               on a closed PO (void is excluded by the DocStatus filter). */
-            string orderedQty = "(COALESCE(OrdLine.QtyOrdered, 0) + CASE WHEN Ord.DocStatus = 'CL' THEN COALESCE(OrdLine.QtyLostSales, 0) ELSE 0 END)";
+            /* VAS163 2026-11-30: PO Fulfilment % retest - only Completed POs are counted (closed POs are
+               left out), so the ordered quantity is the line's QtyOrdered. */
+            string orderedQty = "COALESCE(OrdLine.QtyOrdered, 0)";
 
-            /* The PO lines in scope (single WHERE, so MRole is applied here, before the wrapping). */
+            /* The PO lines in scope (single WHERE, so MRole is applied here, before the wrapping).
+               VAS163 2026-11-30: PO Fulfilment % retest - formula: received qty / ordered qty x 100 over the
+               lines of Completed POs with an Item product (service / other product types and charge lines
+               are left out), each line in the month of its promise date (line DatePromised, else the PO's) -
+               the same filters for the current and the previous month. The column keeps the name
+               DateOrdered so the outer query is unchanged. */
             string poLines = @"
-                SELECT Ord.DateOrdered, OrdLine.C_OrderLine_ID, " + orderedQty + @" AS OrderedQty
+                SELECT COALESCE(OrdLine.DatePromised, Ord.DatePromised, Ord.DateOrdered) AS DateOrdered, OrdLine.C_OrderLine_ID, " + orderedQty + @" AS OrderedQty
                 FROM C_Order Ord
                 INNER JOIN C_OrderLine OrdLine ON (OrdLine.C_Order_ID=Ord.C_Order_ID)
                 INNER JOIN M_Product Product ON (Product.M_Product_ID=OrdLine.M_Product_ID)
@@ -78,10 +84,11 @@ namespace VIS.Controllers
                   AND Ord.IsSOTrx='N'
                   AND COALESCE(Ord.IsReturnTrx, 'N')='N'
                   AND COALESCE(Ord.IsBlanketTrx, 'N')='N'
-                  AND Ord.DocStatus IN ('CO', 'CL')
-                  AND Product.ProductType='I'
-                  AND Ord.DateOrdered >= @RangeStart
-                  AND Ord.DateOrdered < @RangeEndNext";
+                  AND Ord.DocStatus = 'CO'
+                  AND OrdLine.M_Product_ID > 0
+                  AND Product.ProductType = 'I'
+                  AND COALESCE(OrdLine.DatePromised, Ord.DatePromised, Ord.DateOrdered) >= @RangeStart
+                  AND COALESCE(OrdLine.DatePromised, Ord.DatePromised, Ord.DateOrdered) < @RangeEndNext";
 
             poLines = MRole.GetDefault(ctx).AddAccessSQL(poLines, "Ord", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -154,6 +161,9 @@ namespace VIS.Controllers
                 var result = new
                 {
                     currentPercent = currentPercent,
+                    // VAS163 2026-11-30: previous month % shown on the card ("Oct: 56.9%"); month as yyyy-MM-01
+                    previousPercent = previousPercent,
+                    previousMonth = previousStart.ToString("yyyy-MM-01", System.Globalization.CultureInfo.InvariantCulture),
                     changePercent = Math.Round(currentPercent - previousPercent, 1, MidpointRounding.AwayFromZero)
                 };
 

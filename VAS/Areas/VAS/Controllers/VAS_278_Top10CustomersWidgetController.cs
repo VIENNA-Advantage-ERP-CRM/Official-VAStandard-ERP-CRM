@@ -484,7 +484,7 @@ namespace VAS.Controllers
             // Null (never 0%) when there is nothing to judge yet.
             int judgedCount = onTimeCount + delayedCount;
             result.OnTimePercent = judgedCount > 0
-                ? (decimal?)Math.Round((onTimeCount * 100m) / judgedCount, 1)
+                ? (decimal?)Math.Round((onTimeCount * 100m) / judgedCount, 2) // VAS163 2026-11-30: Sr 311 2 decimals
                 : null;
 
             return result;

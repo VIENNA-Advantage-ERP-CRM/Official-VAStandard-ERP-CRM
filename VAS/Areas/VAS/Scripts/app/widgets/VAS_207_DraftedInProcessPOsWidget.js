@@ -4,6 +4,7 @@
  *               Read-only 3x1 glass KPI tile with drill-down modal work queue for
  *               Drafted ('DR') and In Progress ('IP') Purchase Orders.
  * Prefix      : VAS_207_
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  *
  * Summary Message Table:
  *  #  | Current Text                         | Message Key
@@ -166,8 +167,8 @@
             var titleText = lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs");
 
             $card = $(
-                '<button type="button" class="vas-207-card vas-207-border-info" aria-label="' + esc(titleText) + '">' +
-                    '<p class="vas-207-title">' + esc(titleText) + '</p>' +
+                '<button type="button" class="vas-207-card vas-207-border-info" data-msgkey="VAS_207_DraftedInProcessPOs" aria-label="' + esc(titleText) + '">' +
+                    '<p class="vas-207-title" data-msgkey="VAS_207_DraftedInProcessPOs">' + esc(titleText) + '</p>' +
                     '<div class="vas-207-kpi-row">' +
                         '<div class="vas-207-kpi-left">' +
                             '<p class="vas-207-kpi-val vas-207-val-info">—</p>' +
@@ -176,7 +177,7 @@
                         '<div class="vas-207-kpi-side">' +
                             // VAS163 2026-11-25: Sr 198 hyphen (not a dot) between the Drafted and In-Progress counts
                             '<div class="vas-207-side-v">— - —</div>' +
-                            '<div class="vas-207-side-l">' +
+                            '<div class="vas-207-side-l" data-msgkey="VAS_Drafted, VAS_207_InProgress">' +
                                 esc(lbl("VAS_Drafted", "drafted")) + ' -<br/>' +
                                 esc(lbl("VAS_207_InProgress", "in process")) +
                             '</div>' +
@@ -257,15 +258,24 @@
 
             if ($kpiMeta) {
                 var metaFormatted = formatCurrency(totalVal, sym, iso);
-                $kpiMeta.text(metaFormatted);
+                $kpiMeta.text(metaFormatted).removeAttr('data-msgkey');
                 $kpiMeta.attr('title', metaFormatted);
             }
 
             if ($kpiSplit) {
-                // VAS163 2026-11-25: Sr 198 hyphen (not a dot) between the Drafted and In-Progress counts
-                var splitText = formatNumber(drafted) + ' - ' + formatNumber(inProgress);
-                $kpiSplit.text(splitText);
-                $kpiSplit.attr('title', splitText);
+                // VAS163 2026-11-30: each status followed by its count, one per row, labels and counts aligned:
+                // "Drafted - 36" / "In Progress - 22" (as the Sales Order tile, Sr 310); replaces "36 - 22" over
+                // stacked labels. Same labels as the drill-down pop-up of this widget.
+                var draftedLabel = lbl("VAS_Drafted", "Drafted");
+                var inProgressLabel = lbl("VAS_207_InProgress", "In Progress");
+                if ($kpiSplitLabel) { $kpiSplitLabel.empty().removeAttr('data-msgkey'); }
+                $kpiSplit.removeAttr('title').html(
+                    '<span class="vas-207-st">' +
+                        '<span class="vas-207-st-l" data-msgkey="VAS_Drafted" title="' + esc(draftedLabel) + '">' + esc(draftedLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(drafted)) + '">' + esc(formatNumber(drafted)) + '</span>' +
+                        '<span class="vas-207-st-l" data-msgkey="VAS_207_InProgress" title="' + esc(inProgressLabel) + '">' + esc(inProgressLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(inProgress)) + '">' + esc(formatNumber(inProgress)) + '</span>' +
+                    '</span>');
             }
 
             if ($card) {
@@ -281,7 +291,7 @@
             }
             if ($kpiMeta) {
                 var errText = lbl("VAS_CouldntLoad", "Couldn't load data");
-                $kpiMeta.text(errText);
+                $kpiMeta.text(errText).attr("data-msgkey", "VAS_CouldntLoad");
                 $kpiMeta.attr('title', errText);
             }
             if ($kpiSplit) {
@@ -319,16 +329,16 @@
             var $header = $(
                 '<div class="vas-207-modal-header">' +
                     '<div class="vas-207-head-left">' +
-                        '<button type="button" class="vas-207-xbtn vas-207-mback" aria-label="' + esc(lbl("VAS_Back", "Back")) + '" style="display:none;">' +
+                        '<button type="button" class="vas-207-xbtn vas-207-mback" data-msgkey="VAS_Back" aria-label="' + esc(lbl("VAS_Back", "Back")) + '" style="display:none;">' +
                             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>' +
                         '</button>' +
                         '<div class="vas-207-htxt">' +
-                            '<h2 class="vas-207-mtitle">' + esc(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")) + '</h2>' +
+                            '<h2 class="vas-207-mtitle" data-msgkey="VAS_207_DraftedInProcessPOs">' + esc(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")) + '</h2>' +
                             '<div class="vas-207-msub">' + esc(formattedTotal) + '</div>' +
                         '</div>' +
                     '</div>' +
                     '<div class="vas-207-hact">' +
-                        '<button type="button" class="vas-207-xbtn vas-207-mclose" aria-label="' + esc(lbl("VAS_Close", "Close")) + '">' +
+                        '<button type="button" class="vas-207-xbtn vas-207-mclose" data-msgkey="VAS_Close" aria-label="' + esc(lbl("VAS_Close", "Close")) + '">' +
                             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
                         '</button>' +
                     '</div>' +
@@ -345,8 +355,8 @@
                 '<div class="vas-207-modal-foot">' +
                     '<span class="vas-207-foot-note"></span>' +
                     '<span>' +
-                        '<button type="button" class="vas-207-btn vas-207-back-btn" style="display:none;">' + esc(lbl("VAS_Back", "Back")) + '</button> ' +
-                        '<button type="button" class="vas-207-btn vas-207-close-btn">' + esc(lbl("VAS_Close", "Close")) + '</button>' +
+                        '<button type="button" class="vas-207-btn vas-207-back-btn" data-msgkey="VAS_Back" style="display:none;">' + esc(lbl("VAS_Back", "Back")) + '</button> ' +
+                        '<button type="button" class="vas-207-btn vas-207-close-btn" data-msgkey="VAS_Close">' + esc(lbl("VAS_Close", "Close")) + '</button>' +
                     '</span>' +
                 '</div>'
             );
@@ -408,7 +418,7 @@
                 .removeClass('vas-207-mtitle-link')
                 .removeAttr('title')
                 .off('click')
-                .text(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs"));
+                .text(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")).attr("data-msgkey", "VAS_207_DraftedInProcessPOs");
             $header.find('.vas-207-msub').text(formattedTotal);
 
             $body.empty();
@@ -417,19 +427,19 @@
             var $statStrip = $(
                 '<div class="vas-207-mstats">' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_207_TotalDocuments", "Total documents")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_207_TotalDocuments">' + esc(lbl("VAS_207_TotalDocuments", "Total documents")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.totalDocuments) + '">' + formatNumber(cachedData.totalDocuments) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Drafted", "Drafted")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Drafted">' + esc(lbl("VAS_Drafted", "Drafted")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.draftedCount) + '">' + formatNumber(cachedData.draftedCount) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_207_InProgress", "In Progress")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_207_InProgress">' + esc(lbl("VAS_207_InProgress", "In Progress")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.inProgressCount) + '">' + formatNumber(cachedData.inProgressCount) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Value", "Value")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Value">' + esc(lbl("VAS_Value", "Value")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + esc(formattedTotal) + '">' + esc(formattedTotal) + '</div>' +
                     '</div>' +
                 '</div>'
@@ -437,7 +447,7 @@
             $body.append($statStrip);
 
             // Section Header
-            $body.append('<div class="vas-207-msec">' + esc(lbl("VAS_207_Documents", "Documents")) + '</div>');
+            $body.append('<div class="vas-207-msec" data-msgkey="VAS_207_Documents">' + esc(lbl("VAS_207_Documents", "Documents")) + '</div>');
 
             // Table Wrapper
             var $tableWrap = $('<div class="vas-207-mtbl-wrap"></div>');
@@ -451,7 +461,7 @@
 
             var records = cachedData.records || [];
             if (records.length === 0) {
-                $tableWrap.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_207_NoDraftedInProcessPOs", "No drafted or in-process purchase orders found.")) + '</div>');
+                $tableWrap.html('<div class="vas-207-empty-msg" data-msgkey="VAS_207_NoDraftedInProcessPOs">' + esc(lbl("VAS_207_NoDraftedInProcessPOs", "No drafted or in-process purchase orders found.")) + '</div>');
                 return;
             }
 
@@ -470,13 +480,13 @@
             var $thead = $(
                 '<div class="vas-207-mrow vas-207-mhead">' +
                     '<span class="vas-207-cell vas-207-w-icon"></span>' +
-                    '<span class="vas-207-cell vas-207-w-pono" title="' + esc(lbl("VAS_PONo", "PO No")) + '">' + esc(lbl("VAS_PONo", "PO No")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-date" title="' + esc(lbl("VAS_PODate", "PO date")) + '">' + esc(lbl("VAS_PODate", "PO date")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-vendor" title="' + esc(lbl("VAS_Vendor", "Vendor")) + '">' + esc(lbl("VAS_Vendor", "Vendor")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-rep" title="' + esc(lbl("VAS_Representative", "Representative")) + '">' + esc(lbl("VAS_Representative", "Representative")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-lines vas-207-right" title="' + esc(lbl("VAS_Lines", "Lines")) + '">' + esc(lbl("VAS_Lines", "Lines")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-val vas-207-right" title="' + esc(lbl("VAS_Value", "Value")) + '">' + esc(lbl("VAS_Value", "Value")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-stage" title="' + esc(lbl("VAS_207_Stage", "Stage")) + '">' + esc(lbl("VAS_207_Stage", "Stage")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-pono" data-msgkey="VAS_PONo" title="' + esc(lbl("VAS_PONo", "PO No")) + '">' + esc(lbl("VAS_PONo", "PO No")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-date" data-msgkey="VAS_PODate" title="' + esc(lbl("VAS_PODate", "PO date")) + '">' + esc(lbl("VAS_PODate", "PO date")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-vendor" data-msgkey="VAS_Vendor" title="' + esc(lbl("VAS_Vendor", "Vendor")) + '">' + esc(lbl("VAS_Vendor", "Vendor")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-rep" data-msgkey="VAS_Representative" title="' + esc(lbl("VAS_Representative", "Representative")) + '">' + esc(lbl("VAS_Representative", "Representative")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-lines vas-207-right" data-msgkey="VAS_Lines" title="' + esc(lbl("VAS_Lines", "Lines")) + '">' + esc(lbl("VAS_Lines", "Lines")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-val vas-207-right" data-msgkey="VAS_Value" title="' + esc(lbl("VAS_Value", "Value")) + '">' + esc(lbl("VAS_Value", "Value")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-stage" data-msgkey="VAS_207_Stage" title="' + esc(lbl("VAS_207_Stage", "Stage")) + '">' + esc(lbl("VAS_207_Stage", "Stage")) + '</span>' +
                 '</div>'
             );
             $table.append($thead);
@@ -492,17 +502,18 @@
                 // visible in orange color") - was the neutral gray chip.
                 var stageChipClass = r.DocStatus === 'DR' ? 'vas-207-chip-orange' : 'vas-207-chip-prop';
                 var stageText = r.DocStatus === 'DR' ? lbl("VAS_Drafted", "Drafted") : lbl("VAS_207_InProgress", "In Progress");
+                var stageKey = r.DocStatus === 'DR' ? "VAS_Drafted" : "VAS_207_InProgress";
                 var formattedVal = formatCurrency(r.ConvertedValue, sym, iso);
 
                 var $row = $(
                     '<div class="vas-207-mrow vas-207-data-row">' +
                         '<span class="vas-207-cell vas-207-w-icon vas-207-center">' +
-                            '<button type="button" class="vas-207-iconbtn vas-207-lines-btn" data-id="' + r.PurchaseOrderId + '" title="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '" aria-label="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '">' +
+                            '<button type="button" class="vas-207-iconbtn vas-207-lines-btn" data-id="' + r.PurchaseOrderId + '" data-msgkey="VAS_207_ViewLines" title="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '" aria-label="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '">' +
                                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' +
                             '</button>' +
                         '</span>' +
                         '<span class="vas-207-cell vas-207-w-pono">' +
-                            '<button type="button" class="vas-207-lnk vas-207-pono-btn" data-id="' + r.PurchaseOrderId + '" title="' + esc(lbl("VAS_OpenRecord", "Open record") + ' ' + r.PurchaseOrderNumber) + '">' +
+                            '<button type="button" class="vas-207-lnk vas-207-pono-btn" data-id="' + r.PurchaseOrderId + '" data-msgkey="VAS_OpenRecord" title="' + esc(lbl("VAS_OpenRecord", "Open record") + ' ' + r.PurchaseOrderNumber) + '">' +
                                 esc(r.PurchaseOrderNumber) +
                             '</button>' +
                         '</span>' +
@@ -511,8 +522,8 @@
                         '<span class="vas-207-cell vas-207-w-rep vas-207-c-std" title="' + esc(r.RepresentativeName) + '">' + esc(r.RepresentativeName) + '</span>' +
                         '<span class="vas-207-cell vas-207-w-lines vas-207-right vas-207-c-std" title="' + formatNumber(r.LineCount) + '">' + formatNumber(r.LineCount) + '</span>' +
                         '<span class="vas-207-cell vas-207-w-val vas-207-right vas-207-c-emph" title="' + esc(formattedVal) + '">' + esc(formattedVal) + '</span>' +
-                        '<span class="vas-207-cell vas-207-w-stage" title="' + esc(stageText) + '">' +
-                            '<span class="vas-207-chip ' + stageChipClass + '">' + esc(stageText) + '</span>' +
+                        '<span class="vas-207-cell vas-207-w-stage" data-msgkey="' + stageKey + '" title="' + esc(stageText) + '">' +
+                            '<span class="vas-207-chip ' + stageChipClass + '" data-msgkey="' + stageKey + '">' + esc(stageText) + '</span>' +
                         '</span>' +
                     '</div>'
                 );
@@ -541,13 +552,13 @@
 
             var $tfoot = $(
                 '<div class="vas-207-mtfoot">' +
-                    '<span class="vas-207-helper">' + esc(helperText) + '</span>' +
+                    '<span class="vas-207-helper" data-msgkey="VAS_Showing, VAS_Of, VAS_207_NewestFirst">' + esc(helperText) + '</span>' +
                     '<span class="vas-207-pager">' +
-                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (modalCurrentPage === 0 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
+                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (modalCurrentPage === 0 ? 'disabled' : '') + ' data-msgkey="VAS_207_Previous" aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                         '</button>' +
-                        '<span class="vas-207-ptxt">' + (modalCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
-                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (modalCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
+                        '<span class="vas-207-ptxt" data-msgkey="VAS_Of">' + (modalCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
+                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (modalCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' data-msgkey="VAS_207_Next" aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                         '</button>' +
                     '</span>' +
@@ -595,7 +606,7 @@
             var iso = cachedData.currencyIso || '';
             var formattedVal = formatCurrency(poRec.ConvertedValue, sym, iso);
 
-            $header.find('.vas-207-mtitle').text(lbl("VAS_Lines", "Lines") + ' · ' + poRec.PurchaseOrderNumber);
+            $header.find('.vas-207-mtitle').text(lbl("VAS_Lines", "Lines") + ' · ' + poRec.PurchaseOrderNumber).attr("data-msgkey", "VAS_Lines");
             $header.find('.vas-207-msub').text(poRec.VendorName + ' · ' + formatIsoDate(poRec.OrderDate) + ' · ' + poRec.DocStatusName);
 
             $body.empty();
@@ -616,14 +627,14 @@
                     }
 
                     if (!data || data.error) {
-                        $body.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
+                        $body.html('<div class="vas-207-empty-msg" data-msgkey="VAS_CouldntLoad">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
                         return;
                     }
 
                     renderLinesContent(poRec, data.lines || [], $dialog, $header, $body, $foot);
                 },
                 error: function () {
-                    $body.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
+                    $body.html('<div class="vas-207-empty-msg" data-msgkey="VAS_CouldntLoad">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
                 }
             });
         }
@@ -661,7 +672,7 @@
             // verbatim. Its "open record" click-through now lives on the header title itself.
             $header.find('.vas-207-mtitle')
                 .addClass('vas-207-mtitle-link')
-                .attr('title', lbl("VAS_OpenRecord", "Open record"))
+                .attr('title', lbl("VAS_OpenRecord", "Open record")).attr("data-msgkey", "VAS_Lines, VAS_OpenRecord")
                 .off('click')
                 .on('click', function () { openPurchaseOrderRecord(poRec.PurchaseOrderId); });
 
@@ -669,19 +680,19 @@
             var $statStrip = $(
                 '<div class="vas-207-mstats">' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Lines", "Lines")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Lines">' + esc(lbl("VAS_Lines", "Lines")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(lines.length) + '">' + formatNumber(lines.length) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Value", "PO value")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Value">' + esc(lbl("VAS_Value", "PO value")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + esc(formattedVal) + '">' + esc(formattedVal) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_QtyOrdered", "Qty ordered")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_QtyOrdered">' + esc(lbl("VAS_QtyOrdered", "Qty ordered")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(totalOrderedQty) + '">' + formatNumber(totalOrderedQty) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_QtyPending", "Qty pending")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_QtyPending">' + esc(lbl("VAS_QtyPending", "Qty pending")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(totalPendingQty) + '">' + formatNumber(totalPendingQty) + '</div>' +
                     '</div>' +
                 '</div>'
@@ -689,7 +700,7 @@
             $body.append($statStrip);
 
             // Section
-            $body.append('<div class="vas-207-msec">' + esc(lbl("VAS_207_POLines", "Purchase order lines")) + '</div>');
+            $body.append('<div class="vas-207-msec" data-msgkey="VAS_207_POLines">' + esc(lbl("VAS_207_POLines", "Purchase order lines")) + '</div>');
 
             // Table
             var $tableWrap = $('<div class="vas-207-mtbl-wrap"></div>');
@@ -705,7 +716,7 @@
             linesRefit = function () { renderLinesTableRows(poRec, lines, $tableWrap, 0); };
 
             if (!lines || lines.length === 0) {
-                $tableWrap.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_207_NoRecordsFound", "No line items found.")) + '</div>');
+                $tableWrap.html('<div class="vas-207-empty-msg" data-msgkey="VAS_207_NoRecordsFound">' + esc(lbl("VAS_207_NoRecordsFound", "No line items found.")) + '</div>');
                 return;
             }
 
@@ -724,15 +735,15 @@
             var $thead = $(
                 '<div class="vas-207-mrow vas-207-mhead vas-207-lines-head">' +
                     '<span class="vas-207-cell vas-207-lh-num vas-207-right" title="#">#</span>' +
-                    '<span class="vas-207-cell vas-207-lh-prod" title="' + esc(lbl("VAS_Product", "Product")) + '">' + esc(lbl("VAS_Product", "Product")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-attr" title="' + esc(lbl("VAS_Attribute", "Attribute")) + '">' + esc(lbl("VAS_Attribute", "Attribute")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-uom" title="' + esc(lbl("VAS_UOM", "UoM")) + '">' + esc(lbl("VAS_UOM", "UoM")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-ord vas-207-right" title="' + esc(lbl("VAS_Ordered", "Ordered")) + '">' + esc(lbl("VAS_Ordered", "Ordered")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-rec vas-207-right" title="' + esc(lbl("VAS_Received", "Received")) + '">' + esc(lbl("VAS_Received", "Received")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-pend vas-207-right" title="' + esc(lbl("VAS_Pending", "Pending")) + '">' + esc(lbl("VAS_Pending", "Pending")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-rate vas-207-right" title="' + esc(lbl("VAS_Rate", "Rate")) + '">' + esc(lbl("VAS_Rate", "Rate")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-amt vas-207-right" title="' + esc(lbl("VAS_Amount", "Amount")) + '">' + esc(lbl("VAS_Amount", "Amount")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-stat" title="' + esc(lbl("VAS_LineStatus", "Line status")) + '">' + esc(lbl("VAS_LineStatus", "Line status")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-prod" data-msgkey="VAS_Product" title="' + esc(lbl("VAS_Product", "Product")) + '">' + esc(lbl("VAS_Product", "Product")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-attr" data-msgkey="VAS_Attribute" title="' + esc(lbl("VAS_Attribute", "Attribute")) + '">' + esc(lbl("VAS_Attribute", "Attribute")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-uom" data-msgkey="VAS_UOM" title="' + esc(lbl("VAS_UOM", "UoM")) + '">' + esc(lbl("VAS_UOM", "UoM")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-ord vas-207-right" data-msgkey="VAS_Ordered" title="' + esc(lbl("VAS_Ordered", "Ordered")) + '">' + esc(lbl("VAS_Ordered", "Ordered")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-rec vas-207-right" data-msgkey="VAS_Received" title="' + esc(lbl("VAS_Received", "Received")) + '">' + esc(lbl("VAS_Received", "Received")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-pend vas-207-right" data-msgkey="VAS_Pending" title="' + esc(lbl("VAS_Pending", "Pending")) + '">' + esc(lbl("VAS_Pending", "Pending")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-rate vas-207-right" data-msgkey="VAS_Rate" title="' + esc(lbl("VAS_Rate", "Rate")) + '">' + esc(lbl("VAS_Rate", "Rate")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-amt vas-207-right" data-msgkey="VAS_Amount" title="' + esc(lbl("VAS_Amount", "Amount")) + '">' + esc(lbl("VAS_Amount", "Amount")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-stat" data-msgkey="VAS_LineStatus" title="' + esc(lbl("VAS_LineStatus", "Line status")) + '">' + esc(lbl("VAS_LineStatus", "Line status")) + '</span>' +
                 '</div>'
             );
             $table.append($thead);
@@ -781,13 +792,13 @@
 
             var $tfoot = $(
                 '<div class="vas-207-mtfoot">' +
-                    '<span class="vas-207-helper">' + esc(helperText) + '</span>' +
+                    '<span class="vas-207-helper" data-msgkey="VAS_Showing, VAS_Of, VAS_LinesOf">' + esc(helperText) + '</span>' +
                     '<span class="vas-207-pager">' +
-                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (linesCurrentPage === 0 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
+                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (linesCurrentPage === 0 ? 'disabled' : '') + ' data-msgkey="VAS_207_Previous" aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                         '</button>' +
-                        '<span class="vas-207-ptxt">' + (linesCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
-                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (linesCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
+                        '<span class="vas-207-ptxt" data-msgkey="VAS_Of">' + (linesCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
+                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (linesCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' data-msgkey="VAS_207_Next" aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                         '</button>' +
                     '</span>' +

@@ -134,6 +134,31 @@
     margin-top: 2px;
 }
 
+/* VAS163 2026-11-30: "Drafted - 36" / "In Progress - 22": label, hyphen and count in aligned columns (as VAS_272) */
+.vas-207-st {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    align-items: baseline;
+    column-gap: .75em;
+    row-gap: .15em;
+    text-align: left;
+}
+
+.vas-207-st-l,
+.vas-207-st-s {
+    font-size: .5em;
+    font-weight: 400;
+    color: #5F7283;
+    white-space: nowrap;
+}
+
+.vas-207-st-n {
+    color: #0083DA;
+    font-weight: 700;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Busy Overlay ---------- */
 .vas-207-busy {
     position: absolute;

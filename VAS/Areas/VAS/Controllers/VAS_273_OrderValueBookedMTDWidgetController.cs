@@ -406,7 +406,7 @@ namespace VAS.Controllers
             result.PreviousOrderValue = previousValue;
             if (previousValue > 0)
             {
-                result.MomPercent = Math.Round(((result.OrderValue - previousValue) / previousValue) * 100m, 1);
+                result.MomPercent = Math.Round(((result.OrderValue - previousValue) / previousValue) * 100m, 2); // VAS163 2026-11-30: Sr 311 2 decimals
             }
         }
 

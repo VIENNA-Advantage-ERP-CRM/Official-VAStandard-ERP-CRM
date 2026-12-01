@@ -62,6 +62,7 @@
  * 34 | Select an Actual Value for at least one quality parameter. | VAS_155_WC_QcSelectValue (new)
  * Backend (Sr 62) - VAS_155_WaitingConfirmationWidget/GetLineQualityParameters
  *                   VAS_155_WaitingConfirmationWidget/SaveLineQualityParameters
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -151,6 +152,32 @@
             return node;
         }
 
+        // VAS163 2026-12-01: message key of a runtime error / info text built from one of these keys (the text itself,
+        // or the text followed by a value); '' for a server message. [key, fallback] as passed to lbl() where it is shown.
+        var RUNTIME_MSG_KEYS = [['VAS_155_WC_NotFound', 'Not found.'], ['VAS_155_WC_SaveFailed', 'Save failed.'],
+            ['VAS_155_WC_QcSelectValue', 'Select an Actual Value for at least one quality parameter.'],
+            ['VAS_155_WC_QtyPrecision', 'Quantity exceeds the decimal places allowed for this UOM:'],
+            ['VAS_155_WC_InvalidConfirmedQty', 'Confirmed quantity must be zero or a positive number.'],
+            ['VAS_155_WC_InvalidScrappedQty', 'Scrapped quantity must be zero or a positive number.'],
+            ['VAS_090_ConfirmedAboveTarget', 'Confirmed Quantity cannot be greater than Target Quantity.'],
+            ['VAS_090_ScrappedAboveTarget', 'Scrapped Quantity cannot be greater than Target Quantity.'],
+            ['VAS_172_ConfScrapExceedsTarget', 'Quantity should not be greater than Target Quantity']];
+        function msgKeyOf(text) {
+            text = String(text || '');
+            for (var i = 0; i < RUNTIME_MSG_KEYS.length; i++) {
+                var m = lbl(RUNTIME_MSG_KEYS[i][0], RUNTIME_MSG_KEYS[i][1]);
+                if (m && (text === m || text.indexOf(m + ' ') === 0)) { return RUNTIME_MSG_KEYS[i][0]; }
+            }
+            return '';
+        }
+
+        // VAS163 2026-12-01: a select's title shows its selected option's text, so it carries that option's key.
+        function syncSelectKey(sel) {
+            var opt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+            var key = opt ? opt.getAttribute('data-msgkey') : null;
+            if (key) { sel.setAttribute('data-msgkey', key); } else { sel.removeAttribute('data-msgkey'); }
+        }
+
         // VAS163 2026-11-27: Sr 51 open the Delivery Order record (copied from VAS_145 / VAS_288 openRecordInWindow).
         var ZOOM_WINDOW_NAME_NEW = 'VAS_DeliveryOrder';
         var ZOOM_WINDOW_NAME_OLD = 'Shipment (Customer)';
@@ -170,6 +197,30 @@
             if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
             VAS.ZoomUtil.zoomToRecord('M_InOut_ID', recordId, doWindowId, ZOOM_WINDOW_NAME_NEW, ZOOM_WINDOW_NAME_OLD)
                 .done(function (id) { if (id > 0) { doWindowId = id; } });
+        }
+
+        /* VAS163 2026-11-30: Sr 81 open the Ship/Receipt Confirm record (M_InOutConfirm). The widget's host is the
+           Delivery Order window, so a TabWhereClause would requery the DO tab: the confirmation always opens in its
+           own window through VAS.ZoomUtil (VAS_ShipReceiptConfirm, else Ship/Receipt Confirm). Window id cached. */
+        var CONFIRM_ZOOM_WINDOW_NAME_NEW = 'VAS_ShipReceiptConfirm';
+        var CONFIRM_ZOOM_WINDOW_NAME_OLD = 'Ship/Receipt Confirm';
+        var confirmWindowId = 0;
+        function openConfirmationRecord(confirmId) {
+            var recordId = Number(confirmId || 0);
+            if (recordId <= 0) { return; }
+            if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+            try {
+                VAS.ZoomUtil.zoomToRecord('M_InOutConfirm_ID', recordId, confirmWindowId, CONFIRM_ZOOM_WINDOW_NAME_NEW, CONFIRM_ZOOM_WINDOW_NAME_OLD)
+                    .done(function (id) { if (id > 0) { confirmWindowId = id; closeModal(); } });
+            } catch (e) { /* best-effort */ }
+        }
+
+        // VAS163 2026-11-30: Sr 81 confirmation number as a link (list row and pop-up title).
+        function confirmLink(confirmId, confirmNo) {
+            var link = el('a', 'MPC-wc-cfm-link', confirmNo || '');
+            link.href = 'javascript:void(0)';
+            link.setAttribute('data-id', Number(confirmId || 0));
+            return tip(link, confirmNo);
         }
 
         // VAS163 2026-11-27: Sr 57 number of decimals typed in a culture-neutral number string.
@@ -241,8 +292,8 @@
             var icon = el('span', 'MPC-wc-ico');
             icon.appendChild(svg('<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>'));
             var titles = el('div', 'MPC-wc-titles');
-            titles.appendChild(el('div', 'MPC-wc-title', lbl('VAS_155_WC_Title', 'Waiting Confirmation')));
-            titles.appendChild(el('div', 'MPC-wc-subtitle', lbl('VAS_155_WC_Subtitle', 'Drafted and in-progress delivery confirmations')));
+            titles.appendChild(keyed(el('div', 'MPC-wc-title', lbl('VAS_155_WC_Title', 'Waiting Confirmation')), 'VAS_155_WC_Title'));
+            titles.appendChild(keyed(el('div', 'MPC-wc-subtitle', lbl('VAS_155_WC_Subtitle', 'Drafted and in-progress delivery confirmations')), 'VAS_155_WC_Subtitle'));
             head.appendChild(icon);
             head.appendChild(titles);
 
@@ -285,8 +336,23 @@
                 var pageCount = Math.max(1, Math.ceil(state.items.length / ROWS_PER_PAGE));
                 if (state.page < pageCount - 1) { state.page++; renderRows(); }
             });
+            // VAS163 2026-11-30: Sr 81 the confirmation number opens the Ship/Receipt Confirm record;
+            // stopPropagation keeps the row's pop-up from opening as well.
+            $body.on('click.' + eventNamespace, '.MPC-wc-cfm-link', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openConfirmationRecord($(this).attr('data-id'));
+            });
             $body.on('click.' + eventNamespace, '.MPC-wc-datarow', function () {
                 openModal(Number($(this).attr('data-id')), this);
+            });
+            // VAS163 2026-11-30: Sr 81 keyboard for the row (now a div role="button"); a key on the link is left to it.
+            $body.on('keydown.' + eventNamespace, '.MPC-wc-datarow', function (e) {
+                if (e.target !== this) { return; }
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                    e.preventDefault();
+                    openModal(Number($(this).attr('data-id')), this);
+                }
             });
         }
 
@@ -296,7 +362,7 @@
 
             var $head = $('<div class="MPC-wc-m-head"></div>');
             $modalTitleGroup = $('<div class="MPC-wc-m-titlegroup"></div>');
-            $modalClose = $('<button type="button" class="MPC-wc-m-close"></button>').attr('aria-label', lbl('Close', 'Close'));
+            $modalClose = $('<button type="button" class="MPC-wc-m-close"></button>').attr('aria-label', lbl('Close', 'Close')).attr('data-msgkey', 'Close');
             $modalClose.append(svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'));
             $head.append($modalTitleGroup, $modalClose);
 
@@ -319,7 +385,7 @@
             }
             listRequest = (typeof AbortController !== 'undefined') ? new AbortController() : null;
 
-            showRowsMessage(lbl('VAS_155_WC_Loading', 'Loading confirmations...'));
+            showRowsMessage(lbl('VAS_155_WC_Loading', 'Loading confirmations...'), 'VAS_155_WC_Loading');
 
             var url = VIS.Application.contextUrl + 'VAS_155_WaitingConfirmationWidget/GetWaitingConfirmations';
             fetch(url, {
@@ -344,9 +410,9 @@
             var total = state.items.length;
 
             if (!total) {
-                $body.append(el('div', 'MPC-wc-state', lbl('VAS_155_WC_EmptyState', 'No drafted or in-progress confirmations')));
-                $footHelper.text('0');
-                $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1');
+                $body.append(keyed(el('div', 'MPC-wc-state', lbl('VAS_155_WC_EmptyState', 'No drafted or in-progress confirmations')), 'VAS_155_WC_EmptyState'));
+                $footHelper.text('0').removeAttr('data-msgkey');
+                $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1').attr('data-msgkey', 'VAS_Of');
                 $prevButton.prop('disabled', true);
                 $nextButton.prop('disabled', true);
                 return;
@@ -361,36 +427,42 @@
 
             var from = start + 1;
             var to = Math.min(total, start + ROWS_PER_PAGE);
-            $footHelper.text(lbl('VAS_Showing', 'Showing') + ' ' + formatQty(from) + '–' + formatQty(to) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(total)); // VAS163 2026-11-12: locale counts
-            $pageText.text(formatQty(state.page + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(pageCount));
+            $footHelper.text(lbl('VAS_Showing', 'Showing') + ' ' + formatQty(from) + '–' + formatQty(to) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of'); // VAS163 2026-11-12: locale counts
+            $pageText.text(formatQty(state.page + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(pageCount)).attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', state.page <= 0);
             $nextButton.prop('disabled', state.page >= pageCount - 1);
         }
 
         function buildRow(item) {
-            var row = el('button', 'MPC-wc-row MPC-wc-datarow');
-            row.type = 'button';
+            // VAS163 2026-11-30: Sr 81 the row is a div role="button" (a link may not sit inside a <button>).
+            var row = el('div', 'MPC-wc-row MPC-wc-datarow');
+            row.setAttribute('role', 'button');
+            row.setAttribute('tabindex', '0');
             row.setAttribute('data-id', item.confirmId);
 
             // VAS163 2026-11-27: Sr 48 every cell carries its full value as hover text.
-            row.appendChild(tip(el('span', 'MPC-wc-c-primary', item.confirmNo || ''), item.confirmNo));
+            // VAS163 2026-11-30: Sr 81 the confirmation number is a link to the Ship/Receipt Confirm record.
+            var primary = tip(el('span', 'MPC-wc-c-primary'), item.confirmNo);
+            primary.appendChild(confirmLink(item.confirmId, item.confirmNo));
+            row.appendChild(primary);
             row.appendChild(tip(el('span', 'MPC-wc-c-body', item.customer || ''), item.customer));
             var linesText = formatQty(item.lineCount);
             row.appendChild(tip(el('span', 'MPC-wc-c-body', linesText), linesText));
             var statusCell = el('span', 'MPC-wc-col-status');
             var pill = statusPill(item.status);
             tip(statusCell, pill.textContent);
+            keyed(statusCell, pill.getAttribute('data-msgkey')); // the cell's title is the pill's message
             statusCell.appendChild(pill);
             row.appendChild(statusCell);
 
             return row;
         }
 
-        function showRowsMessage(message) {
+        function showRowsMessage(message, msgKey) {
             $body.empty();
-            $body.append(el('div', 'MPC-wc-state', message));
-            $footHelper.text('');
-            $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1');
+            $body.append(keyed(el('div', 'MPC-wc-state', message), msgKey));
+            $footHelper.text('').removeAttr('data-msgkey');
+            $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1').attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', true);
             $nextButton.prop('disabled', true);
         }
@@ -398,14 +470,14 @@
         function showRowsError() {
             $body.empty();
             var wrap = el('div', 'MPC-wc-state');
-            wrap.appendChild(el('span', null, lbl('VAS_155_WC_LoadError', 'Unable to load confirmations')));
-            var retry = el('button', 'MPC-wc-retry', lbl('VAS_155_WC_Retry', 'Retry'));
+            wrap.appendChild(keyed(el('span', null, lbl('VAS_155_WC_LoadError', 'Unable to load confirmations')), 'VAS_155_WC_LoadError'));
+            var retry = keyed(el('button', 'MPC-wc-retry', lbl('VAS_155_WC_Retry', 'Retry')), 'VAS_155_WC_Retry');
             retry.type = 'button';
             retry.addEventListener('click', loadWidgetList);
             wrap.appendChild(retry);
             $body.append(wrap);
-            $footHelper.text('');
-            $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1');
+            $footHelper.text('').removeAttr('data-msgkey');
+            $pageText.text('1 ' + lbl('VAS_Of', 'of') + ' 1').attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', true);
             $nextButton.prop('disabled', true);
         }
@@ -420,7 +492,7 @@
             $overlay.addClass('MPC-wc-open').attr('aria-hidden', 'false');
             $('body').addClass('MPC-wc-body-lock');
 
-            showModalMessage(lbl('VAS_155_WC_Loading', 'Loading confirmations...'));
+            showModalMessage(lbl('VAS_155_WC_Loading', 'Loading confirmations...'), 'VAS_155_WC_Loading');
             loadConfirmationDetail();
 
             $modalClose.focus();
@@ -438,9 +510,9 @@
             lastFocusedEl = null;
         }
 
-        function showModalMessage(message) {
-            $modalTitleGroup.empty().append(el('span', 'MPC-wc-m-title', lbl('VAS_155_WC_Title', 'Waiting Confirmation')));
-            $modalBody.empty().append(el('div', 'MPC-wc-m-state', message));
+        function showModalMessage(message, msgKey) {
+            $modalTitleGroup.empty().append(keyed(el('span', 'MPC-wc-m-title', lbl('VAS_155_WC_Title', 'Waiting Confirmation')), 'VAS_155_WC_Title'));
+            $modalBody.empty().append(keyed(el('div', 'MPC-wc-m-state', message), msgKey));
             $modalFooter.empty().hide();
         }
 
@@ -459,7 +531,7 @@
             }).then(function (res) { return res.text(); }).then(function (text) {
                 var data = parseResponse(text);
                 if (!data || data.error || !data.header) {
-                    showModalMessage(lbl('VAS_155_WC_NotFound', 'Not found.'));
+                    showModalMessage(lbl('VAS_155_WC_NotFound', 'Not found.'), 'VAS_155_WC_NotFound');
                     return;
                 }
                 modalState.header = data.header;
@@ -484,7 +556,7 @@
                 renderModal();
             }).catch(function (err) {
                 if (err && err.name === 'AbortError') { return; }
-                showModalMessage(lbl('VAS_155_WC_NotFound', 'Not found.'));
+                showModalMessage(lbl('VAS_155_WC_NotFound', 'Not found.'), 'VAS_155_WC_NotFound');
             });
         }
 
@@ -497,7 +569,17 @@
         function renderDetailView() {
             var header = modalState.header;
             $modalTitleGroup.empty();
-            $modalTitleGroup.append(el('span', 'MPC-wc-m-title', (header.confirmNo || '') + ' - ' + (header.doNo || '')));
+            // VAS163 2026-11-30: Sr 81 the confirmation number in the title opens the Ship/Receipt Confirm record.
+            var titleNode = tip(el('span', 'MPC-wc-m-title'), (header.confirmNo || '') + ' - ' + (header.doNo || ''));
+            var titleLink = confirmLink(modalState.confirmId, header.confirmNo);
+            titleLink.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openConfirmationRecord(modalState.confirmId);
+            });
+            titleNode.appendChild(titleLink);
+            titleNode.appendChild(document.createTextNode(' - ' + (header.doNo || '')));
+            $modalTitleGroup.append(titleNode);
             $modalTitleGroup.append(statusPill(header.status));
 
             $modalBody.empty();
@@ -521,7 +603,7 @@
             fieldGrid.appendChild(fieldRO(lbl('VAS_155_WC_FieldDate', 'Movement Date'), formatDate(header.movementDate || header.confirmDate), 'VAS_155_WC_FieldDate'));
             $modalBody.append(fieldGrid);
 
-            $modalBody.append(el('div', 'MPC-wc-section-title', lbl('VAS_155_WC_LinesSectionTitle', 'Confirmation Lines')));
+            $modalBody.append(keyed(el('div', 'MPC-wc-section-title', lbl('VAS_155_WC_LinesSectionTitle', 'Confirmation Lines')), 'VAS_155_WC_LinesSectionTitle'));
 
             var lines = modalState.lines;
             var pageCount = Math.max(1, Math.ceil(lines.length / LINES_PER_PAGE));
@@ -539,14 +621,14 @@
                 var linePager = el('div', 'MPC-wc-line-pager');
                 var lFrom = start + 1;
                 var lTo = Math.min(lines.length, start + LINES_PER_PAGE);
-                linePager.appendChild(el('span', 'MPC-wc-helper', lbl('VAS_Showing', 'Showing') + ' ' + formatQty(lFrom) + '–' + formatQty(lTo) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(lines.length)));
+                linePager.appendChild(keyed(el('span', 'MPC-wc-helper', lbl('VAS_Showing', 'Showing') + ' ' + formatQty(lFrom) + '–' + formatQty(lTo) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(lines.length)), 'VAS_Showing, VAS_Of'));
                 var pagerBtns = el('span', 'MPC-wc-pager');
                 var lPrev = el('button', 'MPC-wc-pgbtn');
                 lPrev.type = 'button';
                 lPrev.appendChild(svg('<path d="m15 18-6-6 6-6"/>'));
                 lPrev.disabled = modalState.linePage <= 0;
                 lPrev.addEventListener('click', function () { if (modalState.linePage > 0) { modalState.linePage--; renderDetailView(); } });
-                var lPageText = el('span', 'MPC-wc-pgtext', formatQty(modalState.linePage + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(pageCount));
+                var lPageText = keyed(el('span', 'MPC-wc-pgtext', formatQty(modalState.linePage + 1) + ' ' + lbl('VAS_Of', 'of') + ' ' + formatQty(pageCount)), 'VAS_Of');
                 var lNext = el('button', 'MPC-wc-pgbtn');
                 lNext.type = 'button';
                 lNext.appendChild(svg('<path d="m9 18 6-6-6-6"/>'));
@@ -560,11 +642,11 @@
             }
 
             if (modalState.error) {
-                $modalBody.append(el('div', 'MPC-wc-m-error', modalState.error));
+                $modalBody.append(keyed(el('div', 'MPC-wc-m-error', modalState.error), msgKeyOf(modalState.error)));
             }
 
             $modalFooter.empty().show();
-            var disputeBtn = el('button', 'MPC-wc-btn MPC-wc-btn-dispute', lbl('VAS_155_WC_MarkInDispute', 'Mark In Dispute'));
+            var disputeBtn = keyed(el('button', 'MPC-wc-btn MPC-wc-btn-dispute', lbl('VAS_155_WC_MarkInDispute', 'Mark In Dispute')), 'VAS_155_WC_MarkInDispute');
             disputeBtn.type = 'button';
             disputeBtn.disabled = header.status === 'dispute' || modalState.saving;
             disputeBtn.addEventListener('click', markInDispute);
@@ -600,13 +682,14 @@
             row.setAttribute('data-idx', idx);
 
             var left = el('span', 'MPC-wc-line-left');
-            left.appendChild(el('span', 'MPC-wc-line-name', lbl('VAS_155_WC_LinePrefix', 'Line') + ' ' + line.lineNo));
+            left.appendChild(keyed(el('span', 'MPC-wc-line-name', lbl('VAS_155_WC_LinePrefix', 'Line') + ' ' + line.lineNo), 'VAS_155_WC_LinePrefix'));
             left.appendChild(tip(el('span', 'MPC-wc-line-meta', line.productName || ''), line.productName)); // VAS163 2026-11-27: Sr 48
 
             var right = el('span', 'MPC-wc-line-right');
             right.appendChild(el('span', 'MPC-wc-line-qty', formatQty(line.confirmedQty) + ' / ' + formatQty(line.targetQty)));
             var pill = el('span', 'MPC-wc-pill ' + (line.matched ? 'MPC-wc-pill-matched' : 'MPC-wc-pill-pending'),
                 lbl(line.matched ? 'VAS_155_WC_Matched' : 'VAS_155_WC_Pending', line.matched ? 'Matched' : 'Pending'));
+            keyed(pill, line.matched ? 'VAS_155_WC_Matched' : 'VAS_155_WC_Pending');
             right.appendChild(pill);
             right.appendChild(svg('<path d="m9 18 6-6-6-6"/>'));
 
@@ -654,7 +737,7 @@
             if (!line) { modalState.view = 'detail'; renderModal(); return; }
 
             $modalTitleGroup.empty();
-            $modalTitleGroup.append(el('span', 'MPC-wc-m-title', lbl('VAS_155_WC_ReviewLineTitle', 'Review Confirmation Line')));
+            $modalTitleGroup.append(keyed(el('span', 'MPC-wc-m-title', lbl('VAS_155_WC_ReviewLineTitle', 'Review Confirmation Line')), 'VAS_155_WC_ReviewLineTitle'));
 
             $modalBody.empty();
 
@@ -722,6 +805,7 @@
             }
             locatorSelect.value = String(draft.scrapLocatorId || 0);
             if (locatorSelect.selectedIndex >= 0) { tip(locatorSelect, locatorSelect.options[locatorSelect.selectedIndex].textContent); }
+            syncSelectKey(locatorSelect);
             locatorField.appendChild(locatorSelect);
             grid.appendChild(locatorField);
 
@@ -775,6 +859,8 @@
             function showQtyInfo(message) {
                 infoBox.textContent = message || '';
                 infoBox.style.display = message ? '' : 'none';
+                var infoKey = msgKeyOf(message);
+                if (infoKey) { infoBox.setAttribute('data-msgkey', infoKey); } else { infoBox.removeAttribute('data-msgkey'); }
             }
 
             // VAS163 2026-11-27: Sr 56 Difference = Target - Confirmed - Scrapped, recalculated live.
@@ -796,12 +882,13 @@
             locatorSelect.addEventListener('change', function () {
                 draft.scrapLocatorId = Number(locatorSelect.value) || 0;
                 locatorSelect.title = locatorSelect.selectedIndex >= 0 ? locatorSelect.options[locatorSelect.selectedIndex].textContent : '';
+                syncSelectKey(locatorSelect);
             });
             descArea.addEventListener('input', function () { draft.description = descArea.value; });
             updateDiff();
 
             if (modalState.error) {
-                $modalBody.append(el('div', 'MPC-wc-m-error', modalState.error));
+                $modalBody.append(keyed(el('div', 'MPC-wc-m-error', modalState.error), msgKeyOf(modalState.error)));
             }
 
             $modalFooter.empty().show();
@@ -932,9 +1019,11 @@
                     sel.value = String(r.draftValueId != null ? r.draftValueId : (r.actualValueId || 0));
                     if (sel.selectedIndex < 0) { sel.value = '0'; }
                     tip(sel, sel.options[sel.selectedIndex].textContent);
+                    syncSelectKey(sel);
                     sel.addEventListener('change', function () {
                         r.draftValueId = Number(sel.value) || 0;
                         sel.title = sel.options[sel.selectedIndex].textContent;
+                        syncSelectKey(sel);
                     });
                     sel.disabled = !!modalState.saving;
                     var cell = el('span', 'MPC-wc-qc-cell');
@@ -947,7 +1036,7 @@
             }
 
             if (modalState.error) {
-                $modalBody.append(el('div', 'MPC-wc-m-error', modalState.error));
+                $modalBody.append(keyed(el('div', 'MPC-wc-m-error', modalState.error), msgKeyOf(modalState.error)));
             }
 
             $modalFooter.empty().show();
