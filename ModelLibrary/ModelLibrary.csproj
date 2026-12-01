@@ -483,6 +483,7 @@
     <Compile Include="Model\MProductAttributeImage.cs" />
     <Compile Include="Model\MProductAttributes.cs" />
     <Compile Include="Model\MProductBOM.cs" />
+    <Compile Include="Model\MRelatedProduct.cs" />
     <Compile Include="Model\MProductCategory.cs" />
     <Compile Include="Model\MProductCategoryAcct.cs" />
     <Compile Include="Model\MProductContainer.cs" />
