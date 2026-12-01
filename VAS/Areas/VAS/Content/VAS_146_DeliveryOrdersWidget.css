@@ -111,29 +111,36 @@
     -moz-appearance: none !important;
     background-image: none !important;
     font-family: inherit;
-    font-size: 0.75em;
+    /* VAS163 2026-11-30: Sr 85 compact and left-aligned like the 27-Nov VAS_154 / VAS_145 selects
+       (was 0.75em, padding .35em .75em, text centred). */
+    font-size: 0.65em;
     font-weight: 500;
     color: #102C3F;
-    line-height: 1.2;
+    line-height: 1.1;
     background-color: #FFFFFF;
     border: 1px solid #D9E2EB;
     border-radius: 8px;
-    padding: 0.35em 0.75em;
+    padding: 0.2em 0.5em;
+    height: auto !important;
+    min-height: 0 !important;
     cursor: pointer;
     flex-shrink: 0;
-    text-align: center;
-    text-align-last: center;
+    text-align: left;
+    text-align: start;
+    text-align-last: left;
+    text-align-last: start;
     outline: none;
     box-sizing: border-box;
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+/* VAS163 2026-11-30: Sr 85 the selects size to their text (was min-width 7.5em / 5.2em). */
 .MPC-dow-month {
-    min-width: 7.5em;
+    min-width: 0;
 }
 
 .MPC-dow-year {
-    min-width: 5.2em;
+    min-width: 0;
 }
 
 .MPC-dow-select:hover {
@@ -237,6 +244,19 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* VAS163 2026-11-30: Sr 82 DO number link (list row and pop-up title) to the Delivery Order record. */
+.MPC-dow-do-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.MPC-dow-do-link:hover,
+.MPC-dow-do-link:focus {
+    color: #0083DA;
+    text-decoration: underline;
 }
 
 .MPC-dow-do-date {
@@ -516,15 +536,32 @@
 
 /* Item | [Attribute] | Qty | UOM | Locator - the Attribute column is shown
    only when some line has an attribute value (.MPC-dow-has-attr). */
+/* VAS163 2026-11-30: Sr 83 narrower Qty and UOM, wider Locator (was 1fr .45fr .45fr .6fr / with attribute
+   1fr .8fr .45fr .45fr .6fr, gap 1em), so the locator stays on one line. minmax(0, ..) keeps the columns aligned
+   when a cell is long (it ellipses instead of widening its track). */
 .MPC-dow-lrow {
     display: grid;
-    grid-template-columns: 1fr 0.45fr 0.45fr 0.6fr;
-    column-gap: 1em;
+    /* UOM wide enough for e.g. "MILLILITRE" (was cut at .3fr); Qty narrower, Attribute a little narrower */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.25fr) minmax(0, 0.45fr) minmax(0, 0.95fr);
+    column-gap: 0.75em;
     align-items: center;
 }
 
 .MPC-dow-m-lines.MPC-dow-has-attr .MPC-dow-lrow {
-    grid-template-columns: 1fr 0.8fr 0.45fr 0.45fr 0.6fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.25fr) minmax(0, 0.45fr) minmax(0, 0.95fr);
+}
+
+.MPC-dow-lhead span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.MPC-dow-l-loccell {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
 }
 
 .MPC-dow-m-lines:not(.MPC-dow-has-attr) .MPC-dow-l-attrcol {
@@ -583,6 +620,20 @@
     padding: 0.2em 0.5em;
     border-radius: 6px;
     font-variant-numeric: tabular-nums;
+    /* VAS163 2026-11-30: Sr 83 one line, ellipsis when longer than the column (full text in the title). */
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.MPC-dow-l-qty {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
 }
 
 .MPC-dow-m-state {

@@ -44,6 +44,8 @@ namespace VAS.Controllers
     /// Widget number 143.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-21 Created
+    ///   VAS163      2026-11-30 Sr 71-74 Source DO id per row, amounts without tax in the base currency,
+    ///                          coverage % (DO value) removed with the widget's progress bar.
     /// </summary>
     public class VAS_143_DOInvoicingWidgetController : Controller
     {
@@ -211,10 +213,12 @@ namespace VAS.Controllers
             // in the prompt's reference SQL is given a UNIQUE suffixed name here,
             // counted in the exact left-to-right order it appears below, with a
             // matching SqlParameter array (DB.ExecuteReader binds positionally).
+            // VAS163 2026-11-30: Sr 72/73 the invoice columns needed for the amount without tax in the base currency.
             string baseInvoiceSql = @"
-                    SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal,
+                    SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal, i.TotalLines,
                            i.VA009_OpenAmount, i.VA009_PaidAmount, i.IsPaid,
-                           i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID
+                           i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID,
+                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID
                     FROM C_Invoice i
                     JOIN C_DocType dt ON (dt.C_DocType_ID = i.C_DocType_ID AND dt.IsActive = 'Y')
                     WHERE i.IsActive = 'Y'
@@ -227,21 +231,11 @@ namespace VAS.Controllers
                       AND i.DateInvoiced <  @PeriodEnd1";
             baseInvoiceSql = MRole.GetDefault(ctx).AddAccessSQL(baseInvoiceSql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-11-30: Sr 74 the coverage bar (invoiced vs DO value) is removed, so the DO value is no
+            // longer derived from the lines; only the DO count of the period is needed (one row per DO header).
             string doLineValueSql = @"
-                    SELECT io.M_InOut_ID,
-                           SUM(
-                               COALESCE(iol.MovementQty, 0) *
-                               COALESCE(
-                                   ol.LineTotalAmt / NULLIF(ol.QtyOrdered, 0),
-                                   ol.LineNetAmt / NULLIF(ol.QtyOrdered, 0),
-                                   ol.PriceActual,
-                                   ol.PriceEntered,
-                                   0
-                               )
-                           ) AS DOValue
+                    SELECT io.M_InOut_ID
                     FROM M_InOut io
-                    LEFT JOIN M_InOutLine iol ON (iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')
-                    LEFT JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID AND ol.IsActive = 'Y')
                     WHERE io.IsActive = 'Y'
                       AND io.IsSOTrx = 'Y'
                       AND io.MovementType = 'C-'
@@ -250,13 +244,14 @@ namespace VAS.Controllers
                       AND io.MovementDate >= @PeriodStart1
                       AND io.MovementDate <  @PeriodEnd2";
             doLineValueSql = MRole.GetDefault(ctx).AddAccessSQL(doLineValueSql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-            doLineValueSql += @"
-                    GROUP BY io.M_InOut_ID";
+
+            int baseCurrencyId = GetBaseCurrencyId(ctx);
 
             string sql = @"
                 WITH base_invoice AS (
                 " + baseInvoiceSql + @"
                 ),
+                " + BuildInvoiceAmountCtes(baseCurrencyId) + @",
                 do_invoice_link AS (
                     SELECT DISTINCT bi.C_Invoice_ID, io.M_InOut_ID, io.C_Order_ID, 'DO' AS LinkType
                     FROM base_invoice bi
@@ -281,26 +276,27 @@ namespace VAS.Controllers
                     JOIN M_InOut io ON (io.M_InOut_ID = iol.M_InOut_ID AND io.IsActive='Y' AND io.IsSOTrx='Y' AND io.MovementType='C-' AND io.DocStatus IN ('CO','CL'))
                 ),
                 linked_invoice AS (
-                    SELECT DISTINCT bi.C_Invoice_ID, bi.DocumentNo, bi.DateInvoiced, bi.GrandTotal, bi.VA009_OpenAmount, bi.VA009_PaidAmount, bi.IsPaid
+                    SELECT DISTINCT bi.C_Invoice_ID, bi.DocumentNo, bi.DateInvoiced, bi.IsPaid, ia.NetBase, ia.OpenBase
                     FROM base_invoice bi
                     JOIN do_invoice_link l ON (l.C_Invoice_ID = bi.C_Invoice_ID)
+                    JOIN invoice_amt ia ON (ia.C_Invoice_ID = bi.C_Invoice_ID)
                 ),
                 do_line_value AS (
                 " + doLineValueSql + @"
                 ),
                 do_summary AS (
-                    SELECT COUNT(*) AS DOCount, COALESCE(SUM(COALESCE(DOValue, 0)), 0) AS TotalDOValue
+                    SELECT COUNT(*) AS DOCount
                     FROM do_line_value
                 ),
                 invoice_stats AS (
                     SELECT
                         COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart2 AND DateInvoiced < @PeriodEnd3 THEN 1 ELSE 0 END), 0) AS RaisedCount,
-                        COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart3 AND DateInvoiced < @PeriodEnd4 THEN COALESCE(GrandTotal, 0) ELSE 0 END), 0) AS RaisedValue,
+                        COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart3 AND DateInvoiced < @PeriodEnd4 THEN COALESCE(NetBase, 0) ELSE 0 END), 0) AS RaisedValue,
                         COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart4 AND DateInvoiced < @PeriodEnd5 AND COALESCE(IsPaid, 'N') = 'Y' THEN 1 ELSE 0 END), 0) AS CompletedCount,
-                        COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart5 AND DateInvoiced < @PeriodEnd6 AND COALESCE(IsPaid, 'N') = 'Y' THEN COALESCE(GrandTotal, 0) ELSE 0 END), 0) AS CompletedValue,
+                        COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart5 AND DateInvoiced < @PeriodEnd6 AND COALESCE(IsPaid, 'N') = 'Y' THEN COALESCE(NetBase, 0) ELSE 0 END), 0) AS CompletedValue,
                         COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart6 AND DateInvoiced < @PeriodEnd7 AND COALESCE(IsPaid, 'N') <> 'Y' THEN 1 ELSE 0 END), 0) AS OpenCount,
                         COALESCE(SUM(CASE WHEN DateInvoiced >= @PeriodStart7 AND DateInvoiced < @PeriodEnd8 AND COALESCE(IsPaid, 'N') <> 'Y'
-                            THEN GREATEST(COALESCE(VA009_OpenAmount, GrandTotal - COALESCE(VA009_PaidAmount, 0), GrandTotal, 0), 0)
+                            THEN COALESCE(OpenBase, 0)
                             ELSE 0
                         END), 0) AS OpenValue,
                         COALESCE(SUM(CASE WHEN DateInvoiced >= @PriorStart2 AND DateInvoiced < @PriorEnd1 THEN 1 ELSE 0 END), 0) AS PriorRaisedCount
@@ -310,12 +306,7 @@ namespace VAS.Controllers
                     s.RaisedCount AS raised_count, s.RaisedValue AS raised_value,
                     s.CompletedCount AS completed_count, s.CompletedValue AS completed_value,
                     s.OpenCount AS open_count, s.OpenValue AS open_value,
-                    d.DOCount AS do_count, d.TotalDOValue AS do_value,
-                    CASE
-                        WHEN d.TotalDOValue <= 0 THEN 0
-                        WHEN ROUND((s.RaisedValue * 100.0) / d.TotalDOValue) > 100 THEN 100
-                        ELSE ROUND((s.RaisedValue * 100.0) / d.TotalDOValue)
-                    END AS coverage_pct,
+                    d.DOCount AS do_count,
                     CASE
                         WHEN s.PriorRaisedCount = 0 THEN NULL
                         ELSE ROUND(((s.RaisedCount - s.PriorRaisedCount) * 100.0) / s.PriorRaisedCount)
@@ -352,8 +343,8 @@ namespace VAS.Controllers
             {
                 dr = DB.ExecuteReader(sql, parameters.ToArray());
 
-                int raisedCount = 0, completedCount = 0, openCount = 0, doCount = 0, coveragePct = 0;
-                decimal raisedValue = 0, completedValue = 0, openValue = 0, doValue = 0;
+                int raisedCount = 0, completedCount = 0, openCount = 0, doCount = 0;
+                decimal raisedValue = 0, completedValue = 0, openValue = 0;
                 int? trendPct = null;
 
                 if (dr != null && dr.Read())
@@ -365,8 +356,6 @@ namespace VAS.Controllers
                     openCount = Util.GetValueOfInt(dr["open_count"]);
                     openValue = Util.GetValueOfDecimal(dr["open_value"]);
                     doCount = Util.GetValueOfInt(dr["do_count"]);
-                    doValue = Util.GetValueOfDecimal(dr["do_value"]);
-                    coveragePct = Util.GetValueOfInt(dr["coverage_pct"]);
                     object trendRaw = dr["trend_pct"];
                     trendPct = (trendRaw == null || trendRaw == DBNull.Value) ? (int?)null : Util.GetValueOfInt(trendRaw);
                 }
@@ -381,11 +370,10 @@ namespace VAS.Controllers
                     completedValue = completedValue,
                     openCount = openCount,
                     openValue = openValue,
-                    coveragePct = coveragePct,
                     doCount = doCount,
                     trendPct = trendPct,
                     trendLabel = bounds.TrendLabel,
-                    currency = GetCurrencyInfo(ctx)
+                    currency = GetCurrencyInfo(ctx, baseCurrencyId)
                 });
             }
             catch (Exception ex)
@@ -425,10 +413,12 @@ namespace VAS.Controllers
             int offset = page * size;
 
             // Same MRole-before-splicing technique as GetSummary (see its comment).
+            // VAS163 2026-11-30: Sr 72/73 the invoice columns needed for the amount without tax in the base currency.
             string baseInvoiceSql = @"
-                    SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal,
+                    SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal, i.TotalLines,
                            i.VA009_OpenAmount, i.VA009_PaidAmount, i.IsPaid,
-                           i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID
+                           i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID,
+                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID
                     FROM C_Invoice i
                     JOIN C_DocType dt ON (dt.C_DocType_ID = i.C_DocType_ID AND dt.IsActive = 'Y')
                     WHERE i.IsActive = 'Y'
@@ -446,10 +436,13 @@ namespace VAS.Controllers
                       )";
             baseInvoiceSql = MRole.GetDefault(ctx).AddAccessSQL(baseInvoiceSql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            int baseCurrencyId = GetBaseCurrencyId(ctx);
+
             string sql = @"
                 WITH base_invoice AS (
                 " + baseInvoiceSql + @"
                 ),
+                " + BuildInvoiceAmountCtes(baseCurrencyId) + @",
                 do_invoice_link AS (
                     SELECT DISTINCT bi.C_Invoice_ID, io.M_InOut_ID, io.C_Order_ID, 'DO' AS LinkType
                     FROM base_invoice bi
@@ -488,18 +481,18 @@ namespace VAS.Controllers
                         bi.DateInvoiced AS InvoiceDate,
                         CASE WHEN rc.DirectDO_ID IS NOT NULL THEN dio.DocumentNo ELSE COALESCE(so.DocumentNo, anyso.DocumentNo) END AS RefNo,
                         CASE WHEN rc.DirectDO_ID IS NOT NULL THEN 'DO' ELSE 'SO' END AS RefType,
+                        rc.DirectDO_ID AS RefDoId,
                         CASE WHEN rc.DirectDO_ID IS NOT NULL THEN dio.MovementDate ELSE COALESCE(so.DateOrdered, anyso.DateOrdered) END AS RefDate,
                         bp.Name AS CustomerName,
-                        COALESCE(bi.GrandTotal, 0) AS Amount,
+                        COALESCE(ia.NetBase, 0) AS Amount,
                         CASE
                             WHEN COALESCE(bi.IsPaid, 'N') = 'Y' THEN 'Completed'
                             WHEN COALESCE(bi.VA009_PaidAmount, 0) > 0 THEN 'Partially Paid'
                             ELSE 'Raised'
-                        END AS StatusLabel,
-                        cur.ISO_Code AS CurIso, cur.CurSymbol AS CurSym, cur.StdPrecision AS CurPrec
+                        END AS StatusLabel
                     FROM base_invoice bi
                     JOIN ref_choice rc ON (rc.C_Invoice_ID = bi.C_Invoice_ID)
-                    LEFT JOIN C_Currency cur ON (cur.C_Currency_ID = bi.C_Currency_ID)
+                    JOIN invoice_amt ia ON (ia.C_Invoice_ID = bi.C_Invoice_ID)
                     LEFT JOIN M_InOut dio ON (dio.M_InOut_ID = rc.DirectDO_ID)
                     LEFT JOIN C_Order so ON (so.C_Order_ID = rc.SO_ID)
                     LEFT JOIN C_Order anyso ON (anyso.C_Order_ID = rc.AnySO_ID)
@@ -508,9 +501,8 @@ namespace VAS.Controllers
                 SELECT COUNT(*) OVER() AS total_count,
                        C_Invoice_ID AS invoice_id,
                        InvoiceNo AS invoice_no, InvoiceDate AS invoice_date,
-                       RefNo AS ref_no, RefType AS ref_type, RefDate AS ref_date,
-                       CustomerName AS customer_name, Amount AS amount, StatusLabel AS status,
-                       CurIso AS cur_iso, CurSym AS cur_symbol, CurPrec AS cur_precision
+                       RefNo AS ref_no, RefType AS ref_type, RefDoId AS ref_do_id, RefDate AS ref_date,
+                       CustomerName AS customer_name, Amount AS amount, StatusLabel AS status
                 FROM rows_base
                 ORDER BY InvoiceDate DESC, InvoiceNo DESC
                 OFFSET @Offset1 ROWS FETCH NEXT @Size1 ROWS ONLY";
@@ -548,18 +540,17 @@ namespace VAS.Controllers
                         invoiceDate = invDate.HasValue ? invDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         refNo = Util.GetValueOfString(dr["ref_no"]),
                         refType = Util.GetValueOfString(dr["ref_type"]),
+                        // VAS163 2026-11-30: Sr 71 the Source DO id so the widget can open the Delivery Order record.
+                        refDoId = Util.GetValueOfInt(dr["ref_do_id"]),
                         refDate = refDate.HasValue ? refDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         customerName = Util.GetValueOfString(dr["customer_name"]),
+                        // VAS163 2026-11-30: Sr 72/73 amount without tax in the base currency (the payload "currency").
                         amount = Util.GetValueOfDecimal(dr["amount"]),
-                        // VAS163 2026-11-12: the invoice's own currency for the row amount.
-                        currencyIso = Util.GetValueOfString(dr["cur_iso"]),
-                        currencySymbol = Util.GetValueOfString(dr["cur_symbol"]),
-                        currencyPrecision = Util.GetValueOfInt(dr["cur_precision"]),
                         status = Util.GetValueOfString(dr["status"])
                     });
                 }
 
-                return Ok(new { total = total, rows = rows, currency = GetCurrencyInfo(ctx) });
+                return Ok(new { total = total, rows = rows, currency = GetCurrencyInfo(ctx, baseCurrencyId) });
             }
             catch (Exception ex)
             {
@@ -586,16 +577,82 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// The system currency (the session's base currency, $C_Currency_ID) as
-        /// ISO code + symbol, so the widget shows amounts in the tenant's real
-        /// currency instead of a hardcoded '$'. Returns empties if unavailable.
+        /// VAS163 2026-11-30: Sr 72/73 CTEs invoice_tax / invoice_net / invoice_amt on top of base_invoice: the
+        /// invoice amount without tax (totals-based rule as the SO widgets use on C_Order: the invoice is tax
+        /// inclusive when 2 * (GrandTotal - TotalLines) &lt; SUM(C_InvoiceTax.TaxAmt); then net = TotalLines - tax,
+        /// else net = TotalLines), and the open balance reduced by the same net / gross ratio, both converted to
+        /// the base currency with the invoice's conversion type and COALESCE(DateAcct, DateInvoiced). A missing
+        /// rate gives 0, as in the other SO / DO widgets. C_InvoiceTax is a child of the MRole-filtered invoices.
         /// </summary>
-        private object GetCurrencyInfo(Ctx ctx)
+        /// <param name="baseCurrencyId">Base currency (accounting schema 1 of the tenant); 0 = no conversion.</param>
+        /// <returns>CTE text (without leading or trailing comma).</returns>
+        private static string BuildInvoiceAmountCtes(int baseCurrencyId)
+        {
+            Func<string, string> convert = delegate (string amt)
+            {
+                if (baseCurrencyId <= 0) { return amt; }
+                return "(CASE WHEN bi.C_Currency_ID = " + baseCurrencyId + " THEN " + amt + " " +
+                       "ELSE COALESCE(currencyConvert(" + amt + ", bi.C_Currency_ID, " + baseCurrencyId + ", " +
+                       "COALESCE(bi.DateAcct, bi.DateInvoiced), bi.C_ConversionType_ID, bi.AD_Client_ID, bi.AD_Org_ID), 0) END)";
+            };
+            string openGross = "GREATEST(COALESCE(bi.VA009_OpenAmount, bi.GrandTotal - COALESCE(bi.VA009_PaidAmount, 0), bi.GrandTotal, 0), 0)";
+            string openNet = "(CASE WHEN COALESCE(bi.GrandTotal, 0) <> 0 THEN " + openGross + " * n.NetAmt / bi.GrandTotal ELSE 0 END)";
+
+            return @"
+                invoice_tax AS (
+                    SELECT it.C_Invoice_ID, SUM(COALESCE(it.TaxAmt, 0)) AS TaxSum
+                    FROM C_InvoiceTax it
+                    INNER JOIN base_invoice bt ON (bt.C_Invoice_ID = it.C_Invoice_ID)
+                    WHERE it.IsActive = 'Y'
+                    GROUP BY it.C_Invoice_ID
+                ),
+                invoice_net AS (
+                    SELECT bi.C_Invoice_ID,
+                           CASE WHEN 2 * (COALESCE(bi.GrandTotal, 0) - COALESCE(bi.TotalLines, 0)) < COALESCE(tx.TaxSum, 0)
+                                THEN COALESCE(bi.TotalLines, 0) - COALESCE(tx.TaxSum, 0)
+                                ELSE COALESCE(bi.TotalLines, 0)
+                           END AS NetAmt
+                    FROM base_invoice bi
+                    LEFT OUTER JOIN invoice_tax tx ON (tx.C_Invoice_ID = bi.C_Invoice_ID)
+                ),
+                invoice_amt AS (
+                    SELECT bi.C_Invoice_ID,
+                           " + convert("n.NetAmt") + @" AS NetBase,
+                           " + convert(openNet) + @" AS OpenBase
+                    FROM base_invoice bi
+                    INNER JOIN invoice_net n ON (n.C_Invoice_ID = bi.C_Invoice_ID)
+                )";
+        }
+
+        /// <summary>VAS163 2026-11-30: Sr 73 base currency = currency of the tenant's accounting schema 1 (as VAS_285).</summary>
+        /// <param name="ctx">Context.</param>
+        /// <returns>C_Currency_ID or 0.</returns>
+        private static int GetBaseCurrencyId(Ctx ctx)
+        {
+            if (ctx == null) { return 0; }
+            return Util.GetValueOfInt(DB.ExecuteScalar(@"
+                SELECT cs.C_Currency_ID
+                  FROM AD_ClientInfo ci
+                 INNER JOIN C_AcctSchema cs ON (cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID)
+                 WHERE ci.AD_Client_ID = @AD_Client_ID",
+                new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) }, null));
+        }
+
+        /// <summary>
+        /// The currency all widget amounts are shown in as ISO code + symbol + precision.
+        /// VAS163 2026-11-30: Sr 73 the base currency of the accounting schema (amounts are converted to it);
+        /// the session currency ($C_Currency_ID) only when the tenant has no accounting schema currency.
+        /// Returns empties if unavailable.
+        /// </summary>
+        /// <param name="ctx">Context.</param>
+        /// <param name="baseCurrencyId">Base currency id from GetBaseCurrencyId (0 = use the session currency).</param>
+        /// <returns>{ iso, symbol, precision }</returns>
+        private object GetCurrencyInfo(Ctx ctx, int baseCurrencyId)
         {
             string iso = "";
             string symbol = "";
             int precision = 2; // VAS163 2026-11-12: StdPrecision sent too
-            int currencyId = ctx.GetContextAsInt("$C_Currency_ID");
+            int currencyId = baseCurrencyId > 0 ? baseCurrencyId : ctx.GetContextAsInt("$C_Currency_ID");
             if (currencyId > 0)
             {
                 IDataReader cdr = null;

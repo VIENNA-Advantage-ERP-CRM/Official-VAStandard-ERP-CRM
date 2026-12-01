@@ -258,6 +258,10 @@ namespace VAS.Controllers
                        COALESCE(Line.QtyEntered, Line.MovementQty, 0) AS Quantity,
                        Uom.Name AS Uom_Name,
                        Asi.Description AS Attribute_Value,
+                       Asi.M_AttributeSetInstance_ID AS Asi_ID,
+                       Asi.Lot AS Asi_Lot,
+                       Asi.SerNo AS Asi_SerNo,
+                       Asi.GuaranteeDate AS Asi_Guarantee_Date,
                        " + locatorSql + @" AS Locator_Name
                 FROM M_InOut DeliveryOrder
                 INNER JOIN M_InOutLine Line ON (Line.M_InOut_ID=DeliveryOrder.M_InOut_ID AND Line.IsActive='Y')
@@ -293,20 +297,59 @@ namespace VAS.Controllers
                     new SqlParameter("@Delivery_Order_ID", deliveryOrderId)
                 });
 
+                // VAS163 2026-11-30: Sr 84 the raw ASI description ('2_@AU180@') is replaced by readable parts
+                // (attribute name: value, lot, serial no, guarantee date); one query for all lines, after the read.
+                List<Dictionary<string, object>> lineRows = new List<Dictionary<string, object>>();
                 while (dr != null && dr.Read())
                 {
-                    rows.Add(new
+                    Dictionary<string, object> line = new Dictionary<string, object>();
+                    line["lineId"] = Util.GetValueOfInt(dr["Line_ID"]);
+                    line["lineNo"] = Util.GetValueOfInt(dr["Line_No"]);
+                    line["itemName"] = Util.GetValueOfString(dr["Item_Name"]);
+                    // Quantity in the line's selected UOM (QtyEntered), not
+                    // the base-UOM MovementQty.
+                    line["quantity"] = Util.GetValueOfDecimal(dr["Quantity"]);
+                    line["uomName"] = Util.GetValueOfString(dr["Uom_Name"]);
+                    line["attributeValue"] = (Util.GetValueOfString(dr["Attribute_Value"]) ?? "").Trim();
+                    line["locatorName"] = Util.GetValueOfString(dr["Locator_Name"]);
+                    line["asiId"] = dr["Asi_ID"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Asi_ID"]);
+                    line["asiLot"] = (Util.GetValueOfString(dr["Asi_Lot"]) ?? "").Trim();
+                    line["asiSerNo"] = (Util.GetValueOfString(dr["Asi_SerNo"]) ?? "").Trim();
+                    line["asiGuaranteeDate"] = dr["Asi_Guarantee_Date"] == DBNull.Value
+                        ? ""
+                        : Convert.ToDateTime(dr["Asi_Guarantee_Date"]).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    lineRows.Add(line);
+                }
+                if (dr != null) { dr.Close(); dr.Dispose(); }
+                dr = null;
+
+                Dictionary<int, List<object>> attributesByAsi = GetAttributeInstanceValues(ctx, deliveryOrderId);
+                string lotLabel = Msg.Translate(ctx, "Lot");
+                string serNoLabel = Msg.Translate(ctx, "SerNo");
+                string guaranteeLabel = Msg.Translate(ctx, "GuaranteeDate");
+
+                foreach (Dictionary<string, object> line in lineRows)
+                {
+                    int asiId = (int)line["asiId"];
+                    List<object> parts = new List<object>();
+                    if (asiId > 0)
                     {
-                        lineId = Util.GetValueOfInt(dr["Line_ID"]),
-                        lineNo = Util.GetValueOfInt(dr["Line_No"]),
-                        itemName = Util.GetValueOfString(dr["Item_Name"]),
-                        // Quantity in the line's selected UOM (QtyEntered), not
-                        // the base-UOM MovementQty.
-                        quantity = Util.GetValueOfDecimal(dr["Quantity"]),
-                        uomName = Util.GetValueOfString(dr["Uom_Name"]),
-                        attributeValue = (Util.GetValueOfString(dr["Attribute_Value"]) ?? "").Trim(),
-                        locatorName = Util.GetValueOfString(dr["Locator_Name"])
-                    });
+                        if (attributesByAsi.ContainsKey(asiId))
+                        {
+                            parts.AddRange(attributesByAsi[asiId]);
+                        }
+                        string lot = (string)line["asiLot"];
+                        string serNo = (string)line["asiSerNo"];
+                        string guaranteeDate = (string)line["asiGuaranteeDate"];
+                        if (lot.Length > 0) { parts.Add(new { label = lotLabel, value = lot, isDate = false }); }
+                        if (serNo.Length > 0) { parts.Add(new { label = serNoLabel, value = serNo, isDate = false }); }
+                        if (guaranteeDate.Length > 0) { parts.Add(new { label = guaranteeLabel, value = guaranteeDate, isDate = true }); }
+                    }
+                    line["attributeParts"] = parts;
+                    line.Remove("asiLot");
+                    line.Remove("asiSerNo");
+                    line.Remove("asiGuaranteeDate");
+                    rows.Add(line);
                 }
 
                 return Ok(new { rows = rows });
@@ -319,6 +362,56 @@ namespace VAS.Controllers
             {
                 if (dr != null) { dr.Close(); dr.Dispose(); }
             }
+        }
+
+        /// <summary>
+        /// VAS163 2026-11-30: Sr 84 attribute instance values (attribute name + value) of every attribute set
+        /// instance used on the lines of one delivery order, in the attribute set's sequence.
+        /// </summary>
+        /// <param name="ctx">Context.</param>
+        /// <param name="deliveryOrderId">M_InOut_ID of the delivery order.</param>
+        /// <returns>M_AttributeSetInstance_ID -> list of { label, value, isDate }.</returns>
+        private Dictionary<int, List<object>> GetAttributeInstanceValues(Ctx ctx, int deliveryOrderId)
+        {
+            Dictionary<int, List<object>> result = new Dictionary<int, List<object>>();
+            string sql = @"
+                SELECT Ai.M_AttributeSetInstance_ID AS Asi_ID,
+                       Attr.Name AS Attribute_Name,
+                       Ai.Value AS Attribute_Value,
+                       Au.SeqNo AS Seq_No
+                FROM M_InOutLine Line
+                INNER JOIN M_AttributeSetInstance Asi ON (Asi.M_AttributeSetInstance_ID=Line.M_AttributeSetInstance_ID)
+                INNER JOIN M_AttributeInstance Ai ON (Ai.M_AttributeSetInstance_ID=Asi.M_AttributeSetInstance_ID AND Ai.IsActive='Y')
+                INNER JOIN M_Attribute Attr ON (Attr.M_Attribute_ID=Ai.M_Attribute_ID)
+                LEFT OUTER JOIN M_AttributeUse Au ON (Au.M_AttributeSet_ID=Asi.M_AttributeSet_ID AND Au.M_Attribute_ID=Ai.M_Attribute_ID)
+                WHERE Line.IsActive='Y'
+                  AND Line.AD_Client_ID=@AD_Client_ID
+                  AND Line.M_InOut_ID=@Delivery_Order_ID
+                  AND Line.M_AttributeSetInstance_ID > 0
+                  AND Ai.Value IS NOT NULL";
+
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "Line", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql += " ORDER BY Ai.M_AttributeSetInstance_ID, Au.SeqNo, Attr.Name";
+
+            DataSet ds = DB.ExecuteDataset(sql, new SqlParameter[]
+            {
+                new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
+                new SqlParameter("@Delivery_Order_ID", deliveryOrderId)
+            }, null);
+            if (ds == null || ds.Tables.Count == 0) { return result; }
+
+            // Several lines can share one instance: keep each attribute once per instance.
+            HashSet<string> seen = new HashSet<string>();
+            foreach (DataRow row in ds.Tables[0].Rows)
+            {
+                int asiId = Util.GetValueOfInt(row["Asi_ID"]);
+                string name = Util.GetValueOfString(row["Attribute_Name"]);
+                string value = (Util.GetValueOfString(row["Attribute_Value"]) ?? "").Trim();
+                if (asiId <= 0 || value.Length == 0 || !seen.Add(asiId + "|" + name)) { continue; }
+                if (!result.ContainsKey(asiId)) { result[asiId] = new List<object>(); }
+                result[asiId].Add(new { label = name, value = value, isDate = false });
+            }
+            return result;
         }
 
         /// <summary>True when the physical column exists on the active database.</summary>

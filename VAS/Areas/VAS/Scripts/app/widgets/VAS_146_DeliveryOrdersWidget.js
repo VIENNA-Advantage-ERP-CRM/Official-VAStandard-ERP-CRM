@@ -41,6 +41,7 @@
  * 25 | Couldn't load                                    | VAS_CouldntLoad
  * 26 | Previous / Next                                  | VAS_Previous / VAS_Next
  * 27 | Close                                            | VAS_146_Close
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -143,6 +144,13 @@
             return label('VAS_146_Drafted', 'Drafted');
         }
 
+        // Message key shown by statusLabel(code) (data-msgkey).
+        function statusKey(code) {
+            if (code === 'IV') { return 'VAS_146_Invoiced'; }
+            if (code === 'CO') { return 'VAS_146_Completed'; }
+            return 'VAS_146_Drafted';
+        }
+
         function statusChipClass(code) {
             if (code === 'IV') { return 'MPC-dow-chip-invoiced'; }
             if (code === 'CO') { return 'MPC-dow-chip-completed'; }
@@ -150,7 +158,53 @@
         }
 
         function chipHtml(code) {
-            return '<span class="MPC-dow-chip ' + statusChipClass(code) + '">' + escapeHtml(statusLabel(code)) + '</span>';
+            // VAS163 2026-11-30: Sr 84 hover text on the status chip.
+            return '<span class="MPC-dow-chip ' + statusChipClass(code) + '" data-msgkey="' + statusKey(code) + '" title="' + escapeHtml(statusLabel(code)) + '">' + escapeHtml(statusLabel(code)) + '</span>';
+        }
+
+        /* VAS163 2026-11-30: Sr 84 readable attribute set instance ("Size: 2, Lot No: AU180") from the server
+           parts (attribute name + value, lot, serial no, guarantee date); the raw ASI description only when the
+           server sent no parts. */
+        function attributeText(line) {
+            var parts = line && line.attributeParts ? line.attributeParts : [];
+            var list = [];
+            for (var i = 0; i < parts.length; i++) {
+                var value = parts[i].isDate ? formatDate(parts[i].value) : parts[i].value;
+                if (!value) { continue; }
+                list.push(parts[i].label ? parts[i].label + ': ' + value : value);
+            }
+            if (list.length) { return list.join(', '); }
+            return (line && line.attributeValue) || '';
+        }
+
+        /* VAS163 2026-11-30: Sr 82 open the Delivery Order record (as VAS_288 openRecordInWindow). The widget is
+           hosted by the Delivery Order window: inside a window (windowNo >= 0) the host tab is re-queried with a
+           TabWhereClause; standalone (Home dashboard) VAS.ZoomUtil opens the Delivery Order window. The resolved
+           window id is cached. */
+        var DO_ZOOM_WINDOW_NAME_NEW = 'VAS_DeliveryOrder';
+        var DO_ZOOM_WINDOW_NAME_OLD = 'Shipment (Customer)';
+        var doWindowId = 0;
+        function openRecordInWindow(deliveryOrderId) {
+            var recordId = Number(deliveryOrderId || 0);
+            if (recordId <= 0) { return; }
+            try {
+                if ($self.windowNo >= 0) {
+                    $self.widgetFirevalueChanged({
+                        "TabWhereClause": "M_InOut.M_InOut_ID=" + recordId,
+                        "TabLayout": "Y",   /* 'N' Grid, 'Y' Single, 'C' Card */
+                        "TabIndex": "0"
+                    });
+                    closeModal();
+                    return;
+                }
+                if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+                VAS.ZoomUtil.zoomToRecord('M_InOut_ID', recordId, doWindowId, DO_ZOOM_WINDOW_NAME_NEW, DO_ZOOM_WINDOW_NAME_OLD)
+                    .done(function (id) { if (id > 0) { doWindowId = id; closeModal(); } });
+            } catch (e) { /* best-effort */ }
+        }
+
+        function doLinkHtml(row) {
+            return '<a href="javascript:void(0)" class="MPC-dow-do-link" data-id="' + Number(row.deliveryOrderId || 0) + '" title="' + escapeHtml(row.doNumber) + '">' + escapeHtml(row.doNumber) + '</a>';
         }
 
         function setBusy(visible) {
@@ -242,7 +296,7 @@
             if (ordersRequest && ordersRequest.readyState !== 4) { ordersRequest.abort(); }
 
             setBusy(true);
-            $tbody.html('<div class="MPC-dow-state">' + escapeHtml(label('Loading', 'Loading...')) + '</div>');
+            $tbody.html('<div class="MPC-dow-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading...')) + '</div>');
 
             ordersRequest = $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_146_DeliveryOrdersWidget/GetDeliveryOrders',
@@ -274,9 +328,9 @@
             state.rows = [];
             state.page = 0;
             $subCount.text('0');
-            $tbody.html('<div class="MPC-dow-state">' + escapeHtml(label('VAS_146_NoOrdersYet', 'No delivery orders yet.')) + '</div>');
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0');
-            $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0');
+            $tbody.html('<div class="MPC-dow-state" data-msgkey="VAS_146_NoOrdersYet">' + escapeHtml(label('VAS_146_NoOrdersYet', 'No delivery orders yet.')) + '</div>');
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Showing, VAS_Of');
+            $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Of');
             setPagerDisabled();
         }
 
@@ -286,13 +340,13 @@
             $subCount.text('0');
             $tbody.html(
                 '<div class="MPC-dow-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dow-retry">' + escapeHtml(label('VAS_146_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dow-retry" data-msgkey="VAS_146_Retry">' + escapeHtml(label('VAS_146_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $tbody.find('.MPC-dow-retry').on('click.' + eventNamespace, retryAction);
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0');
-            $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0');
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Showing, VAS_Of');
+            $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Of');
             setPagerDisabled();
         }
 
@@ -301,9 +355,9 @@
             $subCount.text(formatNumber(total));
 
             if (!total) {
-                $tbody.html('<div class="MPC-dow-state">' + escapeHtml(label('VAS_146_NoOrdersMatch', 'No delivery orders match the selected filters.')) + '</div>');
-                $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0');
-                $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0');
+                $tbody.html('<div class="MPC-dow-state" data-msgkey="VAS_146_NoOrdersMatch">' + escapeHtml(label('VAS_146_NoOrdersMatch', 'No delivery orders match the selected filters.')) + '</div>');
+                $footHelper.text(label('VAS_Showing', 'Showing') + ' 0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Showing, VAS_Of');
+                $pageText.text('0 ' + label('VAS_Of', 'of') + ' 0').attr('data-msgkey', 'VAS_Of');
                 setPagerDisabled();
                 return;
             }
@@ -318,24 +372,27 @@
             var html = '';
             for (var index = start; index < end; index++) {
                 var row = state.rows[index];
+                // VAS163 2026-11-30: Sr 82 the row is a div role="button" (a link may not sit inside a <button>); the
+                // DO number is a link to the Delivery Order, the rest of the row still opens the pop-up.
+                // Sr 84 hover text on every cell.
                 html +=
-                    '<button type="button" class="MPC-dow-row MPC-dow-trow" data-index="' + index + '">' +
+                    '<div role="button" tabindex="0" class="MPC-dow-row MPC-dow-trow" data-index="' + index + '">' +
                         '<span class="MPC-dow-do-cell">' +
-                            '<span class="MPC-dow-do-no" title="' + escapeHtml(row.doNumber) + '">' + escapeHtml(row.doNumber) + '</span>' +
-                            '<span class="MPC-dow-do-date">' + escapeHtml(formatDate(row.doDate)) + '</span>' +
+                            '<span class="MPC-dow-do-no">' + doLinkHtml(row) + '</span>' +
+                            '<span class="MPC-dow-do-date" title="' + escapeHtml(formatDate(row.doDate)) + '">' + escapeHtml(formatDate(row.doDate)) + '</span>' +
                         '</span>' +
                         '<span class="MPC-dow-cust" title="' + escapeHtml(row.customerName) + '">' + escapeHtml(row.customerName) + '</span>' +
-                        '<span class="MPC-dow-num">' + escapeHtml(formatNumber(row.packageCount)) + '</span>' +
-                        '<span class="MPC-dow-num">' + escapeHtml(formatNumber(row.grossWeight)) + '</span>' +
-                        '<span class="MPC-dow-num">' + escapeHtml(formatNumber(row.tareWeight)) + '</span>' +
+                        '<span class="MPC-dow-num" title="' + escapeHtml(formatNumber(row.packageCount)) + '">' + escapeHtml(formatNumber(row.packageCount)) + '</span>' +
+                        '<span class="MPC-dow-num" title="' + escapeHtml(formatNumber(row.grossWeight)) + '">' + escapeHtml(formatNumber(row.grossWeight)) + '</span>' +
+                        '<span class="MPC-dow-num" title="' + escapeHtml(formatNumber(row.tareWeight)) + '">' + escapeHtml(formatNumber(row.tareWeight)) + '</span>' +
                         '<span class="MPC-dow-chip-cell">' + chipHtml(row.statusCode) + '</span>' +
-                    '</button>';
+                    '</div>';
             }
             $tbody.html(html);
 
             // VAS163 2026-11-12: counts in the browser culture.
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatNumber(start + 1) + '–' + formatNumber(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatNumber(total));
-            $pageText.text(formatNumber(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatNumber(totalPages));
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatNumber(start + 1) + '–' + formatNumber(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatNumber(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of');
+            $pageText.text(formatNumber(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatNumber(totalPages)).attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', state.page === 0);
             $nextButton.prop('disabled', state.page >= totalPages - 1);
         }
@@ -364,12 +421,13 @@
                             /* Attribute column is shown only when at least one
                                line carries an attribute value (MPC-dow-has-attr
                                on .MPC-dow-m-lines). */
+                            // VAS163 2026-11-30: Sr 84 hover text on the column headings.
                             '<div class="MPC-dow-lrow MPC-dow-lhead">' +
-                                '<span>' + escapeHtml(label('VAS_146_Item', 'Item')) + '</span>' +
-                                '<span class="MPC-dow-l-attrcol">' + escapeHtml(label('VAS_146_Attribute', 'Attribute')) + '</span>' +
-                                '<span class="MPC-dow-ta-r">' + escapeHtml(label('VAS_146_Qty', 'Qty')) + '</span>' +
-                                '<span>' + escapeHtml(label('VAS_146_UOM', 'UOM')) + '</span>' +
-                                '<span>' + escapeHtml(label('VAS_146_Locator', 'Locator')) + '</span>' +
+                                headCell('VAS_146_Item', 'Item', '') +
+                                headCell('VAS_146_Attribute', 'Attribute', 'MPC-dow-l-attrcol') +
+                                headCell('VAS_146_Qty', 'Qty', 'MPC-dow-ta-r') +
+                                headCell('VAS_146_UOM', 'UOM', '') +
+                                headCell('VAS_146_Locator', 'Locator', '') +
                             '</div>' +
                             '<div class="MPC-dow-m-lines-body"></div>' +
                         '</div>' +
@@ -384,10 +442,29 @@
             $modalLines = $modal.find('.MPC-dow-m-lines-body');
 
             var closeText = label('VAS_146_Close', 'Close');
-            $modal.find('.MPC-dow-m-close').attr({ 'aria-label': closeText, title: closeText });
+            $modal.find('.MPC-dow-m-close').attr({ 'aria-label': closeText, title: closeText, 'data-msgkey': 'VAS_146_Close' });
             $('body').append($modal);
 
             $modal.on('click' + modalEventNamespace, '.MPC-dow-m-close', closeModal);
+            // VAS163 2026-11-30: Sr 82 DO number in the pop-up title opens the Delivery Order.
+            $modal.on('click' + modalEventNamespace, '.MPC-dow-do-link', function (e) {
+                e.preventDefault();
+                openRecordInWindow($(this).attr('data-id'));
+            });
+        }
+
+        /* VAS163 2026-11-30: Sr 84 column heading with its hover text (same message key). */
+        function headCell(key, fallback, cssClass) {
+            var text = escapeHtml(label(key, fallback));
+            return '<span' + (cssClass ? ' class="' + cssClass + '"' : '') + ' data-msgkey="' + key + '" title="' + text + '">' + text + '</span>';
+        }
+
+        /* VAS163 2026-11-30: Sr 84 summary value (Packages / Gross / Tare) with hover text on key and value. */
+        function summaryCell(key, fallback, value) {
+            var keyText = escapeHtml(label(key, fallback));
+            var valueText = escapeHtml(formatNumber(value));
+            return '<div><span class="MPC-dow-m-k" data-msgkey="' + key + '" title="' + keyText + '">' + keyText + '</span>' +
+                '<span class="MPC-dow-m-v" data-msgkey="' + key + '" title="' + keyText + ': ' + valueText + '">' + valueText + '</span></div>';
         }
 
         function openModal(index) {
@@ -397,13 +474,16 @@
             createModal();
             lastFocusedRow = index;
 
-            $modalNo.text(row.doNumber || '');
-            $modalChip.attr('class', 'MPC-dow-m-chip MPC-dow-chip ' + statusChipClass(row.statusCode)).text(statusLabel(row.statusCode));
-            $modalSub.text((row.customerName || '') + ' · ' + formatDate(row.doDate));
+            // VAS163 2026-11-30: Sr 82 DO number link in the title; Sr 84 hover text on chip, sub line and summary.
+            $modalNo.html(doLinkHtml(row));
+            $modalChip.attr('class', 'MPC-dow-m-chip MPC-dow-chip ' + statusChipClass(row.statusCode)).text(statusLabel(row.statusCode))
+                .attr('title', statusLabel(row.statusCode)).attr('data-msgkey', statusKey(row.statusCode));
+            var subText = (row.customerName || '') + ' · ' + formatDate(row.doDate);
+            $modalSub.text(subText).attr('title', subText);
             $modalSummary.html(
-                '<div><span class="MPC-dow-m-k">' + escapeHtml(label('VAS_146_Packages', 'Packages')) + '</span><span class="MPC-dow-m-v">' + escapeHtml(formatNumber(row.packageCount)) + '</span></div>' +
-                '<div><span class="MPC-dow-m-k">' + escapeHtml(label('VAS_146_GrossKg', 'Gross (kg)')) + '</span><span class="MPC-dow-m-v">' + escapeHtml(formatNumber(row.grossWeight)) + '</span></div>' +
-                '<div><span class="MPC-dow-m-k">' + escapeHtml(label('VAS_146_TareKg', 'Tare (kg)')) + '</span><span class="MPC-dow-m-v">' + escapeHtml(formatNumber(row.tareWeight)) + '</span></div>'
+                summaryCell('VAS_146_Packages', 'Packages', row.packageCount) +
+                summaryCell('VAS_146_GrossKg', 'Gross (kg)', row.grossWeight) +
+                summaryCell('VAS_146_TareKg', 'Tare (kg)', row.tareWeight)
             );
 
             $modal.addClass('MPC-dow-open').attr('aria-hidden', 'false');
@@ -417,7 +497,7 @@
             if (linesRequest && linesRequest.readyState !== 4) { linesRequest.abort(); }
 
             $modal.find('.MPC-dow-m-lines').removeClass('MPC-dow-has-attr');
-            $modalLines.html('<div class="MPC-dow-m-state">' + escapeHtml(label('Loading', 'Loading...')) + '</div>');
+            $modalLines.html('<div class="MPC-dow-m-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading...')) + '</div>');
 
             linesRequest = $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_146_DeliveryOrdersWidget/GetDeliveryOrderLines',
@@ -427,14 +507,14 @@
                 success: function (response) {
                     var result = parseResponse(response);
                     if (!result || result.error) {
-                        $modalLines.html('<div class="MPC-dow-m-state">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</div>');
+                        $modalLines.html('<div class="MPC-dow-m-state" data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</div>');
                         return;
                     }
                     renderModalLines(result.rows || []);
                 },
                 error: function (xhr, status) {
                     if (status !== 'abort') {
-                        $modalLines.html('<div class="MPC-dow-m-state">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</div>');
+                        $modalLines.html('<div class="MPC-dow-m-state" data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</div>');
                     }
                 }
             });
@@ -445,26 +525,31 @@
             $linesWrap.removeClass('MPC-dow-has-attr');
 
             if (!lines.length) {
-                $modalLines.html('<div class="MPC-dow-m-state">' + escapeHtml(label('VAS_146_NoLineItems', 'No line items on this delivery order.')) + '</div>');
+                $modalLines.html('<div class="MPC-dow-m-state" data-msgkey="VAS_146_NoLineItems">' + escapeHtml(label('VAS_146_NoLineItems', 'No line items on this delivery order.')) + '</div>');
                 return;
             }
 
+            // VAS163 2026-11-30: Sr 84 readable attribute text instead of the raw ASI description.
             var hasAttribute = false;
             for (var a = 0; a < lines.length; a++) {
-                if (lines[a].attributeValue) { hasAttribute = true; break; }
+                lines[a].attributeDisplay = attributeText(lines[a]);
+                if (lines[a].attributeDisplay) { hasAttribute = true; }
             }
             $linesWrap.toggleClass('MPC-dow-has-attr', hasAttribute);
 
             var html = '';
             for (var index = 0; index < lines.length; index++) {
                 var line = lines[index];
+                var qtyText = formatNumber(line.quantity);
+                // VAS163 2026-11-30: Sr 83 locator on one line (cell MPC-dow-l-loccell, nowrap + ellipsis + title);
+                // Sr 84 hover text on quantity and locator as well.
                 html +=
                     '<div class="MPC-dow-lrow MPC-dow-lbody">' +
                         '<span class="MPC-dow-l-item" title="' + escapeHtml(line.itemName) + '">' + escapeHtml(line.itemName) + '</span>' +
-                        '<span class="MPC-dow-l-attr MPC-dow-l-attrcol" title="' + escapeHtml(line.attributeValue || '') + '">' + escapeHtml(line.attributeValue || '-') + '</span>' +
-                        '<span class="MPC-dow-l-qty">' + escapeHtml(formatNumber(line.quantity)) + '</span>' +
+                        '<span class="MPC-dow-l-attr MPC-dow-l-attrcol" title="' + escapeHtml(line.attributeDisplay) + '">' + escapeHtml(line.attributeDisplay || '-') + '</span>' +
+                        '<span class="MPC-dow-l-qty" title="' + escapeHtml(qtyText) + '">' + escapeHtml(qtyText) + '</span>' +
                         '<span class="MPC-dow-l-uom" title="' + escapeHtml(line.uomName || '') + '">' + escapeHtml(line.uomName || '-') + '</span>' +
-                        '<span>' + (line.locatorName ? '<span class="MPC-dow-l-loc">' + escapeHtml(line.locatorName) + '</span>' : '-') + '</span>' +
+                        '<span class="MPC-dow-l-loccell">' + (line.locatorName ? '<span class="MPC-dow-l-loc" title="' + escapeHtml(line.locatorName) + '">' + escapeHtml(line.locatorName) + '</span>' : '-') + '</span>' +
                     '</div>';
             }
             $modalLines.html(html);
@@ -500,22 +585,23 @@
                                 '</svg>' +
                             '</span>' +
                             '<span class="MPC-dow-titles">' +
-                                '<span class="MPC-dow-title">' + escapeHtml(label('VAS_146_DeliveryOrders', 'Delivery Orders')) + '</span>' +
-                                '<span class="MPC-dow-sub">' + escapeHtml(label('VAS_146_LatestFirst', 'Latest first')) + ' · <span></span> ' + escapeHtml(label('VAS_146_Orders', 'orders')) + '</span>' +
+                                '<span class="MPC-dow-title" data-msgkey="VAS_146_DeliveryOrders">' + escapeHtml(label('VAS_146_DeliveryOrders', 'Delivery Orders')) + '</span>' +
+                                '<span class="MPC-dow-sub" data-msgkey="VAS_146_LatestFirst, VAS_146_Orders">' + escapeHtml(label('VAS_146_LatestFirst', 'Latest first')) + ' · <span></span> ' + escapeHtml(label('VAS_146_Orders', 'orders')) + '</span>' +
                             '</span>' +
                         '</div>' +
                         '<div class="MPC-dow-filters">' +
-                            '<select class="MPC-dow-select MPC-dow-month" aria-label="' + escapeHtml(label('VAS_146_FilterByMonth', 'Filter delivery orders by month')) + '"></select>' +
-                            '<select class="MPC-dow-select MPC-dow-year" aria-label="' + escapeHtml(label('VAS_146_FilterByYear', 'Filter delivery orders by year')) + '"></select>' +
+                            '<select class="MPC-dow-select MPC-dow-month" data-msgkey="VAS_146_FilterByMonth" aria-label="' + escapeHtml(label('VAS_146_FilterByMonth', 'Filter delivery orders by month')) + '"></select>' +
+                            '<select class="MPC-dow-select MPC-dow-year" data-msgkey="VAS_146_FilterByYear" aria-label="' + escapeHtml(label('VAS_146_FilterByYear', 'Filter delivery orders by year')) + '"></select>' +
                         '</div>' +
                     '</div>' +
+                    // VAS163 2026-11-30: Sr 84 hover text on the column headings.
                     '<div class="MPC-dow-row MPC-dow-thead">' +
-                        '<span>' + escapeHtml(label('VAS_146_DONumber', 'DO Number')) + '</span>' +
-                        '<span>' + escapeHtml(label('VAS_146_Customer', 'Customer')) + '</span>' +
-                        '<span class="MPC-dow-ta-r">' + escapeHtml(label('VAS_146_Pkgs', 'Pkgs')) + '</span>' +
-                        '<span class="MPC-dow-ta-r">' + escapeHtml(label('VAS_146_GrossKg', 'Gross (kg)')) + '</span>' +
-                        '<span class="MPC-dow-ta-r">' + escapeHtml(label('VAS_146_TareKg', 'Tare (kg)')) + '</span>' +
-                        '<span>' + escapeHtml(label('VAS_146_Status', 'Status')) + '</span>' +
+                        headCell('VAS_146_DONumber', 'DO Number', '') +
+                        headCell('VAS_146_Customer', 'Customer', '') +
+                        headCell('VAS_146_Pkgs', 'Pkgs', 'MPC-dow-ta-r') +
+                        headCell('VAS_146_GrossKg', 'Gross (kg)', 'MPC-dow-ta-r') +
+                        headCell('VAS_146_TareKg', 'Tare (kg)', 'MPC-dow-ta-r') +
+                        headCell('VAS_146_Status', 'Status', '') +
                     '</div>' +
                     '<div class="MPC-dow-tbody"></div>' +
                     '<div class="MPC-dow-foot">' +
@@ -541,8 +627,8 @@
             $footHelper = $card.find('.MPC-dow-helper');
             $pageText = $card.find('.MPC-dow-pgtext');
             $busy = $card.find('.MPC-dow-busy');
-            $prevButton = $card.find('.MPC-dow-prev').attr({ 'aria-label': previousLabel, title: previousLabel });
-            $nextButton = $card.find('.MPC-dow-next').attr({ 'aria-label': nextLabel, title: nextLabel });
+            $prevButton = $card.find('.MPC-dow-prev').attr({ 'aria-label': previousLabel, title: previousLabel, 'data-msgkey': 'VAS_Previous' });
+            $nextButton = $card.find('.MPC-dow-next').attr({ 'aria-label': nextLabel, title: nextLabel, 'data-msgkey': 'VAS_Next' });
 
             modalEventNamespace += '-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
 
@@ -561,8 +647,23 @@
                 var totalPages = Math.ceil(state.rows.length / PAGE_SIZE);
                 if (state.page < totalPages - 1) { state.page++; renderOrders(); }
             });
+            // VAS163 2026-11-30: Sr 82 the DO number link opens the Delivery Order; stopPropagation keeps the
+            // row's pop-up from opening as well.
+            $root.on('click.' + eventNamespace, '.MPC-dow-do-link', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openRecordInWindow($(this).attr('data-id'));
+            });
             $root.on('click.' + eventNamespace, '.MPC-dow-trow', function () {
                 openModal(Number($(this).attr('data-index')));
+            });
+            // VAS163 2026-11-30: Sr 82 keyboard for the row (now a div role="button"); a key on the link is left to it.
+            $root.on('keydown.' + eventNamespace, '.MPC-dow-trow', function (e) {
+                if (e.target !== this) { return; }
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                    e.preventDefault();
+                    openModal(Number($(this).attr('data-index')));
+                }
             });
 
             $root.append($card);
@@ -599,6 +700,12 @@
         this.frame.getContentGrid().append(this.getRoot());
         ensureDashInlineSizeVar(this.getRoot());
     };
+
+    // VAS163 2026-11-30: Sr 82 host channel for opening the Delivery Order record (widgetFirevalueChanged).
+    VAS.VAS_146_DeliveryOrdersWidget.prototype.widgetFirevalueChanged = function (value) {
+        if (this.listener) { this.listener.widgetFirevalueChanged(value); }
+    };
+    VAS.VAS_146_DeliveryOrdersWidget.prototype.addChangeListener = function (listener) { this.listener = listener; };
 
     VAS.VAS_146_DeliveryOrdersWidget.prototype.widgetSizeChange = function () { };
 

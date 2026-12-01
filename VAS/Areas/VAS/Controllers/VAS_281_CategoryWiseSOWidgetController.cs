@@ -393,7 +393,7 @@ namespace VAS.Controllers
             decimal largestValue = -1m;
             for (int i = 0; i < segments.Count; i++)
             {
-                decimal pct = Math.Round((segments[i].Value / totalValue) * 100m, 1, MidpointRounding.AwayFromZero);
+                decimal pct = Math.Round((segments[i].Value / totalValue) * 100m, 2, MidpointRounding.AwayFromZero); // VAS163 2026-11-30: Sr 311 2 decimals
                 segments[i].Percent = pct;
                 sum += pct;
                 if (segments[i].Value > largestValue) { largestValue = segments[i].Value; largestIndex = i; }
@@ -500,7 +500,7 @@ namespace VAS.Controllers
 
             decimal totalValue = GetTotalLineValue(ctx, periodStart, periodEnd, baseCurrencyId);
             // VAS163 2026-11-25: Sr 289 share with one decimal.
-            decimal percent = totalValue > 0 ? Math.Round((categoryValue / totalValue) * 100m, 1, MidpointRounding.AwayFromZero) : 0m;
+            decimal percent = totalValue > 0 ? Math.Round((categoryValue / totalValue) * 100m, 2, MidpointRounding.AwayFromZero) : 0m; // VAS163 2026-11-30: Sr 311 2 decimals
 
             result.Summary = new CategorySummary
             {

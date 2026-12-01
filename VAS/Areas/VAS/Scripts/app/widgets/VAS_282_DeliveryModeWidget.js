@@ -92,6 +92,8 @@
  * 52  | Pickup                                                                | VAS_282_ModePickup
  * 53  | Shipper                                                               | VAS_282_ModeShipper
  * 54  | Lines                                                                 | VAS_282_StatLines
+ *
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -161,7 +163,7 @@
                 try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'VAS_SO_Retry'); } catch (e) { text = ''; }
                 if (!text || typeof text !== 'string' || text === 'VAS_SO_Retry' || text.charAt(0) === '[') { text = 'Retry'; }
                 $('<button type="button" class="vasso-retry"></button>').text(text)
-                    .attr('title', text)
+                    .attr('title', text).attr('data-msgkey', 'VAS_SO_Retry')
                     .on('click', function (e) {
                         e.stopPropagation();
                         $(this).remove();
@@ -266,6 +268,26 @@
             return text;
         }
 
+        // VAS163 2026-12-01: ' data-msgkey="..."' for the message key(s) an element shows ('' when none).
+        function mk(keys) {
+            return keys ? ' data-msgkey="' + keys + '"' : '';
+        }
+
+        // VAS163 2026-12-01: message key of the order-level delivery status the server sends with the
+        // order detail (same rule as the server: Item-type lines only).
+        function orderDeliveryKey(lines) {
+            var hasLines = false, anyDelivered = false, allDelivered = true;
+            (lines || []).forEach(function (line) {
+                if (!line.IsItem) { return; }
+                hasLines = true;
+                if (line.QtyDelivered > 0) { anyDelivered = true; }
+                if (line.QtyDelivered < line.QtyOrdered) { allDelivered = false; }
+            });
+            if (hasLines && allDelivered) { return 'VAS_282_DeliveryFull'; }
+            if (anyDelivered) { return 'VAS_282_DeliveryPartial'; }
+            return 'VAS_282_DeliveryNone';
+        }
+
         function escapeHtml(value) {
             return String(value == null ? '' : value)
                 .replace(/&/g, '&amp;')
@@ -344,8 +366,9 @@
             if (value === null || value === undefined) { return '—'; }
             var num = Number(value);
             // VAS163 2026-11-25: Sr 290 percentage always with 1 decimal (browser culture), never rounded off.
-            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
-            catch (e) { return (Math.round(num * 10) / 10).toFixed(1) + '%'; }
+            // VAS163 2026-11-30: Sr 311 percentage with 2 decimals (was 1)
+            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+            catch (e) { return num.toFixed(2) + '%'; }
         }
 
         // VAS163 2026-11-25: Sr 290 share rounded to one decimal (not to a whole percent).
@@ -417,8 +440,9 @@
             return '<span class="vas282-cell' + (align === 'right' ? ' right' : '') + ' ' + cls + '" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
         }
 
-        function statTile(l, v) {
-            return '<div class="vas282-mstat"><div class="l">' + escapeHtml(l) + '</div><div class="v" title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
+        // VAS163 2026-12-01: lk / vk = message key of the caption / value (data-msgkey).
+        function statTile(l, v, lk, vk) {
+            return '<div class="vas282-mstat"><div class="l"' + mk(lk) + '>' + escapeHtml(l) + '</div><div class="v"' + mk(vk) + ' title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
         }
 
         /* ============================================================
@@ -447,12 +471,12 @@
 
             var $head = $('<div class="vas282-head"></div>');
             var $htxt = $('<div class="vas282-head-txt"></div>');
-            $htxt.append('<p class="vas282-title">' + escapeHtml(label('VAS_282_Title', 'Delivery Mode')) + '</p>');
-            $htxt.append('<p class="vas282-sub">' + escapeHtml(label('VAS_282_Subtitle', 'Dispatches this month')) + '</p>');
+            $htxt.append('<p class="vas282-title" data-msgkey="VAS_282_Title">' + escapeHtml(label('VAS_282_Title', 'Delivery Mode')) + '</p>');
+            $htxt.append('<p class="vas282-sub" data-msgkey="VAS_282_Subtitle">' + escapeHtml(label('VAS_282_Subtitle', 'Dispatches this month')) + '</p>');
 
             var $filter = $('<div class="vas282-mfilter"></div>');
-            $monthSel = $('<select class="vas282-msel" aria-label="' + escapeHtml(label('VAS_282_Month', 'Month')) + '"></select>');
-            $yearSel = $('<select class="vas282-msel" aria-label="' + escapeHtml(label('VAS_282_Year', 'Year')) + '"></select>');
+            $monthSel = $('<select class="vas282-msel" data-msgkey="VAS_282_Month" aria-label="' + escapeHtml(label('VAS_282_Month', 'Month')) + '"></select>');
+            $yearSel = $('<select class="vas282-msel" data-msgkey="VAS_282_Year" aria-label="' + escapeHtml(label('VAS_282_Year', 'Year')) + '"></select>');
             fillMonthSelect($monthSel);
             fillYearSelect($yearSel);
             $filter.append($monthSel, $yearSel);
@@ -522,6 +546,7 @@
                 return {
                     ModeCode: s.code,
                     ModeName: m ? m.ModeName : label(s.msgKey, s.fallback),
+                    ModeKey: m ? '' : s.msgKey, // VAS163 2026-12-01: message key of ModeName (data-msgkey) - the server name is a list value
                     Color: s.color,
                     Value: value,
                     Percent: 0
@@ -551,20 +576,20 @@
                 return;
             }
             if (mixState === 'error') {
-                $list.html('<div class="vas282-empty">' + escapeHtml(label('VAS_282_ErrorState', 'Mix unavailable')) + '</div>');
+                $list.html('<div class="vas282-empty" data-msgkey="VAS_282_ErrorState">' + escapeHtml(label('VAS_282_ErrorState', 'Mix unavailable')) + '</div>');
                 VASSONet.retry($root, $self);
                 return;
             }
 
             var totalValue = rows.reduce(function (sum, r) { return sum + r.Value; }, 0);
             if (totalValue <= 0) {
-                $list.html('<div class="vas282-empty">' + escapeHtml(label('VAS_282_ZeroState', 'No dispatches recorded this month')) + '</div>');
+                $list.html('<div class="vas282-empty" data-msgkey="VAS_282_ZeroState">' + escapeHtml(label('VAS_282_ZeroState', 'No dispatches recorded this month')) + '</div>');
                 return;
             }
 
             $list.html(rows.map(function (r) {
                 return '<button type="button" class="vas282-mixrow" data-mode="' + r.ModeCode + '">' +
-                    '<span class="vas282-line"><span class="vas282-n" title="' + escapeHtml(r.ModeName) + '">' + escapeHtml(r.ModeName) + '</span>' +
+                    '<span class="vas282-line"><span class="vas282-n"' + mk(r.ModeKey) + ' title="' + escapeHtml(r.ModeName) + '">' + escapeHtml(r.ModeName) + '</span>' +
                     '<span class="vas282-v" title="' + escapeHtml(formatPercent(r.Percent)) + '">' + escapeHtml(formatPercent(r.Percent)) + '</span></span>' +
                     '<span class="vas282-track"><span class="vas282-fill" style="width:' + r.Percent + '%;background:' + r.Color + '"></span></span></button>';
             }).join(''));
@@ -583,13 +608,13 @@
             $modal = $('<div class="vas282-modal"></div>');
             $mHead = $('<div class="vas282-mhead"></div>');
             var $htxt = $('<div class="vas282-htxt"></div>');
-            $mBack = $('<button type="button" class="vas282-xbtn" aria-label="' + escapeHtml(label('VAS_282_Back', 'Back')) + '" hidden>' + icon('back') + '</button>');
+            $mBack = $('<button type="button" class="vas282-xbtn" data-msgkey="VAS_282_Back" aria-label="' + escapeHtml(label('VAS_282_Back', 'Back')) + '" hidden>' + icon('back') + '</button>');
             var $titleWrap = $('<div></div>');
             $mTitle = $('<h2></h2>');
             $mSub = $('<div class="vas282-msub"></div>');
             $titleWrap.append($mTitle, $mSub);
             $htxt.append($mBack, $titleWrap);
-            var $closeBtn = $('<button type="button" class="vas282-xbtn" aria-label="' + escapeHtml(label('VAS_282_Close', 'Close')) + '">' + icon('close') + '</button>');
+            var $closeBtn = $('<button type="button" class="vas282-xbtn" data-msgkey="VAS_282_Close" aria-label="' + escapeHtml(label('VAS_282_Close', 'Close')) + '">' + icon('close') + '</button>');
             $mHead.append($htxt, $closeBtn);
 
             $mBody = $('<div class="vas282-mbody"></div>');
@@ -623,8 +648,8 @@
         function paintChrome(cfg) {
             $mBack.prop('hidden', !cfgStack.length);
             $modal.removeClass('sm md').addClass(cfg.size || '');
-            $mTitle.text(cfg.title || '');
-            $mSub.text(cfg.subtitle || '');
+            $mTitle.text(cfg.title || '').attr('data-msgkey', cfg.titleKey || null);
+            $mSub.text(cfg.subtitle || '').attr('data-msgkey', cfg.subtitleKey || null);
         }
 
         function showScreen(cfg, push) {
@@ -654,17 +679,17 @@
             lineState = null;
         }
 
-        function showLoading(title) {
+        function showLoading(title, titleKey) {
             $mBack.prop('hidden', !cfgStack.length);
-            $mTitle.text(title || '');
-            $mSub.text('');
+            $mTitle.text(title || '').attr('data-msgkey', titleKey || null);
+            $mSub.text('').attr('data-msgkey', null);
             $mBody.html('<div class="vas282-mstate">…</div>');
             $mFoot.html('');
             $mask.addClass('is-open');
         }
 
         function showLoadError() {
-            $mBody.html('<div class="vas282-mstate">' + escapeHtml(label('VAS_282_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
+            $mBody.html('<div class="vas282-mstate" data-msgkey="VAS_282_LoadError">' + escapeHtml(label('VAS_282_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
         }
 
         /* ============================================================
@@ -674,11 +699,11 @@
             var row = rows.filter(function (r) { return r.ModeCode === modeCode; })[0];
             if (!row) { return; }
 
-            showLoading(row.ModeName);
+            showLoading(row.ModeName, row.ModeKey);
 
             fetchModeDispatches(modeCode, 0, MAX_ROWS_PER_PAGE, function (ok, summary, total, list) {
                 if (!ok) { showLoadError(); return; }
-                docState = { modeCode: modeCode, modeName: row.ModeName, summary: summary, docs: { page: 0, size: MAX_ROWS_PER_PAGE, total: total, rows: list } };
+                docState = { modeCode: modeCode, modeName: row.ModeName, modeKey: row.ModeKey, summary: summary, docs: { page: 0, size: MAX_ROWS_PER_PAGE, total: total, rows: list } };
                 showScreen(buildModeCfg(row), false);
             });
         }
@@ -686,6 +711,8 @@
         function buildModeCfg(row) {
             return {
                 title: row.ModeName,
+                titleKey: row.ModeKey,
+                subtitleKey: 'VAS_282_SubtitlePrefix',
                 subtitle: label('VAS_282_SubtitlePrefix', 'Dispatches by delivery mode') + ' · ' + periodLabel(),
                 size: '',
                 render: renderModeBody
@@ -727,22 +754,22 @@
             var share = summary.TotalValue > 0 ? roundPercent1((summary.ModeValue / summary.TotalValue) * 100) : 0; // VAS163 2026-11-25: Sr 290 one decimal
 
             var statsHtml = '<div class="vas282-mstats">' +
-                statTile(label('VAS_282_StatShare', 'Share of dispatch value'), formatPercent(share)) +
-                statTile(label('VAS_282_StatDispatchValue', 'Dispatch value'), formatMoney(summary.ModeValue)) +
-                statTile(label('VAS_282_StatSalesOrders', 'Sales orders'), formatNum(summary.OrderCount)) +
-                statTile(label('VAS_282_StatDispatches', 'Dispatches'), formatNum(summary.DispatchCount)) +
+                statTile(label('VAS_282_StatShare', 'Share of dispatch value'), formatPercent(share), 'VAS_282_StatShare') +
+                statTile(label('VAS_282_StatDispatchValue', 'Dispatch value'), formatMoney(summary.ModeValue), 'VAS_282_StatDispatchValue') +
+                statTile(label('VAS_282_StatSalesOrders', 'Sales orders'), formatNum(summary.OrderCount), 'VAS_282_StatSalesOrders') +
+                statTile(label('VAS_282_StatDispatches', 'Dispatches'), formatNum(summary.DispatchCount), 'VAS_282_StatDispatches') +
             '</div>';
 
-            var secHtml = '<div class="vas282-msec">' + escapeHtml(label('VAS_282_SectionHeading', 'Sales orders dispatched on this mode')) + '</div>';
+            var secHtml = '<div class="vas282-msec" data-msgkey="VAS_282_SectionHeading">' + escapeHtml(label('VAS_282_SectionHeading', 'Sales orders dispatched on this mode')) + '</div>';
 
             if (docState.docs.total <= 0) {
-                $mBody.html(statsHtml + secHtml + '<div class="vas282-mstate">' + escapeHtml(label('VAS_282_ZeroState', 'No dispatches recorded this month')) + '</div>');
+                $mBody.html(statsHtml + secHtml + '<div class="vas282-mstate" data-msgkey="VAS_282_ZeroState">' + escapeHtml(label('VAS_282_ZeroState', 'No dispatches recorded this month')) + '</div>');
             } else {
                 $mBody.html(statsHtml + secHtml + '<div class="vas282-mtwrap"><div class="vas282-mtbl" id="vas282-docstbl"></div></div>');
                 drawDocumentsTable();
             }
 
-            $mFoot.html('<span class="vas282-foot-note"></span><span><button type="button" class="vas282-btn" id="vas282-mclose">' + escapeHtml(label('VAS_282_Close', 'Close')) + '</button></span>');
+            $mFoot.html('<span class="vas282-foot-note"></span><span><button type="button" class="vas282-btn" id="vas282-mclose" data-msgkey="VAS_282_Close">' + escapeHtml(label('VAS_282_Close', 'Close')) + '</button></span>');
             $mFoot.find('#vas282-mclose').on('click', closeModal);
         }
 
@@ -752,12 +779,12 @@
         // but there is no Representative/Status/Delivery-status chip here.
         var DOC_COLS = [
             { key: 'icon', label: '', w: .32 },
-            { key: 'so', label: label('VAS_282_ColSoNo', 'SO No'), w: 1.15 },
-            { key: 'customer', label: label('VAS_282_Customer', 'Customer'), w: 1.7 },
-            { key: 'wh', label: label('VAS_282_ShipFrom', 'Ship from'), w: 1.2 },
-            { key: 'mode', label: label('VAS_282_ColDeliveryMode', 'Delivery mode'), w: 1.2 },
-            { key: 'promised', label: label('VAS_282_ColPromised', 'Promised'), w: 1 },
-            { key: 'value', label: label('VAS_282_ColValue', 'Value'), w: .95, align: 'right' }
+            { key: 'so', label: label('VAS_282_ColSoNo', 'SO No'), mk: 'VAS_282_ColSoNo', w: 1.15 },
+            { key: 'customer', label: label('VAS_282_Customer', 'Customer'), mk: 'VAS_282_Customer', w: 1.7 },
+            { key: 'wh', label: label('VAS_282_ShipFrom', 'Ship from'), mk: 'VAS_282_ShipFrom', w: 1.2 },
+            { key: 'mode', label: label('VAS_282_ColDeliveryMode', 'Delivery mode'), mk: 'VAS_282_ColDeliveryMode', w: 1.2 },
+            { key: 'promised', label: label('VAS_282_ColPromised', 'Promised'), mk: 'VAS_282_ColPromised', w: 1 },
+            { key: 'value', label: label('VAS_282_ColValue', 'Value'), mk: 'VAS_282_ColValue', w: .95, align: 'right' }
         ];
 
         function drawDocumentsTable() {
@@ -768,7 +795,7 @@
             var pages = Math.max(1, Math.ceil(docs.total / docs.size));
 
             var head = '<div class="vas282-mrow vas282-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                DOC_COLS.map(function (c) { return '<span class="vas282-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                DOC_COLS.map(function (c) { return '<span class="vas282-cell' + (c.align === 'right' ? ' right' : '') + '"' + mk(c.mk) + ' title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = docs.rows.map(function (row) {
@@ -788,12 +815,12 @@
             var start = docs.page * docs.size;
             var showingLabel = label('VAS_282_Showing', 'Showing') + ' ' + formatNum(docs.total ? (start + 1) : 0) + '–' + formatNum(start + docs.rows.length) + ' ' + label('VAS_282_Of', 'of') + ' ' + formatNum(docs.total) + ' · ' + docState.modeName.toLowerCase();
 
-            var foot = '<div class="vas282-mtfoot"><span class="vas282-helper">' + escapeHtml(showingLabel) + '</span>' +
+            var foot = '<div class="vas282-mtfoot"><span class="vas282-helper"' + mk('VAS_282_Showing, VAS_282_Of' + (docState.modeKey ? ', ' + docState.modeKey : '')) + '>' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas282-pager">' +
-                        '<button type="button" class="vas282-pbtn" data-table="docs" data-dir="-1"' + (docs.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_282_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas282-ptxt">' + formatNum(docs.page + 1) + ' ' + escapeHtml(label('VAS_282_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
-                        '<button type="button" class="vas282-pbtn" data-table="docs" data-dir="1"' + (docs.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_282_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
+                        '<button type="button" class="vas282-pbtn" data-table="docs" data-dir="-1"' + (docs.page === 0 ? ' disabled' : '') + ' data-msgkey="VAS_282_PrevPage" aria-label="' + escapeHtml(label('VAS_282_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
+                        '<span class="vas282-ptxt" data-msgkey="VAS_282_Of">' + formatNum(docs.page + 1) + ' ' + escapeHtml(label('VAS_282_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
+                        '<button type="button" class="vas282-pbtn" data-table="docs" data-dir="1"' + (docs.page >= pages - 1 ? ' disabled' : '') + ' data-msgkey="VAS_282_NextPage" aria-label="' + escapeHtml(label('VAS_282_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
 
@@ -825,9 +852,9 @@
          * GetSalesOrderDetail fetch (order header + full line list).
          * ============================================================ */
         function lineStatus(line) {
-            if (line.QtyDelivered >= line.QtyOrdered && line.QtyOrdered > 0) { return { text: label('VAS_282_DeliveryFull', 'Delivered'), cls: 'vas282-chip-info' }; }
-            if (line.QtyDelivered > 0) { return { text: label('VAS_282_LinePartial', 'Partly delivered'), cls: 'vas282-chip-warn' }; }
-            return { text: label('VAS_282_LineInProcess', 'In process'), cls: 'vas282-chip-neutral' };
+            if (line.QtyDelivered >= line.QtyOrdered && line.QtyOrdered > 0) { return { text: label('VAS_282_DeliveryFull', 'Delivered'), key: 'VAS_282_DeliveryFull', cls: 'vas282-chip-info' }; }
+            if (line.QtyDelivered > 0) { return { text: label('VAS_282_LinePartial', 'Partly delivered'), key: 'VAS_282_LinePartial', cls: 'vas282-chip-warn' }; }
+            return { text: label('VAS_282_LineInProcess', 'In process'), key: 'VAS_282_LineInProcess', cls: 'vas282-chip-neutral' };
         }
 
         function fetchOrderDetail(orderId, cb) {
@@ -865,7 +892,7 @@
         }
 
         function openRecordModal(orderId) {
-            showLoading((docState ? docState.modeName : label('VAS_282_Title', 'Delivery Mode')) + '…');
+            showLoading((docState ? docState.modeName : label('VAS_282_Title', 'Delivery Mode')) + '…', docState ? docState.modeKey : 'VAS_282_Title');
             fetchOrderDetail(orderId, function (detail) {
                 if (!detail) { showLoadError(); return; }
                 showScreen(buildRecordCfg(detail.order, detail.lines), true);
@@ -881,22 +908,22 @@
             };
         }
 
-        function soHeaderStats(order) {
+        function soHeaderStats(order, lines) {
             return '<div class="vas282-mstats">' +
-                statTile(label('VAS_282_Customer', 'Customer'), order.CustomerName) +
-                statTile(label('VAS_282_SoDate', 'SO date'), formatDateFull(order.SalesOrderDate)) +
-                statTile(label('VAS_282_DatePromised', 'Date promised'), formatDateFull(order.DatePromised)) +
-                statTile(label('VAS_282_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol || '', order.CurrencyPrecision, order.CurrencyIso || '')) +
-                statTile(label('VAS_282_ShipFrom', 'Ship from'), order.WarehouseName) +
-                statTile(label('VAS_282_ColDeliveryMode', 'Delivery mode'), order.DeliveryMode) +
-                statTile(label('VAS_282_DocumentStatus', 'Document status'), order.DocumentStatus) +
-                statTile(label('VAS_282_DeliveryStatus', 'Delivery status'), order.DeliveryStatus) +
+                statTile(label('VAS_282_Customer', 'Customer'), order.CustomerName, 'VAS_282_Customer') +
+                statTile(label('VAS_282_SoDate', 'SO date'), formatDateFull(order.SalesOrderDate), 'VAS_282_SoDate') +
+                statTile(label('VAS_282_DatePromised', 'Date promised'), formatDateFull(order.DatePromised), 'VAS_282_DatePromised') +
+                statTile(label('VAS_282_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol || '', order.CurrencyPrecision, order.CurrencyIso || ''), 'VAS_282_SoValue') +
+                statTile(label('VAS_282_ShipFrom', 'Ship from'), order.WarehouseName, 'VAS_282_ShipFrom') +
+                statTile(label('VAS_282_ColDeliveryMode', 'Delivery mode'), order.DeliveryMode, 'VAS_282_ColDeliveryMode') +
+                statTile(label('VAS_282_DocumentStatus', 'Document status'), order.DocumentStatus, 'VAS_282_DocumentStatus') +
+                statTile(label('VAS_282_DeliveryStatus', 'Delivery status'), order.DeliveryStatus, 'VAS_282_DeliveryStatus', orderDeliveryKey(lines)) +
             '</div>';
         }
 
         function renderRecordBody(order, lines) {
-            var secHtml = '<div class="vas282-msec">' + escapeHtml(label('VAS_282_SalesOrderLines', 'Sales order lines')) + '</div>';
-            $mBody.html(soHeaderStats(order) + secHtml + '<div class="vas282-mtwrap"><div class="vas282-mtbl" id="vas282-linetbl-record"></div></div>');
+            var secHtml = '<div class="vas282-msec" data-msgkey="VAS_282_SalesOrderLines">' + escapeHtml(label('VAS_282_SalesOrderLines', 'Sales order lines')) + '</div>';
+            $mBody.html(soHeaderStats(order, lines) + secHtml + '<div class="vas282-mtwrap"><div class="vas282-mtbl" id="vas282-linetbl-record"></div></div>');
 
             lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas282-linetbl-record', showAttribute: lines.some(hasAttributeValue) }; // VAS163 2026-11-20: Sr 250
             drawLineTable('vas282-linetbl-record');
@@ -919,13 +946,15 @@
                 ' · ' + order.DeliveryStatus +
                 (qtyShort > 0 ? ' · ' + formatQty(qtyShort) + ' ' + label('VAS_282_QtyShortSuffix', 'qty short of stock') : '');
 
-            return '<span class="vas282-foot-note">' + escapeHtml(footNote) + '</span>' +
-                '<span><button type="button" class="vas282-btn" id="vas282-mback">' + escapeHtml(label('VAS_282_Back', 'Back')) + '</button> ' +
-                '<button type="button" class="vas282-btn" id="vas282-mclose">' + escapeHtml(label('VAS_282_Close', 'Close')) + '</button></span>';
+            var footKeys = 'VAS_282_LinesSuffix, VAS_282_QtyOrderedSuffix, ' + orderDeliveryKey(lines) + (qtyShort > 0 ? ', VAS_282_QtyShortSuffix' : '');
+
+            return '<span class="vas282-foot-note"' + mk(footKeys) + '>' + escapeHtml(footNote) + '</span>' +
+                '<span><button type="button" class="vas282-btn" id="vas282-mback" data-msgkey="VAS_282_Back">' + escapeHtml(label('VAS_282_Back', 'Back')) + '</button> ' +
+                '<button type="button" class="vas282-btn" id="vas282-mclose" data-msgkey="VAS_282_Close">' + escapeHtml(label('VAS_282_Close', 'Close')) + '</button></span>';
         }
 
         function openLinesModal(orderId) {
-            showLoading(label('VAS_282_SalesOrderLines', 'Sales order lines') + '…');
+            showLoading(label('VAS_282_SalesOrderLines', 'Sales order lines') + '…', 'VAS_282_SalesOrderLines');
             fetchOrderDetail(orderId, function (detail) {
                 if (!detail) { showLoadError(); return; }
                 showScreen(buildLinesCfg(detail.order, detail.lines), true);
@@ -935,6 +964,8 @@
         function buildLinesCfg(order, lines) {
             return {
                 title: label('VAS_282_SalesOrderLines', 'Sales order lines') + ' · ' + order.SalesOrderNumber,
+                titleKey: 'VAS_282_SalesOrderLines',
+                subtitleKey: order.DeliveryStatus ? orderDeliveryKey(lines) : '',
                 subtitle: [order.CustomerName, formatDateFull(order.SalesOrderDate), order.DeliveryStatus].filter(function (p) { return p; }).join(' · '),
                 size: 'md',
                 render: function () { renderLinesBody(order, lines); }
@@ -950,18 +981,18 @@
                 qtyPending += Number(l.QtyPending) || 0;
             });
 
-            var breadcrumb = '<div class="vas282-polink">' + escapeHtml(label('VAS_282_SalesOrderPrefix', 'Sales order')) +
+            var breadcrumb = '<div class="vas282-polink" data-msgkey="VAS_282_SalesOrderPrefix">' + escapeHtml(label('VAS_282_SalesOrderPrefix', 'Sales order')) +
                 ' <button type="button" class="vas282-lnk" data-so="' + order.SalesOrderId + '">' + escapeHtml(order.SalesOrderNumber) + '</button>' +
                 ' · ' + escapeHtml(formatDateFull(order.SalesOrderDate)) + ' · ' + escapeHtml(order.DocumentStatus) + '</div>';
 
             var stats = '<div class="vas282-mstats">' +
-                statTile(label('VAS_282_StatLines', 'Lines'), formatNum(lines.length)) +
-                statTile(label('VAS_282_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol || '', order.CurrencyPrecision, order.CurrencyIso || '')) +
-                statTile(label('VAS_282_ColOrdered', 'Ordered'), formatQty(qtyOrdered)) +
-                statTile(label('VAS_282_ColPending', 'Pending'), formatQty(qtyPending)) +
+                statTile(label('VAS_282_StatLines', 'Lines'), formatNum(lines.length), 'VAS_282_StatLines') +
+                statTile(label('VAS_282_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol || '', order.CurrencyPrecision, order.CurrencyIso || ''), 'VAS_282_SoValue') +
+                statTile(label('VAS_282_ColOrdered', 'Ordered'), formatQty(qtyOrdered), 'VAS_282_ColOrdered') +
+                statTile(label('VAS_282_ColPending', 'Pending'), formatQty(qtyPending), 'VAS_282_ColPending') +
             '</div>';
 
-            var secHtml = '<div class="vas282-msec">' + escapeHtml(label('VAS_282_SalesOrderLines', 'Sales order lines')) + '</div>';
+            var secHtml = '<div class="vas282-msec" data-msgkey="VAS_282_SalesOrderLines">' + escapeHtml(label('VAS_282_SalesOrderLines', 'Sales order lines')) + '</div>';
             $mBody.html(breadcrumb + stats + secHtml + '<div class="vas282-mtwrap"><div class="vas282-mtbl" id="vas282-linetbl-lines"></div></div>');
 
             lineState = { order: order, lines: lines, page: 0, size: MAX_ROWS_PER_PAGE, tableId: 'vas282-linetbl-lines', showAttribute: lines.some(hasAttributeValue) }; // VAS163 2026-11-20: Sr 250
@@ -973,17 +1004,17 @@
         }
 
         var LINE_COLS = [
-            { key: 'no', label: label('VAS_282_ColLine', 'Line'), w: .35, align: 'right' },
-            { key: 'product', label: label('VAS_282_ColProduct', 'Product'), w: 1.5 },
-            { key: 'attr', label: label('VAS_282_ColAttribute', 'Attribute'), w: 1.1 },
-            { key: 'uom', label: label('VAS_282_ColUom', 'UoM'), w: .5 },
-            { key: 'ordered', label: label('VAS_282_ColOrdered', 'Ordered'), w: .7, align: 'right' },
-            { key: 'delivered', label: label('VAS_282_ColDelivered', 'Delivered'), w: .7, align: 'right' },
-            { key: 'pending', label: label('VAS_282_ColPending', 'Pending'), w: .7, align: 'right' },
-            { key: 'instock', label: label('VAS_282_ColInStock', 'In stock'), w: .7, align: 'right' },
-            { key: 'rate', label: label('VAS_282_ColRate', 'Rate'), w: .7, align: 'right' },
-            { key: 'amount', label: label('VAS_282_ColAmount', 'Amount'), w: .9, align: 'right' },
-            { key: 'status', label: label('VAS_282_ColLineStatus', 'Line status'), w: 1 }
+            { key: 'no', label: label('VAS_282_ColLine', 'Line'), mk: 'VAS_282_ColLine', w: .35, align: 'right' },
+            { key: 'product', label: label('VAS_282_ColProduct', 'Product'), mk: 'VAS_282_ColProduct', w: 1.5 },
+            { key: 'attr', label: label('VAS_282_ColAttribute', 'Attribute'), mk: 'VAS_282_ColAttribute', w: 1.1 },
+            { key: 'uom', label: label('VAS_282_ColUom', 'UoM'), mk: 'VAS_282_ColUom', w: .5 },
+            { key: 'ordered', label: label('VAS_282_ColOrdered', 'Ordered'), mk: 'VAS_282_ColOrdered', w: .7, align: 'right' },
+            { key: 'delivered', label: label('VAS_282_ColDelivered', 'Delivered'), mk: 'VAS_282_ColDelivered', w: .7, align: 'right' },
+            { key: 'pending', label: label('VAS_282_ColPending', 'Pending'), mk: 'VAS_282_ColPending', w: .7, align: 'right' },
+            { key: 'instock', label: label('VAS_282_ColInStock', 'In stock'), mk: 'VAS_282_ColInStock', w: .7, align: 'right' },
+            { key: 'rate', label: label('VAS_282_ColRate', 'Rate'), mk: 'VAS_282_ColRate', w: .7, align: 'right' },
+            { key: 'amount', label: label('VAS_282_ColAmount', 'Amount'), mk: 'VAS_282_ColAmount', w: .9, align: 'right' },
+            { key: 'status', label: label('VAS_282_ColLineStatus', 'Line status'), mk: 'VAS_282_ColLineStatus', w: 1 }
         ];
 
         function drawLineTable(tableId) {
@@ -1000,7 +1031,7 @@
             var slice = lineState.lines.slice(start, start + lineState.size);
 
             var head = '<div class="vas282-mrow vas282-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                cols.map(function (c) { return '<span class="vas282-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                cols.map(function (c) { return '<span class="vas282-cell' + (c.align === 'right' ? ' right' : '') + '"' + mk(c.mk) + ' title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = slice.map(function (line) {
@@ -1021,19 +1052,19 @@
                     cellHtml(formatMoney(line.Rate, lineState.order.CurrencySymbol || '', Math.max(2, (typeof lineState.order.CurrencyPrecision === 'number') ? lineState.order.CurrencyPrecision : 2), lineState.order.CurrencyIso || ''), 'vas282-c-std', 'right'),
                     cellHtml(formatMoney(line.Amount, lineState.order.CurrencySymbol || '', lineState.order.CurrencyPrecision, lineState.order.CurrencyIso || ''), 'vas282-c-emph', 'right')
                 ].join('') + (st
-                    ? '<span class="vas282-cell"><span class="vas282-chip ' + st.cls + '" title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>'
+                    ? '<span class="vas282-cell"><span class="vas282-chip ' + st.cls + '"' + mk(st.key) + ' title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>'
                     : '<span class="vas282-cell"></span>');
                 return '<div class="vas282-mrow" style="grid-template-columns:' + tpl + '">' + cells + '</div>';
             }).join('');
 
             var showingLabel = label('VAS_282_Showing', 'Showing') + ' ' + formatNum(lineState.lines.length ? (start + 1) : 0) + '–' + formatNum(start + slice.length) + ' ' + label('VAS_282_Of', 'of') + ' ' + formatNum(lineState.lines.length);
 
-            var foot = '<div class="vas282-mtfoot"><span class="vas282-helper">' + escapeHtml(showingLabel) + '</span>' +
+            var foot = '<div class="vas282-mtfoot"><span class="vas282-helper" data-msgkey="VAS_282_Showing, VAS_282_Of">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas282-pager">' +
-                        '<button type="button" class="vas282-pbtn" data-table="lines" data-dir="-1"' + (lineState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_282_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas282-ptxt">' + formatNum(lineState.page + 1) + ' ' + escapeHtml(label('VAS_282_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
-                        '<button type="button" class="vas282-pbtn" data-table="lines" data-dir="1"' + (lineState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_282_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
+                        '<button type="button" class="vas282-pbtn" data-table="lines" data-dir="-1"' + (lineState.page === 0 ? ' disabled' : '') + ' data-msgkey="VAS_282_PrevPage" aria-label="' + escapeHtml(label('VAS_282_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
+                        '<span class="vas282-ptxt" data-msgkey="VAS_282_Of">' + formatNum(lineState.page + 1) + ' ' + escapeHtml(label('VAS_282_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
+                        '<button type="button" class="vas282-pbtn" data-table="lines" data-dir="1"' + (lineState.page >= pages - 1 ? ' disabled' : '') + ' data-msgkey="VAS_282_NextPage" aria-label="' + escapeHtml(label('VAS_282_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
 
