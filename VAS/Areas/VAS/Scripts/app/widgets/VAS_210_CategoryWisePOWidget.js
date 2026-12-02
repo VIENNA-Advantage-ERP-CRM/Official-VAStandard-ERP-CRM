@@ -146,7 +146,9 @@
         // VAS163 2026-11-12: share percentages and line rate/amount as browser-locale numbers
         // (were raw server numbers concatenated with '%', and compact K/M for line values).
         function formatPctNumber(val) {
-            return Number(val || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 1 });
+            // VAS163 2026-12-02: Sr 201 always 2 decimals (centre label, segment tooltip, pop-up share); the server
+            // rounds each share to 2 decimals from the exact values with the residue on the largest segment.
+            return Number(val || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
 
         function formatPct(val) {

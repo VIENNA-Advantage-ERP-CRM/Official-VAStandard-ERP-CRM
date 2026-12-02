@@ -182,13 +182,15 @@
         function attributeText(line) {
             var parts = line && line.attributeParts ? line.attributeParts : [];
             var list = [];
+            // VAS163 2026-12-02: Sr 113 values only, joined with '_' like the ASI description ("2_AU180"), no
+            // attribute names; the raw description without its '@' lot markers when no parts were sent.
             for (var i = 0; i < parts.length; i++) {
                 var value = parts[i].isDate ? formatDate(parts[i].value) : parts[i].value;
                 if (!value) { continue; }
-                list.push(parts[i].label ? parts[i].label + ': ' + value : value);
+                list.push(value);
             }
-            if (list.length) { return list.join(', '); }
-            var raw = String((line && line.asiDescription) || '').trim();
+            if (list.length) { return list.join('_'); }
+            var raw = String((line && line.asiDescription) || '').replace(/@/g, '').trim();
             return /^[-_\s]*$/.test(raw) ? '' : raw;
         }
 

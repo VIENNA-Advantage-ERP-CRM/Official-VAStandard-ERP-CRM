@@ -99,6 +99,7 @@
         var linesCurrentPage = 0;
         var linesPageSize = 10;
         var linesRefit = null;
+        var mainRefit = null; // VAS163 2026-12-02: Sr 200 re-fit of the documents page on window resize
 
         function lbl(key, fallback) {
             return VIS.Msg.getMsg(key);
@@ -391,13 +392,14 @@
             renderMainTableView($dialog, $header, $body, $foot);
 
             // Dynamic Row Fitting
-            fitModalTableRows($dialog, $body);
+            // VAS163 2026-12-02: Sr 200 rows are fitted inside renderMainTableRows; a resize re-renders the page
+            // (the old fitModalTableRows only stored a new page size without re-rendering).
             $(window).off('resize.vas207modal').on('resize.vas207modal', function () {
                 if ($activeModalOverlay) {
                     if (linesRefit && $body.find('.vas-207-lines-grid')[0]) {
                         linesRefit();
-                    } else {
-                        fitModalTableRows($dialog, $body);
+                    } else if (mainRefit && $body.find('.vas-207-data-row')[0]) {
+                        mainRefit();
                     }
                 }
             });
@@ -456,8 +458,12 @@
             renderMainTableRows($tableWrap, $dialog, $header, $body, $foot);
         }
 
-        function renderMainTableRows($tableWrap, $dialog, $header, $body, $foot) {
+        function renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, fitPass) {
             $tableWrap.empty();
+            // VAS163 2026-12-02: Sr 200 the documents page is re-fitted to the rows that really fit (as the lines view);
+            // the old fitter changed the page size only after rendering, so "Showing 1-10" counted clipped rows.
+            fitPass = fitPass || 0;
+            mainRefit = function () { renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, 0); };
 
             var records = cachedData.records || [];
             if (records.length === 0) {
@@ -584,6 +590,23 @@
             }
 
             $tableWrap.append($tfoot);
+
+            // VAS163 2026-12-02: Sr 200 the body clips (never scrolls): measure how many rows fit the body at
+            // this screen size / zoom and re-page by that count, so the visible rows and "Showing a-b of N" agree.
+            if (fitPass < 3 && $mbody[0].isConnected) {
+                var $firstRow = $mbody.find('.vas-207-data-row').first();
+                var rowH = $firstRow[0] ? $firstRow[0].getBoundingClientRect().height : 0;
+                // both measured with getBoundingClientRect: the opening scale animation shrinks both alike
+                var bodyH = $mbody[0].getBoundingClientRect().height;
+                if (rowH > 0 && bodyH > 0) {
+                    var fit = Math.max(1, Math.min(25, Math.floor(bodyH / rowH + 0.02)));
+                    if (fit !== modalPageSize) {
+                        modalPageSize = fit;
+                        modalCurrentPage = Math.floor(startIdx / fit);
+                        renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, fitPass + 1);
+                    }
+                }
+            }
         }
 
         /* ============================================================
@@ -886,39 +909,8 @@
             }
         }
 
-        /* ============================================================
-           DYNAMIC TABLE ROW FITTER
-           ============================================================ */
-
-        function fitModalTableRows($dialog, $body) {
-            if (!$body || !$body[0]) { return; }
-            var $mtwrap = $body.find('.vas-207-mtbl-wrap');
-            if (!$mtwrap[0]) { return; }
-
-            var availHeight = $mtwrap.innerHeight() || ($body.innerHeight() - 140);
-            if (availHeight < 60) { return; }
-
-            var $head = $mtwrap.find('.vas-207-mhead');
-            var $foot = $mtwrap.find('.vas-207-mtfoot');
-            var $row = $mtwrap.find('.vas-207-data-row, .vas-207-lines-row').first();
-
-            var headH = $head[0] ? $head.outerHeight() : 34;
-            var footH = $foot[0] ? $foot.outerHeight() : 40;
-            var rowH = $row[0] ? $row.outerHeight() : 36;
-
-            var calculated = Math.floor((availHeight - headH - footH) / rowH);
-            var clamped = Math.max(2, Math.min(10, calculated));
-
-            if ($mtwrap.find('.vas-207-lines-grid')[0]) {
-                if (clamped !== linesPageSize && clamped >= 2) {
-                    linesPageSize = clamped;
-                }
-            } else {
-                if (clamped !== modalPageSize && clamped >= 2) {
-                    modalPageSize = clamped;
-                }
-            }
-        }
+        /* VAS163 2026-12-02: Sr 200 fitModalTableRows removed - it only stored a page size after the page was
+           rendered; both views now fit their rows in renderMainTableRows / renderLinesTableRows. */
 
         /* ============================================================
            PUBLIC WIDGET INTERFACES

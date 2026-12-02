@@ -23,7 +23,9 @@
 .vas-shm-sub { font-weight: 400; font-size: .6875em; color: #748494; line-height: 1.25; margin-top: .125em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* VAS163 2026-11-11: Row 7 filters inline right after the title text, left-aligned, never shrinking. */
-.vas-shm-filters { display: flex; align-items: center; justify-content: flex-start; gap: .375em; flex: 0 0 auto; }
+/* VAS163 2026-12-02: Sr 107 the Month / Year filters sit at the right end of the title row (logical start
+   margin auto, so they move to the left end in RTL); the title keeps the remaining space and ellipsizes. */
+.vas-shm-filters { display: flex; align-items: center; justify-content: flex-end; gap: .375em; flex: 0 0 auto; margin-inline-start: auto; }
 .vas-shm-sel { position: relative; display: inline-flex; }
 .vas-shm-sel select {
     appearance: none !important;

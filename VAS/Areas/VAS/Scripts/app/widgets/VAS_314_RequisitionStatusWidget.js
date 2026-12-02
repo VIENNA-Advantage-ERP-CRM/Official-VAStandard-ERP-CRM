@@ -13,6 +13,7 @@
  *  VAS_314_Total                 total
  *  VAS_314_Requisitions          requisitions
  *  VAS_314_Draft                 Draft             (server)
+ *  VAS_314_InProgress            In Progress       (server, VAS163 2026-12-02: Sr 81, new)
  *  VAS_314_Closed                Closed            (server, VAS163 2026-11-20: Sr 57, new)
  *  VAS_314_Voided                Voided            (server, VAS163 2026-11-20: Sr 57, new)
  *  VAS_314_RequisitionStatus     Requisition status (VAS163 2026-11-20: Sr 60, new - list popup column)
@@ -23,7 +24,8 @@
     var U = VAS.RequisitionWidgetUtil;
     // pastel, one hue family per status; order = slice order (validated: CVD dE 11.9, normal dE 15.1)
     // VAS163 2026-11-20: Sr 57 - Closed (CL, now grey-blue) and Voided (VO, salmon) are separate slices
-    var COLORS = { OP: '#7AB6EE', PO: '#F2BC62', OR: '#5FB8C9', PD: '#C9D86F', DE: '#5CC2A0', DR: '#A797EE', CL: '#AAB8C6', VO: '#F6A08E' };
+    // VAS163 2026-12-02: Sr 81 - In Progress (IP) slice, a deeper violet next to Draft
+    var COLORS = { OP: '#7AB6EE', PO: '#F2BC62', OR: '#5FB8C9', PD: '#C9D86F', DE: '#5CC2A0', DR: '#A797EE', IP: '#7E6BD6', CL: '#AAB8C6', VO: '#F6A08E' };
 
     VAS.VAS_314_RequisitionStatusWidget = function () {
         var self = this;

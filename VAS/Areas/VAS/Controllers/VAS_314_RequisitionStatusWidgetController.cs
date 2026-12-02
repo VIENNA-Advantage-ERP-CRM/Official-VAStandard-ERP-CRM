@@ -24,7 +24,8 @@ namespace VIS.Controllers
     public class VAS_314_RequisitionStatusWidgetController : Controller
     {
         // VAS163 2026-11-20: Sr 57 - Closed and Voided are separate slices
-        private static readonly string[] SliceOrder = { "OP", "PO", "OR", "PD", "DE", VAS_ReqWidgetData.StatusDraft, VAS_ReqWidgetData.StatusClosed, VAS_ReqWidgetData.StatusVoided };
+        // VAS163 2026-12-02: Sr 81 - In Progress slice after Draft
+        private static readonly string[] SliceOrder = { "OP", "PO", "OR", "PD", "DE", VAS_ReqWidgetData.StatusDraft, VAS_ReqWidgetData.StatusInProgress, VAS_ReqWidgetData.StatusClosed, VAS_ReqWidgetData.StatusVoided };
 
         /// <summary>Slices of the status donut.</summary>
         [AjaxAuthorizeAttribute]
