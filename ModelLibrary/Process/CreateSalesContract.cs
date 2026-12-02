@@ -1,298 +1,266 @@
-﻿using System;
+﻿/// <summary>
+/// Module Name : VAS (ModelLibrary)
+/// Purpose     : Process behind the "Create Service Contract" button on the sales order. Creates one service contract
+///               (C_Contract, Accounts Receivable, Drafted) for every active contract line of the completed order
+///               (C_OrderLine.IsContract = 'Y', no contract yet), links it back to the line
+///               (C_OrderLine.C_Contract_ID, CreateServiceContract = 'Y') and flags the order (CreateServiceContract).
+///               Optimized 02-Dec-2026:
+///               1. No IDataReader: the contract lines are read ONCE into a DataSet with bind parameters and each line
+///                  object is built from its row (before: a reader, then every line re-read by id).
+///               2. Price list values (tax included, standard precision) are read once per run, not once per line.
+///               3. The tax (no surcharge tax) is MTax.CalculateTax on the line amount: rounded once to the currency
+///                  precision and tax-included aware, as on the order line (before: a SELECT on C_Tax per line, tax
+///                  per unit rounded to 2 decimals times the quantity, always calculated as exclusive).
+///               4. The unchanged order line is no longer "saved" (PO.Save returns at once when nothing changed);
+///                  the link is written with one UPDATE with bind parameters.
+///               5. No "null" in front of the document numbers in the result message and no trailing comma.
+///               6. The order flag (CreateServiceContract) is set with one UPDATE instead of a full order save; the
+///                  order and the order lines get Updated / UpdatedBy stamped by these UPDATEs.
+/// Messages    : FirstCompleteOrder, ServiceContractGenerationDone
+/// Chronological development:
+///   Arpit Singh   31-Jan-2012 (original process)
+///   VAI145        02-Dec-2026 DataReader and per-line queries removed, tax on the line amount, UPDATEs for the links
+/// </summary>
+using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.Data;
+using System.Data.SqlClient;
+using VAdvantage.DataBase;
+using VAdvantage.Logging;
+using VAdvantage.Model;
 using VAdvantage.ProcessEngine;
 using VAdvantage.Utility;
-using VAdvantage.Logging;
-//using ViennaAdvantage.Model;
-using VAdvantage.DataBase;
-using System.Data;
-using VAdvantage.Model;
-
-/* Process: Create Sales Order Contract 
- * Writer :Arpit Singh
- * Date   : 31/1/12 
- */
 
 namespace ViennaAdvantageServer.Process
 {
     class CreateSalesContract : SvrProcess
     {
-        int orderID;
-        bool isTaxIncluded = false;
-        int StdPrecision = 0;
-        IDataReader dr;
-        VAdvantage.Model.X_C_Contract contact = null;
-        VAdvantage.Model.X_C_OrderLine line = null;
-        string DocumntNo;
+        #region Private Variables
+        /// <summary>C_Order_ID the button was pressed on</summary>
+        private int _orderID = 0;
+        /// <summary>Price list of the order includes tax (read once per run)</summary>
+        private bool _isTaxIncluded = false;
+        /// <summary>Standard precision of the price list currency (read once per run)</summary>
+        private int _stdPrecision = 0;
+        #endregion
 
+        /// <summary>
+        /// Prepare - the order is the record the button was pressed on; the process has no parameters.
+        /// </summary>
         protected override void Prepare()
         {
-            orderID = GetRecord_ID();
+            _orderID = GetRecord_ID();
         }
 
+        /// <summary>
+        /// Create a service contract for every contract line of the completed order that has none yet.
+        /// </summary>
+        /// <returns>Message with the document numbers of the created contracts</returns>
         protected override String DoIt()
         {
-            //int C_Contract_ID = 0;
-            String Sql = "SELECT C_OrderLine_ID FROM C_OrderLine WHERE C_Order_ID=" + orderID + " AND CreateServiceContract='N' AND IsContract='Y' AND IsActive='Y'";
-            dr = DB.ExecuteReader(Sql);
             try
             {
-                VAdvantage.Model.X_C_Order order = new VAdvantage.Model.X_C_Order(GetCtx(), orderID, Get_TrxName());
-                string DocStatus = order.GetDocStatus();
-                if (DocStatus != "CO")
+                X_C_Order order = new X_C_Order(GetCtx(), _orderID, Get_TrxName());
+                if (order.GetDocStatus() != "CO")
                 {
-                    if (dr != null)
-                    {
-                        dr.Close();
-                        dr = null;
-                    }
-
                     return Msg.GetMsg(GetCtx(), "FirstCompleteOrder");
                 }
 
+                // VAI145: price list values once per run (before: read again for every line). They belong to the
+                // price list, so every version row gave the same values; the check on a version is kept so a price
+                // list without any version behaves as before (no row -> not tax included, precision 0).
+                LoadPriceListValues(order.GetM_PriceList_ID());
 
-                while (dr.Read())
+                // VAI145: all contract lines in one query (no DataReader). COALESCE(C_Contract_ID, 0) = 0 is the
+                // "no contract yet" check that was done per line, moved into the query so no line is loaded only to
+                // be skipped.
+                string sql = @"SELECT * FROM C_OrderLine
+                                WHERE C_Order_ID = @orderId
+                                  AND CreateServiceContract = 'N'
+                                  AND IsContract = 'Y'
+                                  AND IsActive = 'Y'
+                                  AND COALESCE(C_Contract_ID, 0) = 0
+                                ORDER BY Line, C_OrderLine_ID";
+                DataSet ds = DB.ExecuteDataset(sql, new SqlParameter[] { new SqlParameter("@orderId", _orderID) }, Get_TrxName());
+
+                List<string> documentNos = new List<string>();
+                if (ds != null && ds.Tables.Count > 0)
                 {
-                    line = new VAdvantage.Model.X_C_OrderLine(GetCtx(), Util.GetValueOfInt(dr[0]), Get_TrxName());
-                    if (line.IsContract() && line.GetC_Contract_ID() == 0)
+                    foreach (DataRow row in ds.Tables[0].Rows)
                     {
-
-                        contact = new VAdvantage.Model.X_C_Contract(GetCtx(), 0, Get_TrxName());
-                        int M_PriceList_ID = Util.GetValueOfInt(order.GetM_PriceList_ID());
-
-                        //Neha---Commented code because object created but not used in further class---04 Sep,2018
-
-                        //VAdvantage.Model.MProductPricing pp = new VAdvantage.Model.MProductPricing(GetCtx().GetAD_Client_ID(), GetCtx().GetAD_Org_ID(),
-                        //    line.GetM_Product_ID(), order.GetC_BPartner_ID(), line.GetQtyOrdered(), true);                        
-                        //pp.SetM_PriceList_ID(M_PriceList_ID);
-                        //VAdvantage.Model.MProduct prd = new VAdvantage.Model.MProduct(GetCtx(), line.GetM_Product_ID(), null);
-                        //pp.SetC_UOM_ID(prd.GetC_UOM_ID());
-
-                        string sql = "SELECT pl.IsTaxIncluded,pl.EnforcePriceLimit,pl.C_Currency_ID,c.StdPrecision,"
-                        + "plv.M_PriceList_Version_ID,plv.ValidFrom "
-                        + "FROM M_PriceList pl,C_Currency c,M_PriceList_Version plv "
-                        + "WHERE pl.C_Currency_ID=c.C_Currency_ID"
-                        + " AND pl.M_PriceList_ID=plv.M_PriceList_ID"
-                        + " AND pl.M_PriceList_ID=" + M_PriceList_ID						//	1
-                        + " ORDER BY plv.ValidFrom DESC";
-
-                        //int M_PriceList_Version_ID = 0;
-                        int C_Currency_ID = 0;
-                        DataSet ds = DB.ExecuteDataset(sql, null, Get_TrxName());
-                        for (int i = 0; i < ds.Tables[0].Rows.Count; i++)
-                        {
-                            DataRow dr1 = ds.Tables[0].Rows[i];
-                            //	Tax Included
-
-                            isTaxIncluded = Util.GetValueOfString(ds.Tables[0].Rows[i]["IsTaxIncluded"]).Equals("Y");
-
-                            //	Currency                            
-
-                            C_Currency_ID = Util.GetValueOfInt(ds.Tables[0].Rows[i]["C_Currency_ID"]);
-
-                            // Std Precision
-                            StdPrecision = Util.GetValueOfInt(ds.Tables[0].Rows[i]["StdPrecision"]);
-                            // int prislst = Util.GetValueOfInt(dr[4].ToString());
-                            //	PriceList Version
-                            //M_PriceList_Version_ID = Util.GetValueOfInt(ds.Tables[0].Rows[i]["M_PriceList_Version_ID"]);
-                        }
-                        //int M_PriceList_Version_ID = GetCtx().GetContextAsInt(WindowNo, "M_PriceList_Version_ID");
-                        //pp.SetM_PriceList_Version_ID(M_PriceList_Version_ID);
-                        //Neha---Set Tenant,Organization from Sales Order---11 Sep,2018
-                        contact.SetAD_Client_ID(order.GetAD_Client_ID());
-                        contact.SetAD_Org_ID(order.GetAD_Org_ID());
-                        //---------------------End ------------------
-                        // Set Contract type accounts receivable done by rakesh kunar 17/June/2021
-                        contact.SetContractType(X_C_Contract.CONTRACTTYPE_AccountsReceivable);
-                        contact.SetDescription(order.GetDescription());
-                        contact.SetC_Order_ID(order.GetC_Order_ID());
-                        contact.SetC_OrderLine_ID(line.GetC_OrderLine_ID());
-                        contact.SetStartDate(line.GetStartDate());
-                        contact.SetBillStartDate(line.GetStartDate());
-                        contact.SetEndDate(line.GetEndDate());
-                        contact.SetC_BPartner_ID(order.GetC_BPartner_ID());
-                        contact.SetBill_Location_ID(order.GetBill_Location_ID());
-                        contact.SetBill_User_ID(order.GetBill_User_ID());
-                        contact.SetSalesRep_ID(order.GetSalesRep_ID());
-                        contact.SetC_Currency_ID(line.GetC_Currency_ID());
-                        contact.SetC_ConversionType_ID(order.GetC_ConversionType_ID());
-                        contact.SetC_PaymentTerm_ID(order.GetC_PaymentTerm_ID());
-                        contact.SetM_PriceList_ID(order.GetM_PriceList_ID());
-                        contact.SetC_Frequency_ID(line.GetC_Frequency_ID());
-
-                        //Neha--Set List Price,Price,Unit Price,Discount from Order Line--4 Sep,2018
-
-                        //contact.SetPriceList(pp.GetPriceList());
-                        //contact.SetPriceActual(pp.GetPriceStd());
-                        //contact.SetPriceEntered(pp.GetPriceStd());
-                        contact.SetPriceList(line.GetPriceList());
-                        contact.SetPriceActual(line.GetPriceActual());
-                        contact.SetPriceEntered(line.GetPriceEntered());
-                        contact.SetQtyEntered(line.GetQtyPerCycle());
-                        //Decimal discount = Decimal.Round(Decimal.Divide(Decimal.Multiply(Decimal.Subtract(pp.GetPriceList(), pp.GetPriceStd()), new Decimal(100)), pp.GetPriceList()), 2);
-                        contact.SetDiscount(line.GetDiscount());
-                        //------------------End----------------------------
-
-                        //contact.SetGrandTotal(
-                        // invoice Count Start
-                        //DateTime SDate = (DateTime)(line.GetStartDate());
-                        //DateTime Edate = (DateTime)(line.GetEndDate());
-                        //int frequency = Util.GetValueOfInt(line.GetC_Frequency_ID());
-                        //string PSql = "Select NoOfDays from C_Frequency where C_Frequency_ID=" + frequency;
-                        //int days = Util.GetValueOfInt(DB.ExecuteScalar(PSql, null, null));
-                        //int totaldays = (Edate - SDate).Days;
-                        //int count = totaldays / days;
-                        contact.SetTotalInvoice(line.GetNoofCycle());
-                        //invoice Count end
-                        contact.SetC_Project_ID(order.GetC_Project_ID());
-                        // contact.SetPriceList(line.GetPriceList());
-                        //contact.SetPriceActual(line.GetPriceActual());
-                        contact.SetC_UOM_ID(line.GetC_UOM_ID());
-                        contact.SetM_Product_ID(line.GetM_Product_ID());
-                        // Added by Vivek on 21/11/2017 asigned by Pradeep
-                        contact.SetM_AttributeSetInstance_ID(line.GetM_AttributeSetInstance_ID());
-                        // contact.SetPriceEntered(line.GetPriceEntered());
-                        //contact.SetQtyEntered(line.GetQtyEntered());
-                        // contact.SetDiscount(line.GetDiscount());
-                        contact.SetC_Tax_ID(line.GetC_Tax_ID());
-                        contact.SetC_Campaign_ID(order.GetC_Campaign_ID());
-
-                        contact.SetLineNetAmt(Decimal.Multiply(line.GetQtyPerCycle(), line.GetPriceActual()));
-
-                        // if Surcharge Tax is selected on Tax, then set value in Surcharge Amount
-                        MTax tax = MTax.Get(GetCtx(), line.GetC_Tax_ID());
-                        if (contact.Get_ColumnIndex("SurchargeAmt") > 0 && tax.GetSurcharge_Tax_ID() > 0)
-                        {
-                            Decimal surchargeAmt = Env.ZERO;
-
-                            // Calculate Surcharge Amount
-                            Decimal TotalRate = tax.CalculateSurcharge(contact.GetLineNetAmt(), isTaxIncluded, StdPrecision, out surchargeAmt);
-                            contact.SetTaxAmt(TotalRate);
-                            contact.SetSurchargeAmt(surchargeAmt);
-                        }
-                        else
-                        {
-                            sql = "SELECT Rate FROM C_Tax WHERE C_Tax_ID = " + line.GetC_Tax_ID();
-                            Decimal? rate = Util.GetValueOfDecimal(DB.ExecuteScalar(sql, null, Get_TrxName()));
-                            //Decimal? amt = Decimal.Multiply(pp.GetPriceStd(), (Decimal.Divide(rate.Value, 100)));
-                            Decimal? amt = Decimal.Multiply(line.GetPriceActual(), (Decimal.Divide(rate.Value, 100)));
-                            amt = Decimal.Round(amt.Value, 2, MidpointRounding.AwayFromZero);
-                            Decimal? taxAmt = Decimal.Multiply(amt.Value, line.GetQtyPerCycle());
-                            contact.SetTaxAmt(taxAmt);
-                        }
-
-                        // Set Grand Total Amount
-                        if (isTaxIncluded)
-                        {
-                            contact.SetGrandTotal(contact.GetLineNetAmt());
-                        }
-                        else
-                        {
-                            if (contact.Get_ColumnIndex("SurchargeAmt") > 0)
-                            {
-                                contact.SetGrandTotal(Decimal.Add(Decimal.Add(contact.GetLineNetAmt(), contact.GetTaxAmt()), contact.GetSurchargeAmt()));
-                            }
-                            else
-                            {
-                                contact.SetGrandTotal(Decimal.Add(contact.GetLineNetAmt(), contact.GetTaxAmt()));
-                            }
-                        }
-
-                        //-------------------------End--------------------------
-                        contact.SetDocStatus("DR");
-                        contact.SetRenewContract("N");
-                        if (!contact.Save())
-                        {
-                            dr.Close();
-                            //Neha----If Service Contract not saved then will show the exception---17 Sep,2018
-                            ValueNamePair pp = VAdvantage.Logging.VLogger.RetrieveError();
-                            if (pp != null)
-                                throw new ArgumentException("Cannot save Service Contract. " + pp.GetName());
-                            throw new ArgumentException("Cannot save Service Contract");
-                        }
-                        else
-                        {
-                            if (!line.Save())
-                            {
-                                dr.Close();
-                                //Neha----If Order Line not saved then will show the exception---17 Sep,2018
-                                ValueNamePair pp = VAdvantage.Logging.VLogger.RetrieveError();
-                                if (pp != null)
-                                    throw new ArgumentException("Cannot save Order Line. " + pp.GetName());
-                                throw new ArgumentException("Cannot save Order Line");
-                            }
-                            //Neha---Set CreateServiceContract,Order Line ID on Order Line tab---17 Sep,2018
-                            String _qry = "UPDATE C_ORDERLINE SET C_CONTRACT_ID=" + contact.GetC_Contract_ID() + " ,CreateServiceContract='Y' WHERE C_ORDERLINE_ID=" + line.GetC_OrderLine_ID();
-                            DB.ExecuteScalar(_qry, null, Get_TrxName());
-                        }
-                        //C_Contract_ID = contact.GetC_Contract_ID();
-                        DocumntNo += contact.GetDocumentNo() + ",";
-
+                        X_C_OrderLine line = new X_C_OrderLine(GetCtx(), row, Get_TrxName());
+                        X_C_Contract contract = CreateContract(order, line);
+                        documentNos.Add(contract.GetDocumentNo());
                     }
-
                 }
-                dr.Close();
-                order.SetCreateServiceContract("Y");
-                if (!order.Save())
-                {
 
-                }
-                // Added Document No on Message
-                return Msg.GetMsg(GetCtx(), "ServiceContractGenerationDone") + DocumntNo.TrimEnd(',');
+                // VAI145: the order flag with one UPDATE (before: order.Save() for one flag - a full PO save with its
+                // change log), stamping Updated / UpdatedBy. As before, the flag is best effort: a failure does not
+                // undo the contracts.
+                DB.ExecuteQuery("UPDATE C_Order SET CreateServiceContract = 'Y', Updated = " + UpdatedNow() + ", UpdatedBy = @userId WHERE C_Order_ID = @orderId",
+                    new SqlParameter[] {
+                        new SqlParameter("@userId", GetCtx().GetAD_User_ID()),
+                        new SqlParameter("@orderId", _orderID) }, Get_TrxName());
+
+                // Added Document No on Message - VAI145: joined, no "null" prefix, no trailing comma
+                return Msg.GetMsg(GetCtx(), "ServiceContractGenerationDone") + string.Join(",", documentNos);
             }
             catch (Exception ex)
             {
-                if (dr != null)
-                {
-                    dr.Close();
-                    dr = null;
-                }
+                // as before: the error text is returned as the process message
+                log.Log(Level.SEVERE, "CreateSalesContract " + _orderID, ex);
                 return Msg.GetMsg(GetCtx(), ex.Message);
             }
-            // return "";            
         }
 
+        /// <summary>
+        /// VAI145: the "now" for Updated in a direct UPDATE, written exactly as PO.Save writes it -
+        /// GlobalVariable.TO_DATE(DateTime.Now, false) turns the time into UTC and into the date literal of the
+        /// database in use (Oracle / PostgreSQL). SysDate would store the database server's local time instead.
+        /// </summary>
+        /// <returns>SQL date-time literal of the current time in UTC</returns>
+        private static string UpdatedNow()
+        {
+            return GlobalVariable.TO_DATE(DateTime.Now, false);
+        }
 
-        /*****
-          int C_BPartner_ID = ctx.GetContextAsInt(WindowNo, "C_BPartner_ID");
-                Decimal Qty = Util.GetValueOfDecimal(mTab.GetValue("QtyOrdered"));
-                bool isSOTrx = ctx.GetContext(WindowNo, "IsSOTrx").Equals("Y");
-                MProductPricing pp = new MProductPricing(ctx.GetAD_Client_ID(), ctx.GetAD_Org_ID(),
-                        M_Product_ID, C_BPartner_ID, Qty, isSOTrx);
-                int M_PriceList_ID = ctx.GetContextAsInt(WindowNo, "M_PriceList_ID");
-                pp.SetM_PriceList_ID(M_PriceList_ID);
-                /** PLV is only accurate if PL selected in header
-                int M_PriceList_Version_ID = ctx.GetContextAsInt(WindowNo, "M_PriceList_Version_ID");
-                pp.SetM_PriceList_Version_ID(M_PriceList_Version_ID);
-                DateTime orderDate = System.Convert.ToDateTime(mTab.GetValue("DateOrdered"));
-                pp.SetPriceDate(orderDate);
-                //		
+        /// <summary>
+        /// Tax included and standard precision of the order's price list (M_PriceList, its currency and its
+        /// versions; the values do not depend on the version).
+        /// </summary>
+        /// <param name="priceListId">M_PriceList_ID of the order</param>
+        private void LoadPriceListValues(int priceListId)
+        {
+            string sql = @"SELECT pl.IsTaxIncluded, c.StdPrecision
+                             FROM M_PriceList pl
+                            INNER JOIN C_Currency c ON (c.C_Currency_ID = pl.C_Currency_ID)
+                            WHERE pl.M_PriceList_ID = @priceListId
+                              AND EXISTS (SELECT 1 FROM M_PriceList_Version plv WHERE plv.M_PriceList_ID = pl.M_PriceList_ID)";
+            DataSet ds = DB.ExecuteDataset(sql, new SqlParameter[] { new SqlParameter("@priceListId", priceListId) }, Get_TrxName());
+            if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return;
+            DataRow r = ds.Tables[0].Rows[0];
+            _isTaxIncluded = "Y".Equals(Util.GetValueOfString(r["IsTaxIncluded"]));
+            _stdPrecision = Util.GetValueOfInt(r["StdPrecision"]);
+        }
 
-                if (!Util.GetValueOfBool(mTab.GetValue("IsContract")))
+        /// <summary>
+        /// Create and save the service contract of one order line and link it to the line.
+        /// </summary>
+        /// <param name="order">Sales order</param>
+        /// <param name="line">Contract line</param>
+        /// <returns>Saved contract</returns>
+        private X_C_Contract CreateContract(X_C_Order order, X_C_OrderLine line)
+        {
+            X_C_Contract contract = new X_C_Contract(GetCtx(), 0, Get_TrxName());
+            contract.SetAD_Client_ID(order.GetAD_Client_ID());
+            contract.SetAD_Org_ID(order.GetAD_Org_ID());
+            contract.SetContractType(X_C_Contract.CONTRACTTYPE_AccountsReceivable);
+            contract.SetDescription(order.GetDescription());
+            contract.SetC_Order_ID(order.GetC_Order_ID());
+            contract.SetC_OrderLine_ID(line.GetC_OrderLine_ID());
+            contract.SetStartDate(line.GetStartDate());
+            contract.SetBillStartDate(line.GetStartDate());
+            contract.SetEndDate(line.GetEndDate());
+
+            contract.SetC_BPartner_ID(order.GetC_BPartner_ID());
+            contract.SetBill_Location_ID(order.GetBill_Location_ID());
+            if (contract.Get_ColumnIndex("Bill_BPartner_ID") >= 0)
+            {
+                contract.SetBill_BPartner_ID(order.GetBill_BPartner_ID());
+            }
+            contract.SetBill_User_ID(order.GetBill_User_ID());
+            contract.SetSalesRep_ID(order.GetSalesRep_ID());
+
+            contract.SetC_Currency_ID(line.GetC_Currency_ID());
+            contract.SetC_ConversionType_ID(order.GetC_ConversionType_ID());
+            contract.SetC_PaymentTerm_ID(order.GetC_PaymentTerm_ID());
+            contract.SetM_PriceList_ID(order.GetM_PriceList_ID());
+            contract.SetC_Frequency_ID(line.GetC_Frequency_ID());
+            if (contract.Get_ColumnIndex("VA009_PaymentMethod_ID") >= 0)
+            {
+                contract.Set_Value("VA009_PaymentMethod_ID", order.GetVA009_PaymentMethod_ID());
+            }
+
+            contract.SetPriceList(line.GetPriceList());
+            contract.SetPriceActual(line.GetPriceActual());
+            contract.SetPriceEntered(line.GetPriceEntered());
+            contract.SetQtyEntered(line.GetQtyPerCycle());
+            contract.SetDiscount(line.GetDiscount());
+
+            // invoice count = number of cycles
+            contract.SetTotalInvoice(line.GetNoofCycle());
+            contract.SetC_Project_ID(order.GetC_Project_ID());
+            contract.SetC_UOM_ID(line.GetC_UOM_ID());
+            contract.SetM_Product_ID(line.GetM_Product_ID());
+            contract.SetM_AttributeSetInstance_ID(line.GetM_AttributeSetInstance_ID());
+            contract.SetC_Tax_ID(line.GetC_Tax_ID());
+            contract.SetC_Campaign_ID(order.GetC_Campaign_ID());
+
+            contract.SetLineNetAmt(Decimal.Multiply(line.GetQtyPerCycle(), line.GetPriceActual()));
+
+            // if Surcharge Tax is selected on Tax, then set value in Surcharge Amount
+            MTax tax = MTax.Get(GetCtx(), line.GetC_Tax_ID());
+            bool hasSurchargeCol = contract.Get_ColumnIndex("SurchargeAmt") > 0;
+            if (hasSurchargeCol && tax != null && tax.GetSurcharge_Tax_ID() > 0)
+            {
+                Decimal surchargeAmt = Env.ZERO;
+                // Calculate Surcharge Amount
+                Decimal totalRate = tax.CalculateSurcharge(contract.GetLineNetAmt(), _isTaxIncluded, _stdPrecision, out surchargeAmt);
+                contract.SetTaxAmt(totalRate);
+                contract.SetSurchargeAmt(surchargeAmt);
+            }
+            else
+            {
+                // VAI145: tax on the LINE amount, rounded once to the currency precision, and inside the amount when
+                // the price list includes tax - MTax.CalculateTax, as the order line calculates it. Before, the tax
+                // was rounded PER UNIT to 2 decimals and multiplied by the quantity (the rounding error grew with the
+                // quantity: 0.333 x 1000 at 19% gave 60.00 instead of 63.27), and always calculated as exclusive, so
+                // on a tax-included price list the tax was too high.
+                contract.SetTaxAmt(tax != null ? tax.CalculateTax(contract.GetLineNetAmt(), _isTaxIncluded, _stdPrecision) : Env.ZERO);
+            }
+
+            // Set Grand Total Amount
+            if (_isTaxIncluded)
+                contract.SetGrandTotal(contract.GetLineNetAmt());
+            else if (hasSurchargeCol)
+                contract.SetGrandTotal(Decimal.Add(Decimal.Add(contract.GetLineNetAmt(), contract.GetTaxAmt()), contract.GetSurchargeAmt()));
+            else
+                contract.SetGrandTotal(Decimal.Add(contract.GetLineNetAmt(), contract.GetTaxAmt()));
+
+            contract.SetDocStatus(X_C_Contract.DOCSTATUS_Drafted);
+            contract.SetRenewContract("N");
+            if (!contract.Save())
+            {
+                ValueNamePair pp = VLogger.RetrieveError();
+                string val = string.Empty;
+                if (pp != null)
                 {
-                    mTab.SetValue("PriceList", pp.GetPriceList());
-                    mTab.SetValue("PriceLimit", pp.GetPriceLimit());
-                    mTab.SetValue("PriceActual", pp.GetPriceStd());
-                    mTab.SetValue("PriceEntered", pp.GetPriceStd());
+                    val = pp.GetName();
+                    if (String.IsNullOrEmpty(val))
+                    {
+                        val = pp.GetValue();
+                    }
+                }
+                if (string.IsNullOrEmpty(val))
+                {
+                    throw new ArgumentException("Cannot save Service Contract");
                 }
                 else
                 {
-                    mTab.SetValue("PriceList", 0);
-                    mTab.SetValue("PriceLimit", 0);
-                    mTab.SetValue("PriceActual", 0);
-                    mTab.SetValue("PriceEntered", 0);
+                    throw new ArgumentException(val);
                 }
-                mTab.SetValue("C_Currency_ID", System.Convert.ToInt32(pp.GetC_Currency_ID()));
-                mTab.SetValue("Discount", pp.GetDiscount());
-                mTab.SetValue("C_UOM_ID", System.Convert.ToInt32(pp.GetC_UOM_ID()));
-                mTab.SetValue("QtyOrdered", mTab.GetValue("QtyEntered"));
-                ctx.SetContext(WindowNo, "EnforcePriceLimit", pp.IsEnforcePriceLimit() ? "Y" : "N");
-                ctx.SetContext(WindowNo, "DiscountSchema", pp.IsDiscountSchema() ? "Y" : "N");
-        **********************/
+            }
 
-
-
+            // Set CreateServiceContract, Contract on the Order Line (same UPDATE as before, values bound here).
+            // VAI145: the unchanged line is not "saved" first - PO.Save returns at once when nothing changed - and
+            // Updated / UpdatedBy are stamped (before they were left unchanged).
+            DB.ExecuteQuery(@"UPDATE C_OrderLine SET C_Contract_ID = @contractId, CreateServiceContract = 'Y',
+                                Updated = " + UpdatedNow() + ", UpdatedBy = @userId WHERE C_OrderLine_ID = @lineId",
+                new SqlParameter[] {
+                    new SqlParameter("@contractId", contract.GetC_Contract_ID()),
+                    new SqlParameter("@userId", GetCtx().GetAD_User_ID()),
+                    new SqlParameter("@lineId", line.GetC_OrderLine_ID()) }, Get_TrxName());
+            return contract;
+        }
     }
 }
