@@ -1404,9 +1404,11 @@
         function progressStages() {
             // Reads "Received" (Pending) until a GRN is created / completed, then
             // "Partially Received", and "Received" again once everything is in.
-            var recvLabel = (!data.IsPartialDelivered || data.IsFullyDelivered)
-                ? getMsg("VAS_092_FullyReceived")
-                : getMsg("VAS_092_PartialDelivered");
+            // VAS163 2026-12-03: no completed GRN yet -> "Received" (VAS_092_Received, Pending);
+            // VAS_092_FullyReceived reads "Fully Received" and is kept for the fully received state.
+            var recvLabel = !data.IsPartialDelivered
+                ? getMsg("VAS_092_Received")
+                : (data.IsFullyDelivered ? getMsg("VAS_092_FullyReceived") : getMsg("VAS_092_PartialDelivered"));
             // With Vendor is reached only once the order has actually been sent;
             // until then it stays grey with its number, not a green tick.
             var withVendorDone = !!(data.IsWithVendor && data.IsEmailSent);

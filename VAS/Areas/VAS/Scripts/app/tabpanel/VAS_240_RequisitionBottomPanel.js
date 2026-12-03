@@ -377,6 +377,9 @@
                     // lines of this same header / page, taken before parent is replaced.
                     var keptLines = takeKeptLines(recordID, reqPage);
                     var data = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    // VAS163 2026-12-03: approval state before this load (same requisition only),
+                    // so the approval notice below fires once, not on every reload.
+                    var wasAwaitingApproval = !!(parent && data && +parent.M_Requisition_ID === +data.M_Requisition_ID && parent.IsAwaitingApproval);
                     parent = data || null;
                     newRecordMode = false;
                     linesTotal = (parent && parent.LinesTotal) || 0;
@@ -413,6 +416,8 @@
                     editing = null; morePopoverFor = null;
                     lastLockState = null;   // the first data-status event after a load re-baselines
                     render();
+                    // VAS163 2026-12-03: loaded while waiting on an approver - say why the lines are read-only.
+                    if (!isPageChange && !wasAwaitingApproval && parent && parent.IsAwaitingApproval) showLockNotice();
                     if ($root && $root[0]) $root.scrollTop(0);
                     refreshSummary();
                 },
@@ -934,6 +939,9 @@
            When false the whole panel is read-only: no Add / Save / Delete and no cell edit. */
         function panelEditable() {
             if (!parent) return false;
+            // VAS163 2026-12-03: sent for approval (the server's IsAwaitingApproval, refreshed
+            // by checkApprovalLock) - read-only until the approver acts, whatever DocStatus reads.
+            if (parent.IsAwaitingApproval) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
@@ -992,6 +1000,7 @@
                 return;
             }
             if (!parent) return;
+            checkApprovalLock();   // VAS163 2026-12-03: the tab's DocStatus does not show a pending approval
             // Additional Info locks sooner than the grid (anything past Drafted). A status
             // move that crosses only THAT line - Prepare, say - leaves the grid alone but
             // must not leave an editable modal open, so an open one is closed (its edits
@@ -1001,16 +1010,62 @@
                 lastAddlLockState = addlLocked;
                 if (morePopoverFor) { closeDialogs(); render(); }
             }
+            applyLockState();
+        }
+
+        /* VAS163 2026-12-03: repaint on a real lock transition (moved out of onTabDataStatus
+           so the approval check can use it too) and say why the lines went read-only. */
+        function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
             closeDialogs();
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
             render();
-            if (locked) {
-                showToast(docMsg("VAS_240_DocLockedNow",
-                    "This {0} is no longer editable - the lines are now read-only"));
+            if (locked) showLockNotice();
+        }
+
+        // VAS163 2026-12-03: pending approval gets its own wording; every other lock keeps
+        // VAS_240_DocLockedNow. Text lives in AD_Message; the fallbacks match it.
+        function showLockNotice() {
+            if (parent && parent.IsAwaitingApproval) {
+                showToast(docMsg("VAS_240_DocAwaitingApproval",
+                    "This {0} is awaiting approval - the lines are read only until it is approved."));
+                return;
             }
+            showToast(docMsg("VAS_240_DocLockedNow",
+                "This {0} is no longer editable - the lines are now read-only"));
+        }
+
+        /* VAS163 2026-12-03: a pending approval is not on the tab, so on a data-status event
+           (Complete / Prepare sends the requisition into its approval workflow, refresh,
+           navigation) the server is asked. Debounced, skipped while the header has unsaved
+           edits; a stale answer (newer check, other requisition) is dropped. Same rule as
+           the order panels' checkProcessingLock. */
+        var approvalCheckTimer = null, approvalCheckSeq = 0;
+        function checkApprovalLock() {
+            if (!parent || !(parent.M_Requisition_ID > 0) || isHeaderDirty()) return;
+            clearTimeout(approvalCheckTimer);
+            approvalCheckTimer = setTimeout(function () {
+                var id = parent && parent.M_Requisition_ID;
+                if ($self._disposed || !(id > 0)) return;
+                var mySeq = ++approvalCheckSeq;
+                $.ajax({
+                    url: VIS.Application.contextUrl + "VAS_240_RequisitionBottomPanel/GetApprovalLock",
+                    type: "GET", dataType: "json", data: { M_Requisition_ID: id },
+                    success: function (raw) {
+                        if (mySeq !== approvalCheckSeq || !parent || parent.M_Requisition_ID !== id) return;
+                        var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
+                        var appr = !!(v && v.Approval === true);
+                        if (!!parent.IsAwaitingApproval === appr) return;
+                        parent.IsAwaitingApproval = appr;
+                        // A first event after a load has no baseline yet: paint now so the lock shows.
+                        if (lastLockState === null) { render(); if (appr) showLockNotice(); return; }
+                        applyLockState();
+                    },
+                    error: function (err) { if (window.console) console.log(err); }
+                });
+            }, 300);
         }
         /* Registered on the GridTab by startPanel, released by dispose. */
         this.tabDataListener = { dataStatusChanged: function (e) { onTabDataStatus(e); } };
@@ -4203,7 +4258,8 @@
                 // No per-line info (e.g. a batch-level exception) - still show it in place on
                 // the first row, and toast as a safety net.
                 var detail = (res && res.ErrorDetail) ? res.ErrorDetail : "";
-                var msg = lbl((res && res.ErrorKey) || "VAS_240_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
+                // VAS163 2026-12-03: docMsg - server keys such as VAS_240_DocAwaitingApproval carry {0}.
+                var msg = docMsg((res && res.ErrorKey) || "VAS_240_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
                 if (batch.length) batch[0]._error = msg; else showToast(msg);
             }
             render();
@@ -4295,7 +4351,7 @@
                     showBusy(false);
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_240_LinesDeleted", "Lines deleted")); refreshSummary(); refreshHeaderRecord(); markLinesTabStale(); }
-                    else showToast(lbl((res && res.ErrorKey) || "VAS_240_DeleteFailed", "Delete failed"));
+                    else showToast(docMsg((res && res.ErrorKey) || "VAS_240_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
                 },
                 error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_240_DeleteFailed", "Delete failed")); }
             });

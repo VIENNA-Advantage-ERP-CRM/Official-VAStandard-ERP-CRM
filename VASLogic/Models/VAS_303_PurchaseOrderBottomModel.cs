@@ -972,7 +972,9 @@ namespace VASLogic.Models.VAS_303
             data.CurSymbol = Util.GetValueOfString(r["CurrencySymbol"]);
             data.CurISO = Util.GetValueOfString(r["CurrencyISOCode"]);
             data.IsProcessingByOther = IsProcessingByOtherUser(ctx, data.C_Order_ID);
-            data.IsEditable = !data.Processed && !data.IsProcessingByOther
+            // VAS163 2026-12-03: an order waiting on an approver is read-only (panel and SaveLines / DeleteLines).
+            data.IsAwaitingApproval = IsAwaitingApproval(ctx, data.C_Order_ID);
+            data.IsEditable = !data.Processed && !data.IsProcessingByOther && !data.IsAwaitingApproval
                 && data.DocStatus != "CO" && data.DocStatus != "CL"
                 && data.DocStatus != "VO" && data.DocStatus != "RE";
             if (data.LogicContext.ContainsKey("C_Order_Blanket"))
@@ -1271,6 +1273,37 @@ namespace VASLogic.Models.VAS_303
                                      new SqlParameter("@AD_Table_ID", MTable.Get_Table_ID("C_Order")) }, null));
             if (userId <= 0) userId = Util.GetValueOfInt(r["UpdatedBy"]);
             return userId != ctx.GetAD_User_ID();
+        }
+
+        // VAS163 2026-12-03: approval lock - the order's document workflow waits on a person.
+        /// <summary>
+        /// True when the order has been submitted for approval and the approval is still
+        /// open: an active workflow activity on this C_Order record is Suspended ('OS' -
+        /// waiting on a person) inside a workflow process that is still Running / Suspended.
+        /// DocStatus alone cannot tell (an order in approval may read DR / IP, both editable).
+        /// Deliberately not wrapped in MRole.AddAccessSQL: the activity usually belongs to
+        /// the approver's organisation / role, and a lock check that the current user's
+        /// access rules can hide would let the lines be changed during approval.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <returns>true while an approval is pending</returns>
+        public bool IsAwaitingApproval(Ctx ctx, int C_Order_ID)
+        {
+            if (C_Order_ID <= 0) return false;
+            int tableId = MTable.Get_Table_ID("C_Order");
+            if (tableId <= 0) return false;
+            int cnt = Util.GetValueOfInt(DB.ExecuteScalar(@"SELECT COUNT(1) FROM AD_WF_Activity a
+                             INNER JOIN AD_WF_Process p ON (p.AD_WF_Process_ID = a.AD_WF_Process_ID)
+                             WHERE a.AD_Table_ID = @AD_Table_ID
+                               AND a.Record_ID = @Record_ID
+                               AND a.IsActive = 'Y'
+                               AND a.WFState = 'OS'
+                               AND p.IsActive = 'Y'
+                               AND p.WFState IN ('OR', 'OS')",
+                new SqlParameter[] { new SqlParameter("@AD_Table_ID", tableId),
+                                     new SqlParameter("@Record_ID", C_Order_ID) }, null));
+            return cnt > 0;
         }
 
         /// <summary>
@@ -2669,7 +2702,8 @@ namespace VASLogic.Models.VAS_303
             }
             if (!ctxData.IsEditable)
             {
-                res.ErrorKey = "VAS_107_OrderNotEditable";
+                // VAS163 2026-12-03: say why when the order is waiting on an approver.
+                res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable";
                 return res;
             }
 
@@ -2909,7 +2943,8 @@ namespace VASLogic.Models.VAS_303
             CreateOrderPanelData ctxData = new CreateOrderPanelData();
             LoadParentContext(ctx, C_Order_ID, ctxData);
             if (ctxData.C_Order_ID <= 0) { res.ErrorKey = "VAS_107_NoAccess"; return res; }
-            if (!ctxData.IsEditable) { res.ErrorKey = "VAS_107_OrderNotEditable"; return res; }
+            // VAS163 2026-12-03: say why when the order is waiting on an approver.
+            if (!ctxData.IsEditable) { res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable"; return res; }
 
             Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS303Delete_" + C_Order_ID));
             try
@@ -3039,6 +3074,9 @@ namespace VASLogic.Models.VAS_303
         public bool Processed { get; set; }
         /// <summary>C_Order.Processing = 'Y' by another user's document action - lines read-only.</summary>
         public bool IsProcessingByOther { get; set; }
+        // VAS163 2026-12-03: order submitted for approval (open, suspended workflow activity) - lines read-only.
+        /// <summary>The order's document workflow waits on an approver - lines read-only.</summary>
+        public bool IsAwaitingApproval { get; set; }
         public bool IsEditable { get; set; }
         public int LinesTotal { get; set; }
         public int LinePage { get; set; }

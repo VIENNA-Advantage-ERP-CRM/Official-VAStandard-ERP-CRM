@@ -1251,7 +1251,7 @@ namespace VASLogic.Models
                                           bo.DocumentNo AS BlanketOrderNo
                                      FROM C_Order o
                                     INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = o.C_Order_Blanket)
+                                            ON (bo.C_Order_ID = CAST(o.C_Order_Blanket AS INTEGER))
                                     WHERE o.C_Order_ID = @C_Order_ID
                                       AND COALESCE(bo.IsActive, 'Y') = 'Y'";
                     DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
@@ -1847,6 +1847,13 @@ namespace VASLogic.Models
                                   inv.Updated,
                                   COALESCE(inv.GrandTotal, 0) AS GrandTotal,
                                   COALESCE(inv.TotalLines, 0) AS SubTotal,
+                                  -- VAS163 2026-12-03: on a tax-inclusive invoice TotalLines (Subtotal) still
+                                  -- carries the tax; the extracted tax is subtracted below so the Invoiced card is ex-tax.
+                                  COALESCE(inv.IsTaxIncluded, 'N') AS IsTaxIncluded,
+                                  (SELECT COALESCE(SUM(it.TaxAmt), 0)
+                                     FROM C_InvoiceTax it
+                                    WHERE it.C_Invoice_ID = inv.C_Invoice_ID
+                                      AND it.IsActive     = 'Y') AS InvoiceTaxAmt,
                                   inv.IsPaid
                                 FROM C_Invoice inv
                                 WHERE inv.C_Order_ID = @C_Order_ID
@@ -1873,7 +1880,10 @@ namespace VASLogic.Models
                     iv.Created      = Stamp(r["Created"]);
                     iv.GrandTotal   = Util.GetValueOfDecimal(r["GrandTotal"]);
                     iv.SubTotal     = Util.GetValueOfDecimal(r["SubTotal"]);
-                    iv.IsPaid      = Util.GetValueOfString(r["IsPaid"]) == "Y";
+                    // VAS163 2026-12-03: Invoiced card shows the amount excluding taxes.
+                    if (Util.GetValueOfString(r["IsTaxIncluded"]) == "Y")
+                        iv.SubTotal -= Util.GetValueOfDecimal(r["InvoiceTaxAmt"]);
+                    iv.IsPaid      =Util.GetValueOfString(r["IsPaid"]) == "Y";
                     iv.CompletedDate = CompletedOn(stamps, iv.C_Invoice_ID, iv.DocStatus,
                                                    Stamp(r["Updated"]));
                     rows.Add(iv);
