@@ -290,12 +290,12 @@
                 '</div>'
             );
 
-            $card.find('.vas-254-title').text(title).attr('title', title);
+            $card.find('.vas-254-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_254_LargestVariance');
             /* The subtitle truncates in a 3-column cell that is already sharing its header
                row with the year pill, so the full sentence also goes on the title attribute
                - it moves to the tooltip rather than being lost. */
-            $card.find('.vas-254-subtitle').text(subtitle).attr('title', subtitle);
-            $card.find('.vas-254-list').attr('aria-label', title);
+            $card.find('.vas-254-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_254_VarianceHint');
+            $card.find('.vas-254-list').attr('aria-label', title).attr('data-msgkey', 'VAS_254_LargestVariance');
 
             $yearBtn = $card.find('.vas-254-year');
             $list = $card.find('.vas-254-list');
@@ -336,19 +336,19 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_254_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_254_CouldntLoad', "Couldn't load"), 'VAS_254_CouldntLoad');
                         return;
                     }
 
                     /* A configuration gap is a different answer from a failed read, and it
                        says which piece of setup is missing rather than "couldn't load". */
                     if (data.ErrorCode) {
-                        renderState(errorLabel(data.ErrorCode));
+                        renderState(errorLabel(data.ErrorCode), errorKey(data.ErrorCode));
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_254_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_254_CouldntLoad', "Couldn't load"), 'VAS_254_CouldntLoad');
                         return;
                     }
 
@@ -376,7 +376,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_254_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_254_CouldntLoad', "Couldn't load"), 'VAS_254_CouldntLoad');
                 }
             });
         }
@@ -396,9 +396,17 @@
         /* A load failure or a missing configuration takes the card over. Having no
            variances does NOT - that is handled inside the list, so the header and the
            subtitle stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-254-body').addClass('vas-254-hidden');
             $state.removeClass('vas-254-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
+        }
+
+        function errorKey(code) {
+            if (code === 'NOCALENDAR') { return 'VAS_254_NoCalendar'; }
+            if (code === 'NOACCTSCHEMA') { return 'VAS_254_NoAcctSchema'; }
+            if (code === 'NOYEAR') { return 'VAS_254_NoYears'; }
+            return 'VAS_254_CouldntLoad';
         }
 
         function errorLabel(code) {
@@ -417,7 +425,7 @@
         function paintYearLabel() {
             var text = _fiscalYear || yearNameOf(_yearId);
             $yearBtn.find('.vas-254-year-label').text(text);
-            $yearBtn.attr('title', label('VAS_254_FinancialYear', 'Financial year') + ': ' + text);
+            $yearBtn.attr('title', label('VAS_254_FinancialYear', 'Financial year') + ': ' + text).attr('data-msgkey', 'VAS_254_FinancialYear');
         }
 
         function yearNameOf(id) {
@@ -434,7 +442,7 @@
             if (!_rows || _rows.length === 0) {
                 /* A year with nothing budgeted or posted is a real answer, not an error -
                    and with no rows there is nothing to page, so the footer goes too. */
-                $list.html('<div class="vas-254-empty">' +
+                $list.html('<div class="vas-254-empty"' + mk('VAS_254_NoVariances') + '>' +
                     escapeHtml(label('VAS_254_NoVariances',
                         'No budget variances found for the selected financial year.')) + '</div>');
                 $foot.empty();
@@ -465,11 +473,12 @@
                thing twice, so the reading never rests on colour alone. */
             var tone = variance < 0 ? 'vas-254-neg' : 'vas-254-pos';
 
-            return '<div class="vas-254-brow" role="listitem" title="' +
+            return '<div class="vas-254-brow" role="listitem"' +
+                        mk('VAS_254_Budget', 'VAS_254_ActualLower', 'VAS_254_Variance') + ' title="' +
                         escapeHtml(rowTooltip(item, account)) + '">' +
                 '<span class="vas-254-l">' +
                     lineCell('vas-254-name', account) +
-                    lineCell('vas-254-meta', meta) +
+                    lineCell('vas-254-meta', meta, msgKeys('VAS_254_Budget', 'VAS_254_ActualLower')) +
                 '</span>' +
                 '<span class="vas-254-r">' +
                     '<span class="vas-254-var ' + tone + '" title="' +
@@ -483,12 +492,12 @@
         /* One line of the row's left column. An empty value renders the missing-value dash
            rather than collapsing the line, which would change the row's height and unsettle
            the adaptive row fit. */
-        function lineCell(cls, text) {
+        function lineCell(cls, text, msgKey) {
             if (isBlank(text)) {
                 return '<span class="' + cls + ' vas-254-nil">' + NIL + '</span>';
             }
 
-            return '<span class="' + cls + '" title="' + escapeHtml(text) + '">' +
+            return '<span class="' + cls + '"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' +
                 escapeHtml(text) + '</span>';
         }
 
@@ -542,14 +551,14 @@
 
             $foot.html(
                 '<div class="vas-254-pager">' +
-                    '<span class="vas-254-pager-info" title="' + escapeHtml(showing) + '">' +
+                    '<span class="vas-254-pager-info"' + mk('VAS_254_Showing', 'VAS_254_Of') + ' title="' + escapeHtml(showing) + '">' +
                         escapeHtml(showing) + '</span>' +
                     '<div class="vas-254-pager-nav">' +
-                        '<button type="button" class="vas-254-pgbtn vas-254-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-254-pgbtn vas-254-pg-prev"' + mk('VAS_254_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_254_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-254-pager-label">' + _page + ' ' +
+                        '<span class="vas-254-pager-label"' + mk('VAS_254_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_254_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-254-pgbtn vas-254-pg-next" aria-label="' +
+                        '<button type="button" class="vas-254-pgbtn vas-254-pg-next"' + mk('VAS_254_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_254_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -621,7 +630,7 @@
         /* Financial year picker - anchored under the pill, on <body>    */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-254-pp vas-254-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-254-pp vas-254-hidden" role="listbox"' + mk('VAS_254_FinancialYear') + ' aria-label="' +
                 escapeHtml(label('VAS_254_FinancialYear', 'Financial year')) + '"></div>');
             $('body').append($picker);
 
@@ -633,11 +642,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-254-pp-h">' +
+            var html = '<div class="vas-254-pp-h"' + mk('VAS_254_FinancialYear') + '>' +
                 escapeHtml(label('VAS_254_FinancialYear', 'Financial year')) + '</div>';
 
             if (_years.length === 0) {
-                html += '<div class="vas-254-pp-empty">' +
+                html += '<div class="vas-254-pp-empty"' + mk('VAS_254_NoYears') + '>' +
                     escapeHtml(label('VAS_254_NoYears', 'No financial years available')) + '</div>';
             }
 
@@ -866,6 +875,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

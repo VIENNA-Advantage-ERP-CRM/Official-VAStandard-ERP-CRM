@@ -58,6 +58,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -122,7 +126,9 @@
                 var countStr = count > 0
                     ? lbl("VAS_058_ReceivedFrom", 'Received from') + ' ' + count + ' ' + customerLabel + ' ' + lbl("VAS_058_SoFarThisMonth", 'so far this month.')
                     : lbl("VAS_058_NoPaymentsThisMonth", 'No payments received this month.');
-                $whyText.text(countStr);
+                $whyText.text(countStr).attr("data-msgkey", count > 0
+                    ? msgKeys("VAS_058_ReceivedFrom", count !== 1 ? "VAS_058_Customers" : "VAS_058_Customer", "VAS_058_SoFarThisMonth")
+                    : "VAS_058_NoPaymentsThisMonth");
             }
         }
 
@@ -149,8 +155,8 @@
                 '</div>' +
 
                 '<div>' +
-                '<div class="vas-ptm-title">' + lbl("VAS_058_PaidThisMonth", 'Paid This Month') + '</div>' +
-                '<div class="vas-ptm-subtitle">' + lbl("VAS_058_CashReceived", 'Amount Received') + '</div>' +
+                '<div class="vas-ptm-title"' + mk("VAS_058_PaidThisMonth") + '>' + lbl("VAS_058_PaidThisMonth", 'Paid This Month') + '</div>' +
+                '<div class="vas-ptm-subtitle"' + mk("VAS_058_CashReceived") + '>' + lbl("VAS_058_CashReceived", 'Amount Received') + '</div>' +
                 '</div>' +
                 '</div>'
             );

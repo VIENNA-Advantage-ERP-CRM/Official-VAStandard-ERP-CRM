@@ -91,6 +91,18 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
+        /* Key shown by getResponseMessage (empty when the server sent plain text). */
+        function getResponseMessageKey(data, fallbackKey) {
+            if (!data) { return fallbackKey; }
+            var key = data.errorKey || data.messageKey;
+            if (key) { return key; }
+            return (data.errorText || data.error || data.message) ? '' : fallbackKey;
+        }
+
         function normalizeResponse(response) {
             if (typeof response !== 'string') {
                 return response;
@@ -328,11 +340,13 @@
 
         function showState(
             show,
-            message
+            message,
+            messageKey
         ) {
             if ($state) {
                 $state
                     .text(message || '')
+                    .attr('data-msgkey', messageKey || null)
                     .toggleClass(
                         'is-visible',
                         Boolean(show)
@@ -457,7 +471,7 @@
                     'VAS_027_messageCleared',
                     'Unreconciled'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_027_messageCleared');
 
             var $sub = $(
                 '<div class="vas-finance-kpi-sub">'
@@ -466,7 +480,7 @@
                     'VAS_027_messageAllTimeNotReconciled',
                     'All-time Payments not yet reconciled'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_027_messageAllTimeNotReconciled');
 
             /* The title and its subtitle stack in a box of their own so the
                icon stays centred against the pair rather than against the
@@ -506,7 +520,7 @@
                     'VAS_027_messageAPPaymentClearedWhy',
                     'Not yet matched to statement'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_027_messageAPPaymentClearedWhy');
 
             $footer.append($description);
 
@@ -591,7 +605,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load data'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         return;
@@ -615,7 +630,8 @@
                         lbl(
                             'VAS_ErrorLoading',
                             'Could not load data'
-                        )
+                        ),
+                        error ? '' : 'VAS_ErrorLoading'
                     );
                 },
 
@@ -884,7 +900,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load data'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         return;
@@ -905,7 +922,8 @@
                             lbl(
                                 'VAS_ErrorLoading',
                                 'Could not load data'
-                            )
+                            ),
+                            error ? '' : 'VAS_ErrorLoading'
                         );
                     }
                 },
@@ -922,14 +940,14 @@
             });
         }
 
-        function renderErrorRow(message) {
+        function renderErrorRow(message, messageKey) {
             totalRecords = 0;
             totalPages = 0;
 
             $dialogTbody.html(
                 '<tr>' +
                 '<td class="vas-cpa-dialog-empty" ' +
-                'colspan="8">' +
+                'colspan="7"' + mk(messageKey) + '>' +   // dialog table has 7 columns (was 8)
                 escapeHtml(message) +
                 '</td>' +
                 '</tr>'
@@ -1004,7 +1022,7 @@
                     'VAS_027_messageAwaitingBankMatch',
                     'awaiting bank match'
                 )
-            );
+            ).attr('data-msgkey', msgKeys('VAS_027_messagePayments', 'VAS_027_messageAwaitingBankMatch'));
         }
 
         function renderRows(rows) {
@@ -1017,7 +1035,7 @@
                 $dialogTbody.html(
                     '<tr>' +
                     '<td class="vas-cpa-dialog-empty" ' +
-                    'colspan="7">' +
+                    'colspan="7"' + mk('VAS_027_NoUnreconciledPayments') + '>' +
                     escapeHtml(
                         lbl(
                             'VAS_027_NoUnreconciledPayments',
@@ -1172,7 +1190,7 @@
                     ' ' +
                     totalRecords
                     : ''
-            );
+            ).attr('data-msgkey', totalRecords > 0 ? msgKeys('VAS_Showing', 'VAS_Of') : null);
 
             /* The indicator always reads, down to "1 of 1" on an empty or
                single-page list: blanking it left the two arrows framing a gap,
@@ -1187,7 +1205,7 @@
                 ) +
                 ' ' +
                 Math.max(1, totalPages)
-            );
+            ).attr('data-msgkey', 'VAS_Of');
 
             updatePagerButtons();
         }
@@ -1291,7 +1309,7 @@
 
                 '<div class="vas-cpa-dialog-title-group">' +
 
-                '<div class="vas-cpa-dialog-title">' +
+                '<div class="vas-cpa-dialog-title"' + mk('VAS_027_UnreconciledPayments') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_027_UnreconciledPayments',
@@ -1331,13 +1349,13 @@
 
                 '<thead>' +
                 '<tr>' +
-                '<th>' + lbl('VAS_027_messagePaymentNo', 'Payment No.') + '</th>' +
-                '<th>' + lbl('VAS_027_messageDate', 'Date') + '</th>' +
-                '<th>' + lbl('VAS_027_messageVendor', 'Vendor') + '</th>' +
-                '<th>' + lbl('VAS_027_messageBankAccount', 'Bank Account') + '</th>' +
-                '<th>' + lbl('VAS_027_messageCurrency', 'Currency') + '</th>' +
-                '<th>' + lbl('VAS_027_messageMethod', 'Payment Method') + '</th>' +
-                '<th>' + lbl('VAS_027_messageAmount', 'Amount') + '</th>' +
+                '<th' + mk('VAS_027_messagePaymentNo') + '>' + lbl('VAS_027_messagePaymentNo', 'Payment No.') + '</th>' +
+                '<th' + mk('VAS_027_messageDate') + '>' + lbl('VAS_027_messageDate', 'Date') + '</th>' +
+                '<th' + mk('VAS_027_messageVendor') + '>' + lbl('VAS_027_messageVendor', 'Vendor') + '</th>' +
+                '<th' + mk('VAS_027_messageBankAccount') + '>' + lbl('VAS_027_messageBankAccount', 'Bank Account') + '</th>' +
+                '<th' + mk('VAS_027_messageCurrency') + '>' + lbl('VAS_027_messageCurrency', 'Currency') + '</th>' +
+                '<th' + mk('VAS_027_messageMethod') + '>' + lbl('VAS_027_messageMethod', 'Payment Method') + '</th>' +
+                '<th' + mk('VAS_027_messageAmount') + '>' + lbl('VAS_027_messageAmount', 'Amount') + '</th>' +
                 '</tr>' +
                 '</thead>' +
 
@@ -1356,14 +1374,14 @@
                 '<div class="vas-cpa-dialog-actions">' +
 
                 '<button type="button" ' +
-                'class="vas-cpa-action vas-cpa-auto-match">' +
+                'class="vas-cpa-action vas-cpa-auto-match"' + mk('VAS_027_messageAutoMatchRemaining') + '>' +
                 lbl('VAS_027_messageAutoMatchRemaining', 'Auto-match remaining') +
                 '</button>' +
 
                 '<button type="button" ' +
                 'class="vas-cpa-action ' +
                 'vas-cpa-action-primary ' +
-                'vas-cpa-open-reconciliation">' +
+                'vas-cpa-open-reconciliation"' + mk('VAS_027_messageOpenReconciliation') + '>' +
                 lbl('VAS_027_messageOpenReconciliation', 'Open reconciliation') +
                 '</button>' +
 

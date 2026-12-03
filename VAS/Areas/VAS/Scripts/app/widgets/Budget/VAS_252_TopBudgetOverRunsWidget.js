@@ -318,8 +318,8 @@
                 '</div>'
             );
 
-            $card.find('.vas-252-title').text(title).attr('title', title);
-            $card.find('.vas-252-body').attr('aria-label', title);
+            $card.find('.vas-252-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_252_TopBudgetOverRuns');
+            $card.find('.vas-252-body').attr('aria-label', title).attr('data-msgkey', 'VAS_252_TopBudgetOverRuns');
 
             $yearBtn = $card.find('.vas-252-year');
             $list = $card.find('.vas-252-list');
@@ -361,19 +361,19 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_252_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_252_CouldntLoad', "Couldn't load"), 'VAS_252_CouldntLoad');
                         return;
                     }
 
                     /* A configuration gap is a different answer from a failed read, and it
                        says which piece of setup is missing rather than "couldn't load". */
                     if (data.ErrorCode) {
-                        renderState(errorLabel(data.ErrorCode));
+                        renderState(errorLabel(data.ErrorCode), errorKey(data.ErrorCode));
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_252_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_252_CouldntLoad', "Couldn't load"), 'VAS_252_CouldntLoad');
                         return;
                     }
 
@@ -403,7 +403,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_252_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_252_CouldntLoad', "Couldn't load"), 'VAS_252_CouldntLoad');
                 }
             });
         }
@@ -423,9 +423,17 @@
         /* A load failure or a missing configuration takes the card over. Having nothing
            over budget does NOT - that is handled inside the list, so the header, the
            subtitle and the column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-252-body').addClass('vas-252-hidden');
             $state.removeClass('vas-252-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
+        }
+
+        function errorKey(code) {
+            if (code === 'NOCALENDAR') { return 'VAS_252_NoCalendar'; }
+            if (code === 'NOACCTSCHEMA') { return 'VAS_252_NoAcctSchema'; }
+            if (code === 'NOYEAR') { return 'VAS_252_NoYears'; }
+            return 'VAS_252_CouldntLoad';
         }
 
         function errorLabel(code) {
@@ -448,13 +456,13 @@
             var text = _overRunCount + ' ' +
                 label('VAS_252_OverRunHint', 'accounts with actual above approved');
 
-            $card.find('.vas-252-subtitle').text(text).attr('title', text);
+            $card.find('.vas-252-subtitle').text(text).attr('title', text).attr('data-msgkey', 'VAS_252_OverRunHint');
         }
 
         function paintYearLabel() {
             var text = _fiscalYear || yearNameOf(_yearId);
             $yearBtn.find('.vas-252-year-label').text(text);
-            $yearBtn.attr('title', label('VAS_252_FinancialYear', 'Financial year') + ': ' + text);
+            $yearBtn.attr('title', label('VAS_252_FinancialYear', 'Financial year') + ': ' + text).attr('data-msgkey', 'VAS_252_FinancialYear');
         }
 
         function yearNameOf(id) {
@@ -471,17 +479,17 @@
            every label would sit over the wrong column. */
         function paintHead() {
             $card.find('.vas-252-ghead').html(
-                '<span role="columnheader">' + escapeHtml(label('VAS_252_Account', 'Account')) + '</span>' +
-                '<span role="columnheader">' + escapeHtml(label('VAS_252_OrganizationUnit', 'Organization Unit')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_252_Account') + '>' + escapeHtml(label('VAS_252_Account', 'Account')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_252_OrganizationUnit') + '>' + escapeHtml(label('VAS_252_OrganizationUnit', 'Organization Unit')) + '</span>' +
                 /* The four figure columns are right-aligned - they are what a reader scans
                    vertically, and a column of numbers is read against its own edge. */
-                '<span class="vas-252-num" role="columnheader">' +
+                '<span class="vas-252-num" role="columnheader"' + mk('VAS_252_Budget') + '>' +
                     escapeHtml(label('VAS_252_Budget', 'Budget')) + '</span>' +
-                '<span class="vas-252-num" role="columnheader">' +
+                '<span class="vas-252-num" role="columnheader"' + mk('VAS_252_Actual') + '>' +
                     escapeHtml(label('VAS_252_Actual', 'Actual')) + '</span>' +
-                '<span class="vas-252-num" role="columnheader">' +
+                '<span class="vas-252-num" role="columnheader"' + mk('VAS_252_Variance') + '>' +
                     escapeHtml(label('VAS_252_Variance', 'Variance')) + '</span>' +
-                '<span class="vas-252-num" role="columnheader">' +
+                '<span class="vas-252-num" role="columnheader"' + mk('VAS_252_Utilized') + '>' +
                     escapeHtml(label('VAS_252_Utilized', 'Utilized')) + '</span>'
             );
         }
@@ -500,10 +508,10 @@
                    real ones. */
                 $list.html(
                     '<div class="vas-252-empty">' +
-                        '<div class="vas-252-empty-t">' +
+                        '<div class="vas-252-empty-t"' + mk('VAS_252_NoOverRuns') + '>' +
                             escapeHtml(label('VAS_252_NoOverRuns', 'No budget overruns found')) +
                         '</div>' +
-                        '<div class="vas-252-empty-s">' +
+                        '<div class="vas-252-empty-s"' + mk('VAS_252_NoOverRunsHint') + '>' +
                             escapeHtml(label('VAS_252_NoOverRunsHint',
                                 'Actual spending is within the approved budget for the selected financial year.')) +
                         '</div>' +
@@ -532,7 +540,8 @@
             var account = accountText(item);
             var dimension = dimensionText(item);
 
-            return '<div class="vas-252-brow vas-252-row" role="row" title="' +
+            return '<div class="vas-252-brow vas-252-row" role="row"' +
+                        mk('VAS_252_OrganizationUnit', 'VAS_252_Budget', 'VAS_252_Actual', 'VAS_252_Variance', 'VAS_252_Utilized') + ' title="' +
                         escapeHtml(rowTooltip(item, account, dimension)) + '">' +
                 bodyCell('vas-252-account', account) +
                 bodyCell('vas-252-dim', dimension) +
@@ -636,14 +645,14 @@
 
             $foot.html(
                 '<div class="vas-252-pager">' +
-                    '<span class="vas-252-pager-info" title="' + escapeHtml(showing) + '">' +
+                    '<span class="vas-252-pager-info"' + mk('VAS_252_Showing', 'VAS_252_Of', 'VAS_252_SortedByVariance') + ' title="' + escapeHtml(showing) + '">' +
                         escapeHtml(showing) + '</span>' +
                     '<div class="vas-252-pager-nav">' +
-                        '<button type="button" class="vas-252-pgbtn vas-252-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-252-pgbtn vas-252-pg-prev"' + mk('VAS_252_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_252_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-252-pager-label">' + _page + ' ' +
+                        '<span class="vas-252-pager-label"' + mk('VAS_252_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_252_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-252-pgbtn vas-252-pg-next" aria-label="' +
+                        '<button type="button" class="vas-252-pgbtn vas-252-pg-next"' + mk('VAS_252_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_252_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -714,7 +723,7 @@
         /* Financial year picker - anchored under the pill, on <body>    */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-252-pp vas-252-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-252-pp vas-252-hidden" role="listbox"' + mk('VAS_252_FinancialYear') + ' aria-label="' +
                 escapeHtml(label('VAS_252_FinancialYear', 'Financial year')) + '"></div>');
             $('body').append($picker);
 
@@ -726,11 +735,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-252-pp-h">' +
+            var html = '<div class="vas-252-pp-h"' + mk('VAS_252_FinancialYear') + '>' +
                 escapeHtml(label('VAS_252_FinancialYear', 'Financial year')) + '</div>';
 
             if (_years.length === 0) {
-                html += '<div class="vas-252-pp-empty">' +
+                html += '<div class="vas-252-pp-empty"' + mk('VAS_252_NoYears') + '>' +
                     escapeHtml(label('VAS_252_NoYears', 'No financial years available')) + '</div>';
             }
 
@@ -956,6 +965,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

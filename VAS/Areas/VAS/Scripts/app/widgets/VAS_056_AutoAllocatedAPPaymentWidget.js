@@ -140,6 +140,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function escapeHtml(value) {
             return String(value == null ? "" : value)
                 .replace(/&/g, "&amp;")
@@ -740,7 +744,7 @@
                     classPrefix +
                     'dialog-empty" colspan="' +
                     getVisibleColumnCount() +
-                    '">' +
+                    '"' + mk("VAS_056_NoPaymentsThisPeriod") + '>' +
                     escapeHtml(
                         lbl(
                             "VAS_056_NoPaymentsThisPeriod",
@@ -998,10 +1002,10 @@
                         state.totalRecords +
                         " " +
                         paymentLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", state.totalRecords === 1 ? "VAS_056_Payment" : "VAS_056_Payments"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
@@ -1019,7 +1023,7 @@
                     ) +
                     " " +
                     Math.max(1, state.totalPages)
-                );
+                ).attr("data-msgkey", "VAS_Of");
             }
 
             if ($pagerPrev) {
@@ -1110,10 +1114,11 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state) {
                 $state
                     .text(message || "")
+                    .attr("data-msgkey", messageKey || null)
                     .toggleClass(
                         "is-visible",
                         Boolean(show)
@@ -1148,7 +1153,8 @@
                 lbl(
                     "VAS_ErrorLoading",
                     "Could not load data"
-                )
+                ),
+                message ? "" : "VAS_ErrorLoading"
             );
         }
 
@@ -1330,7 +1336,8 @@
             if (!label) {
                 $subtitleEl
                     .text("")
-                    .removeAttr("title");
+                    .removeAttr("title")
+                    .removeAttr("data-msgkey");
 
                 return;
             }
@@ -1369,7 +1376,8 @@
                     tooltipParts.length
                         ? tooltipParts.join(" | ")
                         : label
-                );
+                )
+                .attr("data-msgkey", dayCount > 0 ? (dayCount === 1 ? "VAS_056_Day" : "VAS_056_Days") : null);
         }
 
         function formatBankAccount(row) {
@@ -1483,7 +1491,7 @@
 
                 '<div class="' +
                 classPrefix +
-                'dialog-title">' +
+                'dialog-title"' + mk("VAS_056_PaymentAllocation") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_PaymentAllocation",
@@ -1494,7 +1502,7 @@
 
                 '<div class="' +
                 classPrefix +
-                'dialog-subtitle">' +
+                'dialog-subtitle"' + mk("VAS_056_AllocatedVsUnallocated") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_AllocatedVsUnallocated",
@@ -1507,7 +1515,7 @@
 
                 '<button type="button" class="' +
                 classPrefix +
-                'dialog-close" aria-label="' +
+                'dialog-close"' + mk("VAS_Close") + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         "VAS_Close",
@@ -1539,7 +1547,7 @@
 
                 '<span class="' +
                 classPrefix +
-                'tab-label">' +
+                'tab-label"' + mk("VAS_Allocated") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_Allocated",
@@ -1564,7 +1572,7 @@
 
                 '<span class="' +
                 classPrefix +
-                'tab-label">' +
+                'tab-label"' + mk("VAS_Unallocated") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_Unallocated",
@@ -1606,7 +1614,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-date">' +
+                'th-date"' + mk("VAS_Date") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_Date",
@@ -1617,7 +1625,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-doc">' +
+                'th-doc"' + mk("VAS_056_PaymentNo") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_PaymentNo",
@@ -1628,7 +1636,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-customer">' +
+                'th-customer"' + mk("VAS_Vendor") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_Vendor",
@@ -1639,7 +1647,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-bank">' +
+                'th-bank"' + mk("VAS_BankAccount") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_BankAccount",
@@ -1650,7 +1658,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-currency">' +
+                'th-currency"' + mk("VAS_PaymentCurrency") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_PaymentCurrency",
@@ -1661,7 +1669,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-partial">' +
+                'th-partial"' + mk("VAS_056_UnAllocatedAmount") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_UnAllocatedAmount",
@@ -1672,7 +1680,7 @@
 
                 '<th class="' +
                 classPrefix +
-                'th-amount">' +
+                'th-amount"' + mk("VAS_Amount") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_Amount",
@@ -1708,7 +1716,7 @@
                 classPrefix +
                 "pager-btn " +
                 classPrefix +
-                'pager-prev" aria-label="' +
+                'pager-prev"' + mk("VAS_Previous") + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         "VAS_Previous",
@@ -1731,7 +1739,7 @@
                 classPrefix +
                 "pager-btn " +
                 classPrefix +
-                'pager-next" aria-label="' +
+                'pager-next"' + mk("VAS_Next") + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         "VAS_Next",
@@ -1897,7 +1905,7 @@
 
                 '<span class="' +
                 classPrefix +
-                'title">' +
+                'title"' + mk("VAS_056_AutoAllocatedAPPayments") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_AutoAllocatedAPPayments",
@@ -1935,7 +1943,7 @@
 
                 '<span class="' +
                 classPrefix +
-                'desc">' +
+                'desc"' + mk("VAS_056_PaymentMatchToInvoice") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_056_PaymentMatchToInvoice",

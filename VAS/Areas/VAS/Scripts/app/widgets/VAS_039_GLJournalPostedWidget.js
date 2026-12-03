@@ -84,11 +84,11 @@
             var html = '<div class="kpi kpi-cream">'
                 + '<div class="w-head">'
                 +   '<div class="w-icon">' + svgIcon + '</div>'
-                +   '<div class="w-title">' + lbl('VAS_039_GLJPosted', 'Posted') + '</div>'
+                +   '<div class="w-title" data-msgkey="VAS_039_GLJPosted">' + lbl('VAS_039_GLJPosted', 'Posted') + '</div>'
                 + '</div>'
                 + '<div class="kpi-value success" id="VAS-gljp-val-' + id + '">—</div>'
                 + '<div class="kpi-why">'
-                +   '<span class="kpi-why-text">' + lbl('VAS_039_PostedDocuments', 'Posted documents.') + '</span>'
+                +   '<span class="kpi-why-text" data-msgkey="VAS_039_PostedDocuments">' + lbl('VAS_039_PostedDocuments', 'Posted documents.') + '</span>'
                 + '</div>'
                 + '</div>';
 

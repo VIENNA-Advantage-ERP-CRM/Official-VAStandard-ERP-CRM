@@ -204,17 +204,17 @@
         }
 
         /* ── State overlay ──────────────────────────────────────────── */
-        function showState(show, message) {
+        function showState(show, message, msgKey) {
             var uid = $self.AD_UserHomeWidgetID;
             var $s = $root.find('#VAS-047-cj-state-' + $self.AD_UserHomeWidgetID);
 
             if (show) {
-                $s.text(message || '').addClass('is-visible');
+                $s.text(message || '').attr('data-msgkey', msgKey || null).addClass('is-visible');
                 $root.find('#VAS-047-cj-value-' + uid).text('');
                 $root.find('.VAS-047-today-cash-in-cash-journal-body').hide();
                 $root.find('.VAS-047-today-cash-in-cash-journal-footer').hide();
             } else {
-                $s.removeClass('is-visible').text('');
+                $s.removeClass('is-visible').text('').attr('data-msgkey', null);
                 $root.find('.VAS-047-today-cash-in-cash-journal-body').show();
                 $root.find('.VAS-047-today-cash-in-cash-journal-footer').show();
             }
@@ -228,13 +228,13 @@
             $dialogBusy[0].style.visibility = show ? 'visible' : 'hidden';
         }
 
-        function renderDialogMessage(message) {
+        function renderDialogMessage(message, msgKey) {
             if (!$dialogTbody) {
                 return;
             }
 
             $dialogTbody.html(
-                '<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7">' +
+                '<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7"' + (msgKey ? ' data-msgkey="' + escapeHtml(msgKey) + '"' : '') + '>' +
                 escapeHtml(message) +
                 '</td></tr>'
             );
@@ -244,7 +244,7 @@
             $dialogTbody.empty();
 
             if (!rows || rows.length === 0) {
-                renderDialogMessage(lbl('VAS_047_NoData', 'No data available'));
+                renderDialogMessage(lbl('VAS_047_NoData', 'No data available'), 'VAS_047_NoData');
                 return;
             }
 
@@ -289,10 +289,10 @@
                         from + '\u2013' + to + ' ' +
                         lbl('VAS_047_Of', 'of') + ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', 'VAS_047_Showing, VAS_047_Of');
                 }
                 else {
-                    $pagerHelper.text('');
+                    $pagerHelper.text('').attr('data-msgkey', null);
                 }
             }
 
@@ -301,7 +301,7 @@
                     totalPages > 0
                         ? pageNo + ' ' + lbl('VAS_047_Of', 'of') + ' ' + totalPages
                         : ''
-                );
+                ).attr('data-msgkey', totalPages > 0 ? 'VAS_047_Of' : null);
             }
 
             if ($pagerPrev) {
@@ -415,14 +415,14 @@
 
                     if (!data || typeof data !== 'object') {
                         renderDialogMessage(
-                            lbl('VAS_047_LoadError', 'Could not load data')
+                            lbl('VAS_047_LoadError', 'Could not load data'), 'VAS_047_LoadError'
                         );
                         return;
                     }
 
                     if (data.error === 'VAS_047_SessionExpired') {
                         renderDialogMessage(
-                            lbl('VAS_047_SessionExpired', 'Session Expired')
+                            lbl('VAS_047_SessionExpired', 'Session Expired'), 'VAS_047_SessionExpired'
                         );
                         return;
                     }
@@ -430,7 +430,7 @@
                     if (data.success === false || data.error) {
                         renderDialogMessage(
                             data.error ||
-                            lbl('VAS_047_LoadError', 'Could not load data')
+                            lbl('VAS_047_LoadError', 'Could not load data'), data.error ? null : 'VAS_047_LoadError'
                         );
                         return;
                     }
@@ -445,7 +445,7 @@
                 },
                 error: function () {
                     renderDialogMessage(
-                        lbl('VAS_047_LoadError', 'Could not load data')
+                        lbl('VAS_047_LoadError', 'Could not load data'), 'VAS_047_LoadError'
                     );
                 },
                 complete: function () {
@@ -506,22 +506,22 @@
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2V2l-2 2-2-2-2 2-2-2-2 2-2-2-2 2-2-2Z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg>' +
                 '</div>' +
                 '<div class="VAS-047-cash-in-dialog-title-group">' +
-                '<div class="VAS-047-cash-in-dialog-title" id="' + titleId + '">' + escapeHtml(lbl('VAS_047_DialogTitle', "Today's Cash Receipts")) + '</div>' +
-                '<div class="VAS-047-cash-in-dialog-subtitle">' + escapeHtml(lbl('VAS_047_DialogSubtitle', 'Receipts Completed Today')) + '</div>' +
+                '<div class="VAS-047-cash-in-dialog-title" id="' + titleId + '" data-msgkey="VAS_047_DialogTitle">' + escapeHtml(lbl('VAS_047_DialogTitle', "Today's Cash Receipts")) + '</div>' +
+                '<div class="VAS-047-cash-in-dialog-subtitle" data-msgkey="VAS_047_DialogSubtitle">' + escapeHtml(lbl('VAS_047_DialogSubtitle', 'Receipts Completed Today')) + '</div>' +
                 '</div>' +
-                '<button type="button" class="VAS-047-cash-in-dialog-close" aria-label="' + escapeHtml(lbl('VAS_047_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
+                '<button type="button" class="VAS-047-cash-in-dialog-close" data-msgkey="VAS_047_Close" aria-label="' + escapeHtml(lbl('VAS_047_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
                 '</div>' +
                 '<div class="VAS-047-cash-in-dialog-body">' +
                 '<div class="VAS-047-cash-in-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="VAS-047-cash-in-dialog-table">' +
                 '<thead><tr>' +
-                '<th class="VAS-047-cash-in-th-document" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_DocumentNo', 'Document No.')) + '">' + escapeHtml(lbl('VAS_047_DocumentNo', 'Document No.')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-date" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_Date', 'Date')) + '">' + escapeHtml(lbl('VAS_047_Date', 'Date')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-type" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_CashType', 'Cash Type')) + '">' + escapeHtml(lbl('VAS_047_CashType', 'Cash Type')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-charge" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_Charge', 'Charge')) + '">' + escapeHtml(lbl('VAS_047_Charge', 'Charge')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-book" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_CashBook', 'Cash Book')) + '">' + escapeHtml(lbl('VAS_047_CashBook', 'Cash Book')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-amount" style="text-align:right" title="' + escapeHtml(lbl('VAS_047_Amount', 'Amount')) + '">' + escapeHtml(lbl('VAS_047_Amount', 'Amount')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-description" style="text-align:left" title="' + escapeHtml(lbl('VAS_047_DialogDescription', 'Description')) + '">' + escapeHtml(lbl('VAS_047_DialogDescription', 'Description')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-document" style="text-align:left" data-msgkey="VAS_047_DocumentNo" title="' + escapeHtml(lbl('VAS_047_DocumentNo', 'Document No.')) + '">' + escapeHtml(lbl('VAS_047_DocumentNo', 'Document No.')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-date" style="text-align:left" data-msgkey="VAS_047_Date" title="' + escapeHtml(lbl('VAS_047_Date', 'Date')) + '">' + escapeHtml(lbl('VAS_047_Date', 'Date')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-type" style="text-align:left" data-msgkey="VAS_047_CashType" title="' + escapeHtml(lbl('VAS_047_CashType', 'Cash Type')) + '">' + escapeHtml(lbl('VAS_047_CashType', 'Cash Type')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-charge" style="text-align:left" data-msgkey="VAS_047_Charge" title="' + escapeHtml(lbl('VAS_047_Charge', 'Charge')) + '">' + escapeHtml(lbl('VAS_047_Charge', 'Charge')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-book" style="text-align:left" data-msgkey="VAS_047_CashBook" title="' + escapeHtml(lbl('VAS_047_CashBook', 'Cash Book')) + '">' + escapeHtml(lbl('VAS_047_CashBook', 'Cash Book')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-amount" style="text-align:right" data-msgkey="VAS_047_Amount" title="' + escapeHtml(lbl('VAS_047_Amount', 'Amount')) + '">' + escapeHtml(lbl('VAS_047_Amount', 'Amount')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-description" style="text-align:left" data-msgkey="VAS_047_DialogDescription" title="' + escapeHtml(lbl('VAS_047_DialogDescription', 'Description')) + '">' + escapeHtml(lbl('VAS_047_DialogDescription', 'Description')) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="VAS-047-cash-in-dialog-tbody"></tbody>' +
                 '</table>' +
@@ -530,9 +530,9 @@
                 '<span class="VAS-047-cash-in-pager-helper"></span>' +
                 '<div class="VAS-047-cash-in-dialog-actions">' +
                 '<div class="VAS-047-cash-in-pager">' +
-                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" aria-label="' + escapeHtml(lbl('VAS_047_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>' +
+                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" data-msgkey="VAS_047_Previous" aria-label="' + escapeHtml(lbl('VAS_047_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>' +
                 '<span class="VAS-047-cash-in-pager-text"></span>' +
-                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" aria-label="' + escapeHtml(lbl('VAS_047_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>' +
+                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" data-msgkey="VAS_047_Next" aria-label="' + escapeHtml(lbl('VAS_047_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
@@ -593,7 +593,7 @@
             var uid = $self.AD_UserHomeWidgetID;
 
             var html = ''
-                + '<div class="VAS-047-today-cash-in-cash-journal-card" role="button" tabindex="0" aria-label="' + escapeHtml(lbl('VAS_047_DialogTitle', "Today's Cash Receipts")) + '">'
+                + '<div class="VAS-047-today-cash-in-cash-journal-card" role="button" tabindex="0" data-msgkey="VAS_047_DialogTitle" aria-label="' + escapeHtml(lbl('VAS_047_DialogTitle', "Today's Cash Receipts")) + '">'
 
                 + '  <div class="VAS-047-today-cash-in-cash-journal-header">'
                 + '    <span class="VAS-047-today-cash-in-cash-journal-icon" aria-hidden="true">'
@@ -641,11 +641,13 @@
 
             $root.find('#VAS-047-cj-title-' + uid)
                 .text(titleText)
-                .attr('title', titleText);
+                .attr('title', titleText)
+                .attr('data-msgkey', 'VAS_047_CashInTitle');
 
             $root.find('#VAS-047-cj-subtitle-' + uid)
                 .text(subtitleText)
-                .attr('title', subtitleText);
+                .attr('title', subtitleText)
+                .attr('data-msgkey', 'VAS_047_DialogSubtitle');
 
         }
 
@@ -710,7 +712,8 @@
 
             $root.find('#VAS-047-cj-desc-' + uid)
                 .text(descText)
-                .attr('title', descText);
+                .attr('title', descText)
+                .attr('data-msgkey', 'VAS_047_Vs7DayAvg, VAS_047_Receipts');
         }
 
         /* ── Load data from controller ──────────────────────────────── */
@@ -727,30 +730,30 @@
                 dataType: 'json',
                 success: function (response) {
                     if (!response || typeof response !== 'object') {
-                        showState(true, lbl('VAS_047_LoadError', 'Could not load data'));
+                        showState(true, lbl('VAS_047_LoadError', 'Could not load data'), 'VAS_047_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_047_SessionExpired') {
-                        showState(true, lbl('VAS_047_SessionExpired', 'Session Expired'));
+                        showState(true, lbl('VAS_047_SessionExpired', 'Session Expired'), 'VAS_047_SessionExpired');
                         return;
                     }
 
                     if (!response.success) {
                         var errMsg = response.error || lbl('VAS_047_LoadError', 'Could not load data');
-                        showState(true, errMsg);
+                        showState(true, errMsg, response.error ? null : 'VAS_047_LoadError');
                         return;
                     }
 
                     if (!response.hasData) {
-                        showState(true, lbl('VAS_047_NoData', 'No data available'));
+                        showState(true, lbl('VAS_047_NoData', 'No data available'), 'VAS_047_NoData');
                         return;
                     }
 
                     renderData(response);
                 },
                 error: function () {
-                    showState(true, lbl('VAS_047_LoadError', 'Could not load data'));
+                    showState(true, lbl('VAS_047_LoadError', 'Could not load data'), 'VAS_047_LoadError');
                 },
                 complete: function () {
                     showBusy(false);

@@ -398,8 +398,8 @@
                 '</div>'
             );
 
-            $card.find('.vas-235-title').text(title).attr('title', title);
-            $card.find('.vas-235-body').attr('aria-label', title);
+            $card.find('.vas-235-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_235_AgingUnreconciled');
+            $card.find('.vas-235-body').attr('aria-label', title).attr('data-msgkey', 'VAS_235_AgingUnreconciled');
 
             $subtitle = $card.find('.vas-235-subtitle');
             $acctBtn = $card.find('.vas-235-acct');
@@ -445,7 +445,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_235_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_235_CouldntLoad', "Couldn't load"), 'VAS_235_CouldntLoad');
                         return;
                     }
 
@@ -472,7 +472,7 @@
                     /* The overlay comes down on failure too - leaving a spinner spinning
                        over an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_235_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_235_CouldntLoad', "Couldn't load"), 'VAS_235_CouldntLoad');
                 }
             });
         }
@@ -492,9 +492,10 @@
         /* A load failure takes the card over. Having nothing unreconciled does NOT - the
            bucket ladder simply draws at zero, so the header, its totals and the whole
            list stay exactly where they were. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-235-body').addClass('vas-235-hidden');
             $state.removeClass('vas-235-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         /* "₹62.4L across 194 open lines · ₹12.7L (20%) past 30 days" - the whole book,
@@ -503,6 +504,7 @@
         function paintSubtitle() {
             var text = money(_totalAmt) + ' ' + label('VAS_235_Across', 'across') +
                 ' ' + _totalCount + ' ' + label('VAS_235_OpenLines', 'open lines');
+            var textKeys = msgKeys('VAS_235_Across', 'VAS_235_OpenLines');
 
             /* The breach clause is dropped entirely when there is no exposure - "0% of
                nothing" is noise, not information. */
@@ -511,38 +513,52 @@
                     (_hasPastPct ? ' (' + Math.round(_pastPct) + '%)' : '') +
                     ' ' + label('VAS_235_Past', 'past') + ' ' + _policyDays +
                     ' ' + label('VAS_235_Days', 'days');
+                textKeys = msgKeys('VAS_235_Across', 'VAS_235_OpenLines', 'VAS_235_Past', 'VAS_235_Days');
             }
 
-            $subtitle.text(text).attr('title', text);
+            $subtitle.text(text).attr('title', text).attr('data-msgkey', textKeys);
         }
 
         /* §Grid Data Rows header: transparent background, Medium, muted, with a divider
            under it. The legend sits in the track column, where the colours it names are. */
         function paintHead() {
             $card.find('.vas-235-ghead').html(
-                '<span class="vas-235-h-age" role="columnheader">' +
+                '<span class="vas-235-h-age" role="columnheader"' + mk('VAS_235_Age') + '>' +
                     escapeHtml(label('VAS_235_Age', 'Age')) + '</span>' +
                 '<span class="vas-235-legend" role="columnheader">' +
-                    '<span class="vas-235-lg">' +
+                    '<span class="vas-235-lg"' + mk('VAS_235_Receipts') + '>' +
                         '<span class="vas-235-sw vas-235-sw-r"></span>' +
                         escapeHtml(label('VAS_235_Receipts', 'Receipts')) +
                     '</span>' +
-                    '<span class="vas-235-lg">' +
+                    '<span class="vas-235-lg"' + mk('VAS_235_Payments') + '>' +
                         '<span class="vas-235-sw vas-235-sw-p"></span>' +
                         escapeHtml(label('VAS_235_Payments', 'Payments')) +
                     '</span>' +
                 '</span>' +
-                '<span class="vas-235-h-val" role="columnheader">' +
+                '<span class="vas-235-h-val" role="columnheader"' + mk('VAS_235_Value') + '>' +
                     escapeHtml(label('VAS_235_Value', 'Value')) + '</span>' +
-                '<span class="vas-235-h-cnt" role="columnheader">' +
+                '<span class="vas-235-h-cnt" role="columnheader"' + mk('VAS_235_Count') + '>' +
                     escapeHtml(label('VAS_235_Count', 'Count')) + '</span>'
             );
         }
 
         function paintAccountLabel() {
             var text = accountNameOf(_accountId);
-            $acctBtn.find('.vas-235-acct-label').text(text);
-            $acctBtn.attr('title', label('VAS_235_BankAccountFilter', 'Bank account') + ': ' + text);
+            var nameKey = accountNameKeyOf(_accountId);
+            var $lbl = $acctBtn.find('.vas-235-acct-label').text(text);
+            if (nameKey) { $lbl.attr('data-msgkey', nameKey); } else { $lbl.removeAttr('data-msgkey'); }
+            $acctBtn.attr('title', label('VAS_235_BankAccountFilter', 'Bank account') + ': ' + text)
+                .attr('data-msgkey', msgKeys('VAS_235_BankAccountFilter', nameKey));
+        }
+
+        /* The message key accountNameOf used, or '' when it returned an account's own name. */
+        function accountNameKeyOf(id) {
+            if (id > 0) {
+                for (var i = 0; i < _accounts.length; i++) {
+                    if (Number(_accounts[i].C_BankAccount_ID) === id) { return ''; }
+                }
+            }
+            return 'VAS_235_AllAccounts';
         }
 
         /* 0 is "All accounts" - the absence of a filter. An id that is no longer in the
@@ -586,7 +602,7 @@
                 /* The policy line goes ABOVE the first bucket past the threshold - it is a
                    divider between the routine and the overdue, not a row of its own. */
                 if (meta.ordinal === POLICY_BREACH_ORDINAL) {
-                    html += '<div class="vas-235-threshold" aria-hidden="true"><span>' +
+                    html += '<div class="vas-235-threshold" aria-hidden="true"><span' + mk('VAS_235_PolicyThreshold', 'VAS_235_Days') + '>' +
                         escapeHtml(label('VAS_235_PolicyThreshold', 'Policy threshold') +
                             ' · ' + _policyDays + ' ' + label('VAS_235_Days', 'days')) +
                     '</span></div>';
@@ -646,7 +662,8 @@
             /* The count is a BUTTON - it opens the detail modal. A bucket holding nothing
                has nothing to open, so it renders as plain text rather than a dead control. */
             var countCell = count > 0
-                ? '<button type="button" class="vas-235-count" data-bucket="' + escapeHtml(meta.key) + '" ' +
+                ? '<button type="button" class="vas-235-count" data-bucket="' + escapeHtml(meta.key) + '"' +
+                        mk('VAS_235_OpenLines', meta.msg, 'VAS_235_ViewDetail') + ' ' +
                         'aria-label="' + escapeHtml(count + ' ' +
                             label('VAS_235_OpenLines', 'open lines') + ' · ' + bucketLabel +
                             ' — ' + label('VAS_235_ViewDetail', 'view detail')) + '">' +
@@ -654,9 +671,10 @@
                   '</button>'
                 : '<span class="vas-235-count-nil">' + count + '</span>';
 
-            return '<div class="vas-235-brow vas-235-row" role="row" ' +
+            return '<div class="vas-235-brow vas-235-row" role="row"' +
+                        mk(meta.msg, 'VAS_235_Receipts', 'VAS_235_Payments') + ' ' +
                         'title="' + escapeHtml(rowTooltip(bucketLabel, bucket)) + '">' +
-                '<div class="vas-235-bucket" role="cell">' + escapeHtml(bucketLabel) + '</div>' +
+                '<div class="vas-235-bucket" role="cell"' + mk(meta.msg) + '>' + escapeHtml(bucketLabel) + '</div>' +
                 '<div class="vas-235-trackcell" role="cell">' +
                     '<div class="vas-235-track" aria-hidden="true">' +
                         (rPct > 0 ? '<i class="vas-235-r" style="width:' + rPct.toFixed(1) + '%"></i>' : '') +
@@ -687,7 +705,7 @@
         /* Bank account picker - anchored under the pill, on <body>      */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-235-pp vas-235-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-235-pp vas-235-hidden" role="listbox"' + mk('VAS_235_BankAccountFilter') + ' aria-label="' +
                 escapeHtml(label('VAS_235_BankAccountFilter', 'Bank account')) + '"></div>');
             $('body').append($picker);
 
@@ -699,11 +717,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-235-pp-h">' +
+            var html = '<div class="vas-235-pp-h"' + mk('VAS_235_BankAccountFilter') + '>' +
                 escapeHtml(label('VAS_235_BankAccountFilter', 'Bank account')) + '</div>';
 
             /* "All accounts" leads the list - it is the default and the way back to it. */
-            html += optionHtml(0, label('VAS_235_AllAccounts', 'All accounts'));
+            html += optionHtml(0, label('VAS_235_AllAccounts', 'All accounts'), 'VAS_235_AllAccounts');
 
             for (var i = 0; i < _accounts.length; i++) {
                 var a = _accounts[i];
@@ -713,12 +731,12 @@
             $picker.html(html);
         }
 
-        function optionHtml(id, text) {
+        function optionHtml(id, text, msgKey) {
             var selected = id === _accountId;
 
             return '<button type="button" class="vas-235-pp-opt" role="option" data-id="' + id +
                     '" aria-selected="' + (selected ? 'true' : 'false') + '">' +
-                '<span class="vas-235-pp-name" title="' + escapeHtml(text) + '">' +
+                '<span class="vas-235-pp-name"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' +
                     escapeHtml(text) + '</span>' +
                 '<span class="vas-235-pp-tick">' + ICONS.tick + '</span>' +
             '</button>';
@@ -845,7 +863,7 @@
                                 '<div class="vas-235-dlg-title" id="vas-235-dlg-title-' + widgetID + '"></div>' +
                                 '<div class="vas-235-dlg-sub"></div>' +
                             '</div>' +
-                            '<button type="button" class="vas-235-x" aria-label="' +
+                            '<button type="button" class="vas-235-x"' + mk('VAS_235_Close') + ' aria-label="' +
                                 escapeHtml(label('VAS_235_Close', 'Close')) + '">' + ICONS.close + '</button>' +
                         '</div>' +
                         /* The body sits in a positioned wrapper so the busy overlay can
@@ -909,16 +927,16 @@
            the number it qualifies rather than at the end. */
         function paintDialogHead() {
             $dlg.find('.vas-235-dhead').html(
-                '<span>' + escapeHtml(label('VAS_235_AcctDate', 'Account Date')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_235_DocumentType', 'Document Type')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_235_PaymentNo', 'Payment No.')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_235_Vendor', 'Vendor')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_235_BankAccount', 'Bank Account')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_235_PaymentCurrency', 'Currency')) + '</span>' +
+                '<span' + mk('VAS_235_AcctDate') + '>' + escapeHtml(label('VAS_235_AcctDate', 'Account Date')) + '</span>' +
+                '<span' + mk('VAS_235_DocumentType') + '>' + escapeHtml(label('VAS_235_DocumentType', 'Document Type')) + '</span>' +
+                '<span' + mk('VAS_235_PaymentNo') + '>' + escapeHtml(label('VAS_235_PaymentNo', 'Payment No.')) + '</span>' +
+                '<span' + mk('VAS_235_Vendor') + '>' + escapeHtml(label('VAS_235_Vendor', 'Vendor')) + '</span>' +
+                '<span' + mk('VAS_235_BankAccount') + '>' + escapeHtml(label('VAS_235_BankAccount', 'Bank Account')) + '</span>' +
+                '<span' + mk('VAS_235_PaymentCurrency') + '>' + escapeHtml(label('VAS_235_PaymentCurrency', 'Currency')) + '</span>' +
                 /* A column heading, not the subtitle's "past 30 days" - a separate key so
                    a translator can capitalise one without breaking the other. */
-                '<span class="vas-235-dnum">' + escapeHtml(label('VAS_235_DaysCol', 'Days')) + '</span>' +
-                '<span class="vas-235-dnum">' + escapeHtml(label('VAS_235_Amount', 'Amount')) + '</span>'
+                '<span class="vas-235-dnum"' + mk('VAS_235_DaysCol') + '>' + escapeHtml(label('VAS_235_DaysCol', 'Days')) + '</span>' +
+                '<span class="vas-235-dnum"' + mk('VAS_235_Amount') + '>' + escapeHtml(label('VAS_235_Amount', 'Amount')) + '</span>'
             );
         }
 
@@ -932,8 +950,9 @@
             /* The title is known before the rows arrive, so the modal opens named rather
                than blank. */
             $dlg.find('.vas-235-dlg-title').text(
-                label('VAS_235_DlgTitle', 'Unreconciled items') + ' · ' + bucketLabelOf(bucketKey));
-            $dlg.find('.vas-235-dlg-sub').text('');
+                label('VAS_235_DlgTitle', 'Unreconciled items') + ' · ' + bucketLabelOf(bucketKey))
+                .attr('data-msgkey', msgKeys('VAS_235_DlgTitle', bucketMsgOf(bucketKey)));
+            $dlg.find('.vas-235-dlg-sub').text('').removeAttr('data-msgkey');
 
             $dlg.removeClass('vas-235-hidden');
 
@@ -970,6 +989,14 @@
             return '';
         }
 
+        /* The message key behind bucketLabelOf, for data-msgkey. */
+        function bucketMsgOf(bucketKey) {
+            for (var i = 0; i < BUCKETS.length; i++) {
+                if (BUCKETS[i].key === bucketKey) { return BUCKETS[i].msg; }
+            }
+            return '';
+        }
+
         function fetchDetail(pageNo) {
             if (_dlgLoading) { return; }
             _dlgLoading = true;
@@ -1002,7 +1029,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderDetailMessage(label('VAS_235_CouldntLoad', "Couldn't load"));
+                        renderDetailMessage(label('VAS_235_CouldntLoad', "Couldn't load"), 'VAS_235_CouldntLoad');
                         return;
                     }
 
@@ -1020,7 +1047,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideDetailBusy();
-                    renderDetailMessage(label('VAS_235_CouldntLoad', "Couldn't load"));
+                    renderDetailMessage(label('VAS_235_CouldntLoad', "Couldn't load"), 'VAS_235_CouldntLoad');
                 }
             });
         }
@@ -1031,7 +1058,8 @@
             var text = _dlgTotalRows + ' ' + label('VAS_235_OpenLines', 'open lines');
             if (asOf) { text += ' · ' + label('VAS_235_AsOn', 'as on') + ' ' + formatDate(asOf); }
 
-            $dlg.find('.vas-235-dlg-sub').text(text);
+            $dlg.find('.vas-235-dlg-sub').text(text)
+                .attr('data-msgkey', msgKeys('VAS_235_OpenLines', asOf ? 'VAS_235_AsOn' : ''));
         }
 
         /* The SAME framework loader the card uses, over the modal's list - so a page turn
@@ -1040,7 +1068,7 @@
            bucket's data on screen behind a spinner, where it would read as this one's. */
         function showDetailBusy() {
             $dlg.find('.vas-235-drows').empty();
-            $dlg.find('.vas-235-dlg-note').text('');
+            $dlg.find('.vas-235-dlg-note').text('').removeAttr('data-msgkey');
             $dlg.find('.vas-235-dlg-busy').removeClass('vas-235-hidden');
 
             /* Paging is disabled while a page is in flight, so a double click cannot skip
@@ -1052,17 +1080,17 @@
             $dlg.find('.vas-235-dlg-busy').addClass('vas-235-hidden');
         }
 
-        function renderDetailMessage(text) {
-            $dlg.find('.vas-235-drows').html('<div class="vas-235-dempty">' +
+        function renderDetailMessage(text, msgKey) {
+            $dlg.find('.vas-235-drows').html('<div class="vas-235-dempty"' + mk(msgKey) + '>' +
                 escapeHtml(text) + '</div>');
             $dlg.find('.vas-235-dpager').empty();
-            $dlg.find('.vas-235-dlg-note').text('');
+            $dlg.find('.vas-235-dlg-note').text('').removeAttr('data-msgkey');
         }
 
         function paintDetailRows(rows) {
             if (!rows || rows.length === 0) {
                 renderDetailMessage(label('VAS_235_NoDetail',
-                    'No unreconciled payments found for this aging bucket.'));
+                    'No unreconciled payments found for this aging bucket.'), 'VAS_235_NoDetail');
                 return;
             }
 
@@ -1166,7 +1194,7 @@
             /* A bucket with no rows gets no footer at all - an empty pager over an empty
                list says nothing. */
             if (_dlgTotalRows <= 0) {
-                $dlg.find('.vas-235-dlg-note').text('');
+                $dlg.find('.vas-235-dlg-note').text('').removeAttr('data-msgkey');
                 $pager.empty();
                 return;
             }
@@ -1177,7 +1205,8 @@
             $dlg.find('.vas-235-dlg-note').text(
                 label('VAS_235_Showing', 'Showing') + ' ' + from + '–' + to + ' ' +
                 label('VAS_235_Of', 'of') + ' ' + _dlgTotalRows + ' ' +
-                label('VAS_235_Lines', 'lines'));
+                label('VAS_235_Lines', 'lines'))
+                .attr('data-msgkey', msgKeys('VAS_235_Showing', 'VAS_235_Of', 'VAS_235_Lines'));
 
             /* The pager is rendered even on a single page - "Page 1 of 1" with both arrows
                disabled. It states where the list ends rather than leaving the reader to
@@ -1190,11 +1219,11 @@
             var nextDis = _dlgPage >= totalPages ? ' disabled' : '';
 
             $pager.html(
-                '<button type="button" class="vas-235-dpg vas-235-dprev" aria-label="' +
+                '<button type="button" class="vas-235-dpg vas-235-dprev"' + mk('VAS_235_Prev') + ' aria-label="' +
                     escapeHtml(label('VAS_235_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                '<span class="vas-235-dpage">' + _dlgPage + ' ' +
+                '<span class="vas-235-dpage"' + mk('VAS_235_Of') + '>' + _dlgPage + ' ' +
                     escapeHtml(label('VAS_235_Of', 'of')) + ' ' + _dlgTotalPages + '</span>' +
-                '<button type="button" class="vas-235-dpg vas-235-dnext" aria-label="' +
+                '<button type="button" class="vas-235-dpg vas-235-dnext"' + mk('VAS_235_Next') + ' aria-label="' +
                     escapeHtml(label('VAS_235_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>'
             );
 
@@ -1318,6 +1347,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

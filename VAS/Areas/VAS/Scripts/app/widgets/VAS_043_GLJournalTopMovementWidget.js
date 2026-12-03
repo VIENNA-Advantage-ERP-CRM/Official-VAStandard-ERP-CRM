@@ -180,14 +180,14 @@
                 + '<div class="w-head">'
                 +   '<div class="VAS-gljtm-icon">' + listIcon + '</div>'
                 +   '<div class="VAS-gljtm-title-wrap">'
-                +     '<div class="w-title">' + lbl('VAS_043_TopLedgerMovement', 'Top Ledger Movement') + '</div>'
-                +     '<div class="VAS-gljtm-subtitle">' + lbl('VAS_043_PrimaryBookSubtitle', 'Showing data from Primary Accounting Book') + '</div>'
+                +     '<div class="w-title" data-msgkey="VAS_043_TopLedgerMovement">' + lbl('VAS_043_TopLedgerMovement', 'Top Ledger Movement') + '</div>'
+                +     '<div class="VAS-gljtm-subtitle" data-msgkey="VAS_043_PrimaryBookSubtitle">' + lbl('VAS_043_PrimaryBookSubtitle', 'Showing data from Primary Accounting Book') + '</div>'
                 +   '</div>'
-                +   '<div class="VAS-gljtm-period-group" role="group" aria-label="' + esc(lbl('VAS_043_Period', 'Period')) + '">'
-                +     '<button type="button" class="VAS-gljtm-period-btn" data-period="ytd">'
+                +   '<div class="VAS-gljtm-period-group" role="group" data-msgkey="VAS_043_Period" aria-label="' + esc(lbl('VAS_043_Period', 'Period')) + '">'
+                +     '<button type="button" class="VAS-gljtm-period-btn" data-period="ytd" data-msgkey="VAS_043_YTD">'
                 +       lbl('VAS_043_YTD', 'YTD')
                 +     '</button>'
-                +     '<button type="button" class="VAS-gljtm-period-btn is-active" data-period="month">'
+                +     '<button type="button" class="VAS-gljtm-period-btn is-active" data-period="month" data-msgkey="VAS_043_Month">'
                 +       lbl('VAS_043_Month', 'Month')
                 +     '</button>'
                 +   '</div>'
@@ -290,7 +290,7 @@
             totalPages = 0;
             totalCount = 0;
             $root.find('#VAS-gljtm-body-' + id).html(
-                '<div class="VAS-gljtm-loading">' + esc(lbl('VIS_Loading', 'Loading...')) + '</div>'
+                '<div class="VAS-gljtm-loading" data-msgkey="VIS_Loading">' + esc(lbl('VIS_Loading', 'Loading...')) + '</div>'
             );
         }
 
@@ -305,7 +305,7 @@
 
             if (accounts.length === 0) {
                 $body.addClass('is-empty');
-                $body.html('<div class="VAS-gljtm-empty">' + lbl('VIS_NoData', 'No data available.') + '</div>');
+                $body.html('<div class="VAS-gljtm-empty" data-msgkey="VIS_NoData">' + lbl('VIS_NoData', 'No data available.') + '</div>');
                 totalPages = 0;
                 totalCount = 0;
                 updatePager();
@@ -340,7 +340,7 @@
                     + ', ' + lbl('VAS_043_Debit', 'Debit') + ': ' + fmtMoney(a.TotalDebit, prec, iso, rawSym, sym)
                     + ', ' + lbl('VAS_043_Credit', 'Credit') + ': ' + fmtMoney(a.TotalCredit, prec, iso, rawSym, sym));
 
-                html += '<div class="VAS-gljtm-row" title="' + rowInfo + '">'
+                html += '<div class="VAS-gljtm-row" data-msgkey="VAS_043_NetMovement, VAS_043_Debit, VAS_043_Credit" title="' + rowInfo + '">'
                     +     '<div class="VAS-gljtm-row-head">'
                     +       '<span class="VAS-gljtm-label">'
                     +         '<span class="VAS-gljtm-acct">' + esc(a.AccountCode) + '</span>'
@@ -417,9 +417,9 @@
         function renderPager() {
             return '<div class="VAS-gljtm-pager">'
                 + '<span class="VAS-gljtm-page-text"></span>'
-                + '<button type="button" class="VAS-gljtm-page-btn VAS-gljtm-page-prev" aria-label="' + esc(lbl('VIS_Previous', 'Previous')) + '">&#8249;</button>'
+                + '<button type="button" class="VAS-gljtm-page-btn VAS-gljtm-page-prev" data-msgkey="VIS_Previous" aria-label="' + esc(lbl('VIS_Previous', 'Previous')) + '">&#8249;</button>'
                 + '<span class="VAS-gljtm-page-count"></span>'
-                + '<button type="button" class="VAS-gljtm-page-btn VAS-gljtm-page-next" aria-label="' + esc(lbl('VIS_Next', 'Next')) + '">&#8250;</button>'
+                + '<button type="button" class="VAS-gljtm-page-btn VAS-gljtm-page-next" data-msgkey="VIS_Next" aria-label="' + esc(lbl('VIS_Next', 'Next')) + '">&#8250;</button>'
                 + '</div>';
         }
 
@@ -430,11 +430,11 @@
             var $nextBtn = $root.find('.VAS-gljtm-page-next');
 
             if (totalCount > 0) {
-                $pageText.text(formatRangeText(pageNo, pageSize, totalCount));
-                $pageCount.text(pageNo + ' ' + lbl('VIS_Of', 'of') + ' ' + totalPages);
+                $pageText.text(formatRangeText(pageNo, pageSize, totalCount)).attr('data-msgkey', 'VAS_Showing, VIS_Of');
+                $pageCount.text(pageNo + ' ' + lbl('VIS_Of', 'of') + ' ' + totalPages).attr('data-msgkey', 'VIS_Of');
             } else {
-                $pageText.text('');
-                $pageCount.text('');
+                $pageText.text('').attr('data-msgkey', null);
+                $pageCount.text('').attr('data-msgkey', null);
             }
 
             $prevBtn.prop('disabled', pageNo <= 1 || totalPages <= 1);
@@ -444,7 +444,7 @@
         function showError() {
             var id = $self.AD_UserHomeWidgetID;
             $root.find('#VAS-gljtm-body-' + id).addClass('is-empty').html(
-                '<div class="VAS-gljtm-empty">' + lbl('VIS_Error', 'Error loading data.') + '</div>'
+                '<div class="VAS-gljtm-empty" data-msgkey="VIS_Error">' + lbl('VIS_Error', 'Error loading data.') + '</div>'
             );
             totalPages = 0;
             totalCount = 0;

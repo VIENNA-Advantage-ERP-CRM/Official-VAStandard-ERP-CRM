@@ -140,6 +140,10 @@
                 .replace(/'/g, '&#039;');
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function normalizeResponse(response) {
             if (typeof response !== 'string') {
                 return response;
@@ -159,10 +163,11 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state && $state.length) {
                 $state
                     .text(message || '')
+                    .attr('data-msgkey', messageKey || null)
                     .toggleClass('is-visible', !!show);
             }
 
@@ -214,14 +219,14 @@
                     'VAS_028_MessagePaidThisMonth',
                     'Paid This Month'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_028_MessagePaidThisMonth');
 
             var $sub = $('<div class="vas-ptm-sub">').text(
                 lbl(
                     'VAS_028_MessageTotalVendorPayments',
                     'Total Vendor Payments'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_028_MessageTotalVendorPayments');
 
             $headerText.append($title).append($sub);
             $header.append($icon).append($headerText);
@@ -245,7 +250,7 @@
                         'VAS_028_MessageLoading',
                         'Loading'
                     )
-                );
+                ).attr('data-msgkey', 'VAS_028_MessageLoading');
 
             $why.append($whyText);
 
@@ -312,7 +317,8 @@
                             lbl(
                                 'VAS_ErrorLoading',
                                 'Could not load data'
-                            )
+                            ),
+                            'VAS_ErrorLoading'
                         );
 
                         return;
@@ -328,7 +334,8 @@
                             lbl(
                                 'VAS_ErrorLoading',
                                 'Could not load data'
-                            )
+                            ),
+                            'VAS_ErrorLoading'
                         );
                     }
                 },
@@ -408,7 +415,7 @@
                         vendorCount,
                         data.description
                     )
-                );
+                ).attr('data-msgkey', getWhyKeys(vendorCount, data.description) || null);
             }
 
             if ($dialog && $dialog.is(':visible')) {
@@ -454,6 +461,16 @@
                     'No payments this month.'
                 )
             );
+        }
+
+        /* Keys shown by getWhyText (none when the server's description text is shown). */
+        function getWhyKeys(vendorCount, fallbackDescription) {
+            if (vendorCount > 0) {
+                return msgKeys('VAS_028_MessagePaidTo',
+                    vendorCount === 1 ? 'VAS_028_MessageVendor' : 'VAS_028_MessageVendors',
+                    'VAS_028_MessageSoFarThisMonth');
+            }
+            return fallbackDescription ? '' : 'VAS_028_MessageNoPaymentsThisMonth';
         }
 
         /* Compact amount; the browser culture places the currency sign and the minus
@@ -879,15 +896,22 @@
                         'VAS_028_MessagePaidThisMonth',
                         'Paid This Month'
                     )
-                );
+                ).attr('data-msgkey', data.title ? null : 'VAS_028_MessagePaidThisMonth');
             }
 
             if ($dialogSubtitle) {
                 $dialogSubtitle.text(
                     data.subtitle ||
                     getFallbackDialogSubtitle()
-                );
+                ).attr('data-msgkey', data.subtitle ? null : getFallbackDialogSubtitleKeys());
             }
+        }
+
+        /* Keys shown by getFallbackDialogSubtitle. */
+        function getFallbackDialogSubtitleKeys() {
+            return lastData
+                ? msgKeys('VAS_028_MessagePayments', 'VAS_028_MessageMTD')
+                : 'VAS_028_MessageCashPaid';
         }
 
         function getFallbackDialogSubtitle() {
@@ -944,7 +968,7 @@
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
                     '<tr>' +
-                    '<td class="vas-ptm-dialog-empty" colspan="8">' +
+                    '<td class="vas-ptm-dialog-empty" colspan="8"' + mk('VAS_028_MessageNoPaymentsThisMonth') + '>' +
                     escapeHtml(
                         lbl(
                             'VAS_028_MessageNoPaymentsThisMonth',
@@ -1042,7 +1066,7 @@
                     '<td class="vas-ptm-td-status">' +
                     '<span class="vas-ptm-dialog-status ' +
                     statusClass +
-                    '">' +
+                    '"' + mk(getStatusKey(statusType)) + '>' +
                     escapeHtml(statusText) +
                     '</span>' +
                     '</td>' +
@@ -1094,10 +1118,10 @@
                         ) +
                         ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', msgKeys('VAS_Showing', 'VAS_Of'));
                 }
                 else {
-                    $pagerHelper.text('');
+                    $pagerHelper.text('').removeAttr('data-msgkey');
                 }
             }
 
@@ -1115,7 +1139,7 @@
                     ) +
                     ' ' +
                     Math.max(1, totalPages)
-                );
+                ).attr('data-msgkey', 'VAS_Of');
             }
 
             if ($pagerPrev) {
@@ -1339,6 +1363,13 @@
             return executionStatusName;
         }
 
+        /* Key shown by getStatusText (none for the server's execution-status name). */
+        function getStatusKey(statusType) {
+            if (statusType === 'cleared') { return 'VAS_028_MessageCleared'; }
+            if (statusType === 'bounced' || statusType === 'B' || statusType === 'C') { return 'VAS_028_MessageBounced'; }
+            return '';
+        }
+
         function createDialog() {
             if ($dialog) {
                 return;
@@ -1365,7 +1396,7 @@
                 '<div class="vas-ptm-dialog-subtitle"></div>' +
                 '</div>' +
 
-                '<button type="button" class="vas-ptm-dialog-close" aria-label="' +
+                '<button type="button" class="vas-ptm-dialog-close"' + mk('VAS_Close') + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         'VAS_Close',
@@ -1394,7 +1425,7 @@
                 '<thead>' +
                 '<tr>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_MessagePaymentNo') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessagePaymentNo',
@@ -1403,7 +1434,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_MessageDate') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessageDate',
@@ -1412,7 +1443,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_MessageVendor') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessageVendor',
@@ -1421,7 +1452,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_BankAccount') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_BankAccount',
@@ -1430,7 +1461,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_PaymentCurrency') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_PaymentCurrency',
@@ -1439,7 +1470,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_MessageMethod') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessageMethod',
@@ -1448,7 +1479,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_028_MessageStatus') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessageStatus',
@@ -1458,7 +1489,7 @@
                 '</th>' +
 
 
-                '<th class="vas-ptm-th-amount">' +
+                '<th class="vas-ptm-th-amount"' + mk('VAS_028_MessageAmount') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_028_MessageAmount',
@@ -1483,7 +1514,7 @@
 
                 '<div class="vas-ptm-pager">' +
 
-                '<button type="button" class="vas-ptm-pager-btn vas-ptm-pager-prev" aria-label="' +
+                '<button type="button" class="vas-ptm-pager-btn vas-ptm-pager-prev"' + mk('VAS_Previous') + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         'VAS_Previous',
@@ -1494,7 +1525,7 @@
 
                 '<span class="vas-ptm-pager-text"></span>' +
 
-                '<button type="button" class="vas-ptm-pager-btn vas-ptm-pager-next" aria-label="' +
+                '<button type="button" class="vas-ptm-pager-btn vas-ptm-pager-next"' + mk('VAS_Next') + ' aria-label="' +
                 escapeHtml(
                     lbl(
                         'VAS_Next',

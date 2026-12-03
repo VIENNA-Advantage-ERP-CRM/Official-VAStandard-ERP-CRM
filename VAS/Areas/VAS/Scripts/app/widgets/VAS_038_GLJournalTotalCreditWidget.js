@@ -80,6 +80,15 @@
             return data && (data.error || data.errorText || data.message) || fallback;
         }
 
+        /* data-msgkey: key behind getResponseMessage's text (none for plain server text). */
+        function getResponseMessageKey(data, fallbackKey) {
+            var key = data && (data.errorKey || data.messageKey);
+            if (key) {
+                return key;
+            }
+            return data && (data.error || data.errorText || data.message) ? null : fallbackKey;
+        }
+
         function formatCurrencyAmount(value, currencySymbol, currencyISO) {
             var numericValue = Number(value || 0);
             var stdPrecision = 2;
@@ -152,11 +161,11 @@
                 '<div class="kpi kpi-blue">' +
                 '<div class="w-head">' +
                 '<div class="w-icon">' + svgIcon + '</div>' +
-                '<div class="w-title">' + lbl('VAS_038_TotalCredit', 'Total Credit') + '</div>' +
+                '<div class="w-title" data-msgkey="VAS_038_TotalCredit">' + lbl('VAS_038_TotalCredit', 'Total Credit') + '</div>' +
                 '<div class="VAS-gljtc-period-toggle" id="VAS-gljtc-toggle-' + id + '">' +
                 '<span class="VAS-gljtc-period VAS-gljtc-period-active" data-period="month" id="VAS-gljtc-mon-' + id + '">—</span>' +
                 '<span class="VAS-gljtc-sep">&middot;</span>' +
-                '<span class="VAS-gljtc-period" data-period="ytd">' + lbl('VAS_038_YTD', 'YTD') + '</span>' +
+                '<span class="VAS-gljtc-period" data-period="ytd" data-msgkey="VAS_038_YTD">' + lbl('VAS_038_YTD', 'YTD') + '</span>' +
                 '</div>' +
                 '</div>' +
 
@@ -206,9 +215,9 @@
             return result;
         }
 
-        function renderEmpty(message) {
+        function renderEmpty(message, msgKey) {
             $kpiValue.text('—');
-            $whyText.text(message || lbl('VIS_NoData', 'No data available.'));
+            $whyText.text(message || lbl('VIS_NoData', 'No data available.')).attr("data-msgkey", message ? (msgKey || null) : "VIS_NoData");
         }
 
         function renderData(data) {
@@ -254,7 +263,7 @@
                 Number(data.JournalCount || 0).toLocaleString(window.navigator.language) +
                 ' ' +
                 lbl('VAS_038_JournalEntriesPeriod', 'journal entries this period.')
-            );
+            ).attr("data-msgkey", "VAS_038_SumCreditLines, VAS_038_JournalEntriesPeriod");
         }
 
         function loadData() {
@@ -272,19 +281,19 @@
                     var data = normalizeResponse(result);
 
                     if (!data) {
-                        renderEmpty(lbl('VIS_Error', 'Error loading data.'));
+                        renderEmpty(lbl('VIS_Error', 'Error loading data.'), 'VIS_Error');
                         return;
                     }
 
                     if (data.success === false || data.error) {
-                        renderEmpty(getResponseMessage(data, lbl('VIS_Error', 'Error loading data.')));
+                        renderEmpty(getResponseMessage(data, lbl('VIS_Error', 'Error loading data.')), getResponseMessageKey(data, 'VIS_Error'));
                         return;
                     }
 
                     renderData(data);
                 },
                 error: function () {
-                    renderEmpty(lbl('VIS_Error', 'Error loading data.'));
+                    renderEmpty(lbl('VIS_Error', 'Error loading data.'), 'VIS_Error');
                 },
                 complete: function () {
                     showBusy(false);

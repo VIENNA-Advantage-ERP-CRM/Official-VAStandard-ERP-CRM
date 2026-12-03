@@ -54,6 +54,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
             $busy[0].style.visibility = show ? 'visible' : 'hidden';
@@ -119,8 +123,8 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-bc-title-group">' +
-                '<span class="vas-bc-title">' + lbl("VIS_BouncedCheques", "Bounced cheques") + '</span>' +
-                '<span class="vas-bc-subtitle">' + lbl("VAS_004_ChequesDishonoured", "Cheques Dishonoured") + '</span>' +
+                '<span class="vas-bc-title"' + mk("VIS_BouncedCheques") + '>' + lbl("VIS_BouncedCheques", "Bounced cheques") + '</span>' +
+                '<span class="vas-bc-subtitle"' + mk("VAS_004_ChequesDishonoured") + '>' + lbl("VAS_004_ChequesDishonoured", "Cheques Dishonoured") + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>'
@@ -129,7 +133,7 @@
             $metricEl = $('<div class="vas-bc-metric">—</div>');
 
             /* Detail line mirrors .vas-tarm-detail-text. */
-            var $detail = $('<span class="vas-bc-detail-text">' +
+            var $detail = $('<span class="vas-bc-detail-text"' + mk("VIS_CustomerFollowUpRequired") + '>' +
                 lbl("VIS_CustomerFollowUpRequired", "Customer follow-up required") +
                 '</span>');
 

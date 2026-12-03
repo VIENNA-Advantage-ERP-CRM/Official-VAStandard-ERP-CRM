@@ -57,6 +57,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -98,6 +102,7 @@
             }
             if ($subtitleEl) {
                 $subtitleEl.text(displayText || lbl('VIS_NoChange', 'No change'));
+                if (displayText) { $subtitleEl.removeAttr("data-msgkey"); } else { $subtitleEl.attr("data-msgkey", "VIS_NoChange"); }
             }
         }
 
@@ -126,10 +131,10 @@
                     '</div>' +
 
                     '<div class="vas-adtp-labels">' +
-                        '<div class="vas-adtp-title">' +
+                        '<div class="vas-adtp-title"' + mk('VAS_056_AvgDaysToPay') + '>' +
                             lbl('VAS_056_AvgDaysToPay', 'Avg Days to Pay') +
                         '</div>' +
-                        '<div class="vas-adtp-header-subtitle">' +
+                        '<div class="vas-adtp-header-subtitle"' + mk('VAS_056_DaysToPayThisQuarter') + '>' +
                             lbl('VAS_056_DaysToPayThisQuarter', 'Days to Pay (This Quarter)') +
                         '</div>' +
                     '</div>' +
@@ -146,7 +151,7 @@
 
             /* ── Subtitle: comparison vs last quarter ── */
             $subtitleEl = $(
-                '<div id="vis-adtp-subtitle-' + uid + '" class="vas-adtp-subtitle">' +
+                '<div id="vis-adtp-subtitle-' + uid + '" class="vas-adtp-subtitle"' + mk('VIS_Loading') + '>' +
                     lbl('VIS_Loading', 'Loading…') +
                 '</div>'
             );
@@ -169,7 +174,7 @@
                 );
             }
             if ($subtitleEl) {
-                $subtitleEl.text(lbl('VIS_Loading', 'Loading…'));
+                $subtitleEl.text(lbl('VIS_Loading', 'Loading…')).attr("data-msgkey", "VIS_Loading");
             }
             loadData();
         };

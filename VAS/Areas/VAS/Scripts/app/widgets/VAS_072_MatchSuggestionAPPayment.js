@@ -186,6 +186,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function toNumber(value, fallback) {
             var numberValue = Number(value);
 
@@ -258,7 +262,7 @@
             updatePager();
         }
 
-        function showState(message) {
+        function showState(message, messageKey) {
             if (
                 !$state ||
                 !$stateText
@@ -268,7 +272,7 @@
 
             $stateText.text(
                 message || ""
-            );
+            ).attr("data-msgkey", messageKey || null);
 
             $state.addClass(
                 "is-visible"
@@ -468,6 +472,13 @@
             return lbl("VAS_072_Low", "Low");
         }
 
+        /* Key shown by confidenceLabel. */
+        function confidenceKey(confidence) {
+            if (confidence === "HIGH") { return "VAS_072_High"; }
+            if (confidence === "REVIEW") { return "VAS_072_Review"; }
+            return "VAS_072_Low";
+        }
+
         function confidenceSuffix(confidence) {
             if (confidence === "HIGH") {
                 return "high";
@@ -497,7 +508,8 @@
                     lbl(
                         "VAS_072_NoData",
                         "No match suggestions found"
-                    )
+                    ),
+                    "VAS_072_NoData"
                 );
 
                 return;
@@ -679,7 +691,7 @@
 
                     '<span class="' +
                     classPrefix +
-                    'meta">' +
+                    'meta"' + mk("VAS_072_Open", dueDate ? "VAS_072_Due" : "") + '>' +
 
                     metaHtml +
 
@@ -694,7 +706,7 @@
 
                     '<span class="' +
                     confidenceClass +
-                    '">' +
+                    '"' + mk(confidenceKey(confidence)) + '>' +
 
                     escapeHtml(
                         confidenceLabel(confidence)
@@ -837,10 +849,10 @@
                         startIndex + "–" + endIndex + " " +
                         lbl("VAS_Of", "of") + " " + totalRecords + " " +
                         suggestionLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_072_Suggestion" : "VAS_072_Suggestions"));
                 }
                 else {
-                    $showingText.text("");
+                    $showingText.text("").removeAttr("data-msgkey");
                 }
             }
 
@@ -858,7 +870,7 @@
                     ) +
                     " " +
                     Math.max(1, totalPages)
-                );
+                ).attr("data-msgkey", "VAS_Of");
             }
 
             if ($pagerPrev) {
@@ -918,7 +930,8 @@
                             lbl(
                                 "VAS_072_LoadError",
                                 "Could not load match suggestions"
-                            )
+                            ),
+                            "VAS_072_LoadError"
                         );
 
                         return;
@@ -954,7 +967,8 @@
                         lbl(
                             "VAS_072_LoadError",
                             "Could not load match suggestions"
-                        )
+                        ),
+                        "VAS_072_LoadError"
                     );
                 },
 
@@ -1058,7 +1072,7 @@
                             ? " · " + row.Vendor
                             : ""
                     )
-                );
+                ).attr("data-msgkey", "VAS_072_MatchReview");
             }
 
             if ($reviewSub) {
@@ -1098,7 +1112,7 @@
             }
 
             if ($reviewFootnote) {
-                $reviewFootnote.text("");
+                $reviewFootnote.text("").removeAttr("data-msgkey");
             }
 
             showReviewBusy(true);
@@ -1146,7 +1160,8 @@
                             lbl(
                                 "VAS_072_LoadDetailError",
                                 "Could not load match details"
-                            )
+                            ),
+                            "VAS_072_LoadDetailError"
                         );
 
                         return;
@@ -1180,7 +1195,8 @@
                         lbl(
                             "VAS_072_LoadDetailError",
                             "Could not load match details"
-                        )
+                        ),
+                        "VAS_072_LoadDetailError"
                     );
                 },
 
@@ -1216,7 +1232,7 @@
             }
         }
 
-        function renderReviewEmpty(message) {
+        function renderReviewEmpty(message, messageKey) {
             reviewDetailLoaded = false;
 
             if (!$reviewBody) {
@@ -1226,7 +1242,7 @@
             $reviewBody.html(
                 '<div class="' +
                 classPrefix +
-                'review-empty">' +
+                'review-empty"' + mk(message ? messageKey : "VAS_072_NoData") + '>' +
                 escapeHtml(
                     message ||
                     lbl(
@@ -1301,7 +1317,8 @@
         function reviewPaneRow(
             label,
             value,
-            valueClass
+            valueClass,
+            labelKey
         ) {
             return (
                 '<div class="' +
@@ -1309,7 +1326,7 @@
                 'review-pane-row">' +
                 '<span class="' +
                 classPrefix +
-                'review-pane-label">' +
+                'review-pane-label"' + mk(labelKey) + '>' +
                 escapeHtml(label) +
                 "</span>" +
                 '<span class="' +
@@ -1330,7 +1347,9 @@
         function reviewCheckRow(
             ok,
             title,
-            detail
+            detail,
+            titleKey,
+            detailKey
         ) {
             return (
                 '<div class="' +
@@ -1358,10 +1377,10 @@
                 '<span class="' +
                 classPrefix +
                 'review-check-text">' +
-                '<strong>' +
+                '<strong' + mk(titleKey) + '>' +
                 escapeHtml(title) +
                 "</strong>" +
-                '<span>' +
+                '<span' + mk(detailKey) + '>' +
                 escapeHtml(detail || "") +
                 "</span>" +
                 "</span>" +
@@ -1428,6 +1447,11 @@
                             )
                     );
 
+            var verdictKey =
+                confidence === "HIGH"
+                    ? "VAS_072_HighConfidenceMatch"
+                    : (confidence === "REVIEW" ? "VAS_072_NeedsReview" : "VAS_072_LowConfidence");
+
             var score =
                 Math.max(
                     0,
@@ -1455,7 +1479,7 @@
                     '<span class="' +
                     classPrefix +
                     'review-banner-copy">' +
-                    '<strong>' +
+                    '<strong' + mk(verdictKey, "VAS_072_PaymentAndInvoiceLineUp") + '>' +
                     escapeHtml(
                         verdict +
                         " — " +
@@ -1465,7 +1489,7 @@
                         )
                     ) +
                     "</strong>" +
-                    '<span>' +
+                    '<span' + mk("VAS_072_MatchSignalsAgree") + '>' +
                     escapeHtml(
                         lbl(
                             "VAS_072_MatchSignalsAgree",
@@ -1480,7 +1504,7 @@
                     '<strong>' +
                     escapeHtml(score + "%") +
                     "</strong>" +
-                    '<span>' +
+                    '<span' + mk("VAS_072_Confidence") + '>' +
                     escapeHtml(
                         lbl(
                             "VAS_072_Confidence",
@@ -1537,7 +1561,7 @@
                 '<div class="' +
                 classPrefix +
                 'review-pane-head">' +
-                '<span>' +
+                '<span' + mk("VAS_072_VendorPayment") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_072_VendorPayment",
@@ -1556,46 +1580,46 @@
                         "VAS_072_DocumentType",
                         "Document type"
                     ),
-                    detail.PaymentDocType
+                    detail.PaymentDocType, "", "VAS_072_DocumentType"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_PaymentDate",
                         "Payment date"
                     ),
-                    formatDate(detail.PaymentDate)
+                    formatDate(detail.PaymentDate), "", "VAS_072_PaymentDate"
                 ) +
                 reviewPaneRow(
                     lbl("VAS_Vendor", "Vendor"),
-                    detail.PaymentVendor
+                    detail.PaymentVendor, "", "VAS_Vendor"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_PaymentMethod",
                         "Payment method"
                     ),
-                    detail.PaymentMethod
+                    detail.PaymentMethod, "", "VAS_072_PaymentMethod"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_Reference",
                         "Reference"
                     ),
-                    detail.Reference
+                    detail.Reference, "", "VAS_072_Reference"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_BankAccount",
                         "Bank account"
                     ),
-                    formatBankAccount(detail)
+                    formatBankAccount(detail), "", "VAS_072_BankAccount"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_PaymentCurrency",
                         "Currency"
                     ),
-                    detail.PaymentCurrency
+                    detail.PaymentCurrency, "", "VAS_PaymentCurrency"
                 ) +
                 reviewPaneRow(
                     lbl(
@@ -1604,7 +1628,7 @@
                     ),
                     paymentAmount,
                     classPrefix +
-                    "review-paid"
+                    "review-paid", "VAS_072_AmountPaid"
                 ) +
                 "</div>";
 
@@ -1615,7 +1639,7 @@
                 '<div class="' +
                 classPrefix +
                 'review-pane-head">' +
-                '<span>' +
+                '<span' + mk("VAS_072_SuggestedInvoice") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_072_SuggestedInvoice",
@@ -1634,46 +1658,46 @@
                         "VAS_072_DocumentType",
                         "Document type"
                     ),
-                    detail.InvoiceDocType
+                    detail.InvoiceDocType, "", "VAS_072_DocumentType"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_InvoiceDate",
                         "Invoice date"
                     ),
-                    formatDate(detail.InvoiceDate)
+                    formatDate(detail.InvoiceDate), "", "VAS_072_InvoiceDate"
                 ) +
                 reviewPaneRow(
                     lbl("VAS_Vendor", "Vendor"),
-                    detail.InvoiceVendor
+                    detail.InvoiceVendor, "", "VAS_Vendor"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_PaymentTerms",
                         "Payment terms"
                     ),
-                    detail.PaymentTerms
+                    detail.PaymentTerms, "", "VAS_072_PaymentTerms"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_DueDate",
                         "Due date"
                     ),
-                    formatDate(detail.DueDate)
+                    formatDate(detail.DueDate), "", "VAS_072_DueDate"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_072_GrandTotal",
                         "Grand total"
                     ),
-                    invoiceGrand
+                    invoiceGrand, "", "VAS_072_GrandTotal"
                 ) +
                 reviewPaneRow(
                     lbl(
                         "VAS_PaymentCurrency",
                         "Currency"
                     ),
-                    detail.InvoiceCurrency
+                    detail.InvoiceCurrency, "", "VAS_PaymentCurrency"
                 ) +
                 reviewPaneRow(
                     lbl(
@@ -1682,7 +1706,7 @@
                     ),
                     invoiceOpen,
                     classPrefix +
-                    "review-open"
+                    "review-open", "VAS_072_OpenAmount"
                 ) +
                 "</div>";
 
@@ -1766,6 +1790,11 @@
             var gapDays =
                 toNumber(detail.DateGapDays, -1);
 
+            var balanceLabelKey =
+                isShort
+                    ? "VAS_072_StillOpen"
+                    : (isOver ? "VAS_072_RemainsOnPayment" : "VAS_072_FullySettles");
+
             var gapText =
                 gapDays >= 0
                     ? gapDays +
@@ -1782,7 +1811,7 @@
                 'review-why">' +
                 '<div class="' +
                 classPrefix +
-                'review-why-title">' +
+                'review-why-title"' + mk("VAS_072_WhyThisMatch") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_072_WhyThisMatch",
@@ -1799,7 +1828,9 @@
                     lbl(
                         "VAS_072_VendorMatchesDetail",
                         "Payment and invoice belong to the same vendor"
-                    )
+                    ),
+                    "VAS_072_VendorMatches",
+                    "VAS_072_VendorMatchesDetail"
                 ) +
                 reviewCheckRow(
                     !!detail.AmountOk,
@@ -1816,7 +1847,9 @@
                     " " +
                     lbl("VAS_072_Vs", "vs") +
                     " " +
-                    invoiceOpenPay
+                    invoiceOpenPay,
+                    detail.AmountOk ? "VAS_072_AmountMatches" : "VAS_072_AmountDiffers",
+                    "VAS_072_Vs"
                 ) +
                 reviewCheckRow(
                     !!detail.RefOk,
@@ -1837,7 +1870,9 @@
                         : lbl(
                             "VAS_072_NoReferenceCitedDetail",
                             "Invoice number not found in the payment reference"
-                        )
+                        ),
+                    detail.RefOk ? "VAS_072_ReferenceCited" : "VAS_072_NoReferenceCited",
+                    detail.RefOk ? "VAS_072_ReferenceCitedDetail" : "VAS_072_NoReferenceCitedDetail"
                 ) +
                 reviewCheckRow(
                     !!detail.DateOk,
@@ -1850,7 +1885,9 @@
                             "VAS_072_OutsideDueWindow",
                             "Outside due window"
                         ),
-                    gapText
+                    gapText,
+                    detail.DateOk ? "VAS_072_WithinDueWindow" : "VAS_072_OutsideDueWindow",
+                    gapDays >= 0 ? "VAS_072_DaysFromDueDate" : ""
                 ) +
                 "</div>";
 
@@ -1861,7 +1898,7 @@
                 "review-balance " +
                 balanceClass +
                 '">' +
-                '<span>' +
+                '<span' + mk(balanceLabelKey) + '>' +
                 escapeHtml(balanceLabel) +
                 "</span>" +
                 '<strong>' +
@@ -1874,7 +1911,7 @@
             /* The footnote states the verdict rather than always claiming the
                match is safe — the same modal serves REVIEW and LOW pairings. */
             if ($reviewFootnote) {
-                $reviewFootnote.text(verdict);
+                $reviewFootnote.text(verdict).attr("data-msgkey", verdictKey);
             }
 
             reviewDetailLoaded = true;
@@ -1892,7 +1929,7 @@
                                 "VAS_072_ApplyAllocation",
                                 "Apply allocation"
                             )
-                    );
+                    ).attr("data-msgkey", isShort ? "VAS_072_ApplyPartPayment" : "VAS_072_ApplyAllocation");
 
                 $reviewApply.prop("disabled", false);
             }
@@ -2108,7 +2145,7 @@
                 'review-title-group">' +
                 '<span class="' +
                 classPrefix +
-                'review-title">' +
+                'review-title"' + mk("VAS_072_MatchReview") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_072_MatchReview",
@@ -2123,7 +2160,7 @@
                 "</div>" +
                 '<button type="button" class="' +
                 classPrefix +
-                'review-close" aria-label="' +
+                'review-close"' + mk("VAS_Close") + ' aria-label="' +
                 escapeHtml(
                     lbl("VAS_Close", "Close")
                 ) +
@@ -2155,7 +2192,7 @@
                 'review-actions">' +
                 '<button type="button" class="' +
                 classPrefix +
-                'review-skip">' +
+                'review-skip"' + mk("VAS_072_Skip") + '>' +
                 escapeHtml(
                     lbl("VAS_072_Skip", "Skip")
                 ) +
@@ -2166,7 +2203,7 @@
                 '<svg viewBox="0 0 24 24">' +
                 '<polyline points="20 6 9 17 4 12"></polyline>' +
                 "</svg>" +
-                '<span>' +
+                '<span' + mk("VAS_072_ApplyAllocation") + '>' +
                 escapeHtml(
                     lbl(
                         "VAS_072_ApplyAllocation",
@@ -2355,7 +2392,7 @@
 
                 '<div class="' +
                 classPrefix +
-                'title">' +
+                'title"' + mk("VAS_072_MatchSuggestions") + '>' +
 
                 escapeHtml(
                     lbl(
@@ -2368,7 +2405,7 @@
 
                 '<div class="' +
                 classPrefix +
-                'subtitle">' +
+                'subtitle"' + mk("VAS_072_Subtitle") + '>' +
 
                 escapeHtml(
                     lbl(
@@ -2388,7 +2425,7 @@
 
                 '<span class="' +
                 classPrefix +
-                'open-form-text">' +
+                'open-form-text"' + mk("VAS_072_OpenAllocationForm") + '>' +
 
                 escapeHtml(
                     lbl(
@@ -2431,7 +2468,7 @@
                 classPrefix +
                 "pager-btn " +
                 classPrefix +
-                'pager-prev" aria-label="' +
+                'pager-prev"' + mk("VAS_Previous") + ' aria-label="' +
 
                 escapeHtml(
                     lbl(
@@ -2456,7 +2493,7 @@
                 classPrefix +
                 "pager-btn " +
                 classPrefix +
-                'pager-next" aria-label="' +
+                'pager-next"' + mk("VAS_Next") + ' aria-label="' +
 
                 escapeHtml(
                     lbl(

@@ -34,6 +34,10 @@
         return VIS.Msg.getMsg(key);
     }
 
+    /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+    function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+    function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"' : ""; }
+
     /* Keep --dash-inline-size on :root equal to the dashboard container's current
        pixel width so the em-anchor clamps resolve against the dashboard's visible
        width, not the viewport. One document-level ResizeObserver serves every widget;
@@ -153,7 +157,7 @@
             var html = ''
                 /* ---- Header ---- */
                 + '<div class="vas-pawdg-header">'
-                +   '<div class="vas-pawdg-title">'
+                +   '<div class="vas-pawdg-title"' + mk('VAS_019_PayableAging') + '>'
                 +     '<svg class="vas-pawdg-title-icon" viewBox="0 0 24 24" fill="none"'
                 +         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                 +       '<circle cx="12" cy="12" r="10"/>'
@@ -161,7 +165,7 @@
                 +     '</svg>'
                 +     msg('VAS_019_PayableAging', 'Payable Aging')
                 +   '</div>'
-                +   '<span class="vas-pawdg-chip">' + data.OverdueCount + ' ' + msg('VAS_019_Overdue', 'overdue') + '</span>'
+                +   '<span class="vas-pawdg-chip"' + mk('VAS_019_Overdue') + '>' + data.OverdueCount + ' ' + msg('VAS_019_Overdue', 'overdue') + '</span>'
                 + '</div>'
 
                 /* ---- Aging bars ---- */
@@ -176,7 +180,7 @@
                 + '<div class="vas-pawdg-divider"></div>'
 
                 /* ---- Payment Health header ---- */
-                + '<div class="vas-pawdg-section-header">'
+                + '<div class="vas-pawdg-section-header"' + mk('VAS_019_PaymentHealth') + '>'
                 +   '<svg class="vas-pawdg-title-icon" viewBox="0 0 24 24" fill="none"'
                 +       ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                 +     '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'
@@ -193,9 +197,9 @@
 
                 /* ---- Legend ---- */
                 + '<div class="vas-pawdg-legend">'
-                +   buildLegendRow('vas-pawdg-dot--ok',   msg('VAS_019_PaidOnTime', 'Paid on time'),   formatAmount(data.PaidAmount,    sym, data.StdPrecision) + ' · ' + paidPct    + '%', 'vas-pawdg-lv-ok')
-                +   buildLegendRow('vas-pawdg-dot--info', msg('VAS_019_Pending', 'Pending'),       formatAmount(data.PendingAmount, sym, data.StdPrecision) + ' · ' + pendingPct + '%', 'vas-pawdg-lv-info')
-                +   buildLegendRow('vas-pawdg-dot--err',  msg('VAS_019_OverdueLabel', 'Overdue'),  formatAmount(data.OverdueAmount, sym, data.StdPrecision) + ' · ' + overduePct + '%', 'vas-pawdg-lv-err')
+                +   buildLegendRow('vas-pawdg-dot--ok',   msg('VAS_019_PaidOnTime', 'Paid on time'),   formatAmount(data.PaidAmount,    sym, data.StdPrecision) + ' · ' + paidPct    + '%', 'vas-pawdg-lv-ok', 'VAS_019_PaidOnTime')
+                +   buildLegendRow('vas-pawdg-dot--info', msg('VAS_019_Pending', 'Pending'),       formatAmount(data.PendingAmount, sym, data.StdPrecision) + ' · ' + pendingPct + '%', 'vas-pawdg-lv-info', 'VAS_019_Pending')
+                +   buildLegendRow('vas-pawdg-dot--err',  msg('VAS_019_OverdueLabel', 'Overdue'),  formatAmount(data.OverdueAmount, sym, data.StdPrecision) + ' · ' + overduePct + '%', 'vas-pawdg-lv-err', 'VAS_019_OverdueLabel')
                 + '</div>';
 
             $container.html(html);
@@ -293,21 +297,21 @@
             var amtFmt = formatAmount(amount, sym, stdPrecision);
             var cntFmt = count + ' ' + msg('VAS_019_InvSuffix', 'inv.');
             return '<div class="vas-pawdg-aging-row">'
-                + '<div class="vas-pawdg-ag-lbl">' + msg(msgKey, defaultLabel) + '</div>'
+                + '<div class="vas-pawdg-ag-lbl"' + mk(msgKey) + '>' + msg(msgKey, defaultLabel) + '</div>'
                 + '<div class="vas-pawdg-ag-track">'
                 +   '<div class="vas-pawdg-ag-fill ' + colorClass + '" data-w="' + pct + '"></div>'
                 + '</div>'
                 + '<div class="vas-pawdg-ag-val">' + amtFmt + '</div>'
-                + '<div class="vas-pawdg-ag-cnt">' + cntFmt + '</div>'
+                + '<div class="vas-pawdg-ag-cnt"' + mk('VAS_019_InvSuffix') + '>' + cntFmt + '</div>'
                 + '</div>';
         }
 
         /* ---- Build one legend row ---- */
-        function buildLegendRow(dotClass, label, value, valueClass) {
+        function buildLegendRow(dotClass, label, value, valueClass, labelKey) {
             return '<div class="vas-pawdg-legend-row">'
                 +   '<span class="vas-pawdg-legend-lhs">'
                 +     '<span class="vas-pawdg-legend-dot ' + dotClass + '"></span>'
-                +     '<span class="vas-pawdg-legend-label">' + label + '</span>'
+                +     '<span class="vas-pawdg-legend-label"' + mk(labelKey) + '>' + label + '</span>'
                 +   '</span>'
                 +   '<span class="vas-pawdg-legend-value ' + valueClass + '">' + value + '</span>'
                 + '</div>';

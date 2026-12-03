@@ -175,6 +175,7 @@
 
             var $card = $('<section>', {
                 'class': 'VAS_055_cash-category-card',
+                'data-msgkey': 'VAS_055_CashOutByCategory',
                 'aria-label': lbl('VAS_055_CashOutByCategory', 'Cash Out by Category')
             });
 
@@ -204,12 +205,14 @@
             var $title = $('<span>', {
                 'class': 'VAS_055_cash-category-title',
                 'id': 'VAS_055_cash-category-title-' + widgetId,
+                'data-msgkey': 'VAS_055_CashOutByCategory',
                 'text': lbl('VAS_055_CashOutByCategory', 'Cash Out by Category')
             });
 
             var $subtitle = $('<span>', {
                 'class': 'VAS_055_cash-category-subtitle',
                 'id': 'VAS_055_cash-category-subtitle-' + widgetId,
+                'data-msgkey': 'VAS_055_Subtitle',
                 'text': lbl('VAS_055_Subtitle', 'Grouped by cash type for today')
             });
 
@@ -242,6 +245,7 @@
             $prevBtn = $('<button>', {
                 'type': 'button',
                 'class': 'VAS_055_cash-category-page-btn VAS_055_cash-category-prev',
+                'data-msgkey': 'VAS_Previous',
                 'aria-label': lbl('VAS_Previous', 'Previous'),
                 'html': chevL
             });
@@ -253,6 +257,7 @@
             $nextBtn = $('<button>', {
                 'type': 'button',
                 'class': 'VAS_055_cash-category-page-btn VAS_055_cash-category-next',
+                'data-msgkey': 'VAS_Next',
                 'aria-label': lbl('VAS_Next', 'Next'),
                 'html': chevR
             });
@@ -290,7 +295,7 @@
             $root.append($card);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -300,7 +305,7 @@
             totalRecords = 0;
             totalPages = 0;
 
-            $root.find('#VAS_055_cash-category-state-' + widgetId).text(message || '').addClass('is-visible');
+            $root.find('#VAS_055_cash-category-state-' + widgetId).text(message || '').attr('data-msgkey', msgKey || null).addClass('is-visible');
             $root.find('#VAS_055_cash-category-body-' + widgetId).empty();
 
             updatePager();
@@ -317,7 +322,7 @@
                     pagesShown > 0
                         ? (Math.max(1, pageNo) + ' ' + lbl('VAS_Of', 'of') + ' ' + pagesShown)
                         : ''
-                );
+                ).attr('data-msgkey', pagesShown > 0 ? 'VAS_Of' : null);
             }
 
             if ($pageInfo) {
@@ -335,10 +340,10 @@
                         lbl('VAS_Of', 'of') +
                         ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', 'VAS_Showing, VAS_Of');
                 }
                 else {
-                    $pageInfo.text('');
+                    $pageInfo.text('').attr('data-msgkey', null);
                 }
             }
 
@@ -483,6 +488,7 @@
 
             var $row = $('<div>', {
                 'class': 'VAS_055_cash-category-row',
+                'data-msgkey': item.name ? null : 'VAS_055_Other',
                 'title': (item.name || lbl('VAS_055_Other', 'Other')) + ' · ' + formatCompactCurrency(amount, rowCurrencySymbol, rowCurrencyISO, precision)
             });
 
@@ -492,6 +498,7 @@
 
             var $name = $('<span>', {
                 'class': 'VAS_055_cash-category-name',
+                'data-msgkey': item.name ? null : 'VAS_055_Other',
                 'text': item.name || lbl('VAS_055_Other', 'Other'),
                 'title': item.name || lbl('VAS_055_Other', 'Other')
             });
@@ -562,14 +569,14 @@
                 ? safeNumber(data.totalPages)
                 : (pageSize > 0 ? Math.ceil(totalRecords / pageSize) : 0);
 
-            $root.find('#VAS_055_cash-category-state-' + widgetId).removeClass('is-visible').text('');
+            $root.find('#VAS_055_cash-category-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
             var title = data.title || lbl('VAS_055_CashOutByCategory', 'Cash Out by Category');
-            $root.find('#VAS_055_cash-category-title-' + widgetId).text(title).attr('title', title);
+            $root.find('#VAS_055_cash-category-title-' + widgetId).text(title).attr('title', title).attr('data-msgkey', data.title ? null : 'VAS_055_CashOutByCategory');
 
             $rows.empty();
 
             if (data.hasData === false || items.length === 0) {
-                setState(lbl('VAS_055_NoData', 'No cash out today'));
+                setState(lbl('VAS_055_NoData', 'No cash out today'), 'VAS_055_NoData');
                 return;
             }
 
@@ -613,12 +620,12 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_055_LoadError', 'Unable to load cash out by category'));
+                        setState(lbl('VAS_055_LoadError', 'Unable to load cash out by category'), 'VAS_055_LoadError');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_055_LoadError', 'Unable to load cash out by category'));
+                        setState(response.error || lbl('VAS_055_LoadError', 'Unable to load cash out by category'), response.error ? null : 'VAS_055_LoadError');
                         return;
                     }
 
@@ -626,7 +633,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_055_LoadError', 'Unable to load cash out by category'));
+                        setState(lbl('VAS_055_LoadError', 'Unable to load cash out by category'), 'VAS_055_LoadError');
                     }
                 },
                 complete: function () {

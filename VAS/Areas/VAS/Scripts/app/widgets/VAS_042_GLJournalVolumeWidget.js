@@ -112,7 +112,7 @@
             return '<svg viewBox="0 0 ' + SVG_W + ' ' + SVG_H + '"'
                 + ' width="100%" height="100%">'
                 + '<text x="' + (SVG_W / 2) + '" y="' + (SVG_H / 2) + '"'
-                + ' text-anchor="middle" font-size="11" fill="#748494">'
+                + ' text-anchor="middle" font-size="11" fill="#748494" data-msgkey="VIS_NoData">'
                 + lbl('VIS_NoData', 'No data available.') + '</text></svg>';
         }
 
@@ -173,7 +173,7 @@
             parts.push('<rect class="VAS-gljv-bar" x="' + barX.toFixed(1) + '" y="' + by.toFixed(1)
                 + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1)
                 + '" rx="3" fill="' + fill + '" opacity="' + opacity + '">'
-                + '<title>' + esc(info) + '</title></rect>');
+                + '<title data-msgkey="VAS_042_GLJEntries, VAS_042_NetValueTrend">' + esc(info) + '</title></rect>');
 
             // Trend point — scaled independently to 85 % of chart height
             var tx = slotX + slotW / 2;
@@ -192,7 +192,7 @@
             var p = trendPts[i];
             parts.push('<circle class="VAS-gljv-dot" cx="' + p.x + '" cy="' + p.y + '" r="2.5"'
                 + ' fill="' + (p.isWeek ? C_TREND_W : C_TREND) + '">'
-                + '<title>' + esc(p.info) + '</title></circle>');
+                + '<title data-msgkey="VAS_042_GLJEntries, VAS_042_NetValueTrend">' + esc(p.info) + '</title></circle>');
         }
 
         // ── X-axis labels (every day for week; every 2 days for month) ────────
@@ -257,15 +257,15 @@
                 + '<div class="w-head">'
                 +   '<div class="VAS-gljv-icon">' + barIcon + '</div>'
                 +   '<div class="VAS-gljv-title-wrap">'
-                +     '<div class="w-title">' + lbl('VAS_042_JournalVolumeByDay', 'Journal Volume by Day') + '</div>'
-                +     '<div class="VAS-gljv-subtitle">' + lbl('VAS_042_PrimaryBookSubtitle', 'Showing data from Primary Accounting Book') + '</div>'
+                +     '<div class="w-title" data-msgkey="VAS_042_JournalVolumeByDay">' + lbl('VAS_042_JournalVolumeByDay', 'Journal Volume by Day') + '</div>'
+                +     '<div class="VAS-gljv-subtitle" data-msgkey="VAS_042_PrimaryBookSubtitle">' + lbl('VAS_042_PrimaryBookSubtitle', 'Showing data from Primary Accounting Book') + '</div>'
                 +   '</div>'
                 +   '<span class="VAS-gljv-sub" id="VAS-gljv-sub-' + id + '">—</span>'
-                +   '<div class="VAS-gljv-period-group" role="group" aria-label="' + esc(lbl('VAS_042_Period', 'Period')) + '">'
-                +     '<button type="button" class="VAS-gljv-period-btn" data-period="week">'
+                +   '<div class="VAS-gljv-period-group" role="group" data-msgkey="VAS_042_Period" aria-label="' + esc(lbl('VAS_042_Period', 'Period')) + '">'
+                +     '<button type="button" class="VAS-gljv-period-btn" data-period="week" data-msgkey="VAS_042_Week">'
                 +       lbl('VAS_042_Week', 'Week')
                 +     '</button>'
-                +     '<button type="button" class="VAS-gljv-period-btn is-active" data-period="month">'
+                +     '<button type="button" class="VAS-gljv-period-btn is-active" data-period="month" data-msgkey="VAS_042_Month">'
                 +       lbl('VAS_042_Month', 'Month')
                 +     '</button>'
                 +   '</div>'
@@ -276,19 +276,19 @@
 
                 // ── Legend ────────────────────────────────────────────────────
                 + '<div class="VAS-gljv-legend">'
-                +   '<div class="VAS-gljv-leg-item">'
+                +   '<div class="VAS-gljv-leg-item" data-msgkey="VAS_042_Posted">'
                 +     '<span class="VAS-gljv-swatch VAS-gljv-sw-posted"></span>'
                 +     lbl('VAS_042_Posted', 'Posted')
                 +   '</div>'
-                +   '<div class="VAS-gljv-leg-item">'
+                +   '<div class="VAS-gljv-leg-item" data-msgkey="VAS_042_Weekend">'
                 +     '<span class="VAS-gljv-swatch VAS-gljv-sw-weekend"></span>'
                 +     lbl('VAS_042_Weekend', 'Weekend')
                 +   '</div>'
-                +   '<div class="VAS-gljv-leg-item">'
+                +   '<div class="VAS-gljv-leg-item" data-msgkey="VAS_042_ThisWeek">'
                 +     '<span class="VAS-gljv-swatch VAS-gljv-sw-week"></span>'
                 +     lbl('VAS_042_ThisWeek', 'This week')
                 +   '</div>'
-                +   '<div class="VAS-gljv-leg-item">'
+                +   '<div class="VAS-gljv-leg-item" data-msgkey="VAS_042_NetValueTrend">'
                 +     '<span class="VAS-gljv-swatch VAS-gljv-sw-trend"></span>'
                 +     lbl('VAS_042_NetValueTrend', 'Net value trend')
                 +   '</div>'
@@ -330,7 +330,7 @@
                                 (data.PeriodLabel || '')
                                 + ' \u00B7 '
                                 + lbl('VAS_042_CountVsValue', 'Count vs Value')
-                            );
+                            ).attr("data-msgkey", "VAS_042_CountVsValue");
                             // Inject SVG
                             $root.find('#VAS-gljv-chart-' + id).html(
                                 buildSVG(data.Days, data.CurSymbol || data.ISOCode || '', data.StdPrecision, data.ISOCode || '')
@@ -354,7 +354,7 @@
             var id = $self.AD_UserHomeWidgetID;
             $root.find('#VAS-gljv-chart-' + id).html(
                 '<svg viewBox="0 0 720 200" width="100%" height="100%">'
-                + '<text x="360" y="100" text-anchor="middle" font-size="11" fill="#748494">'
+                + '<text x="360" y="100" text-anchor="middle" font-size="11" fill="#748494" data-msgkey="VIS_Error">'
                 + lbl('VIS_Error', 'Error loading data.') + '</text></svg>'
             );
         }

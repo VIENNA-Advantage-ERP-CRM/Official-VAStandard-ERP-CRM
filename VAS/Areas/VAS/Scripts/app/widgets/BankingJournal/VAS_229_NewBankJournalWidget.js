@@ -127,9 +127,9 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-229-card" aria-label="' + escapeAttr(title) + '">' +
+                '<button type="button" class="vas-229-card"' + mk("VAS_229_CreateBankingJournal") + ' aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-229-icon">' + iconSvg + '</span>' +
-                '<span class="vas-229-title"></span>' +
+                '<span class="vas-229-title"' + mk("VAS_229_CreateBankingJournal") + '></span>' +
                 '</button>'
             );
             $btn.find(".vas-229-title").text(title);
@@ -172,6 +172,10 @@
             return v.replace(/&/g, "&amp;").replace(/"/g, "&quot;")
                 .replace(/</g, "&lt;").replace(/>/g, "&gt;");
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeAttr(keys) + '"' : ""; }
 
         function getMsg(key, fallback) {
             return VIS.Msg.getMsg(key);

@@ -512,6 +512,37 @@
         );
     }
 
+    /* data-msgkey: key behind getAjaxErrorMessage(xhr, fallback) (none for plain server text). */
+    function getAjaxErrorKey(
+        xhr,
+        fallbackKey
+    ) {
+        var response =
+            normalizeResponse(
+                xhr &&
+                xhr.responseText
+            );
+
+        if (response) {
+            if (response.errorKey || response.messageKey) {
+                return response.errorKey || response.messageKey;
+            }
+
+            return response.errorText || response.error || response.message
+                ? null
+                : (fallbackKey || "VIS_Error");
+        }
+
+        if (
+            xhr &&
+            xhr.status
+        ) {
+            return "VAS_041_RequestFailedHttp";
+        }
+
+        return fallbackKey || "VIS_Error";
+    }
+
     var PILL_CLASS = {
         "DR":
             "VAS-glje-pill-draft",
@@ -727,7 +758,7 @@
                     svgIcon +
                     "</div>" +
 
-                    '<div class="w-title" ' +
+                    '<div class="w-title" data-msgkey="VAS_041_GLJEntries" ' +
                     'id="VAS-glje-title-' +
                     id +
                     '">' +
@@ -878,6 +909,9 @@
                                                 "VIS_Error",
                                                 "Error loading data."
                                             )
+                                    ).attr(
+                                        "data-msgkey",
+                                        data && (data.errorText || data.error) ? null : "VIS_Error"
                                     );
 
                                     return;
@@ -897,7 +931,7 @@
                                         data.MonthAbbr ||
                                         ""
                                     )
-                                );
+                                ).attr("data-msgkey", "VAS_041_GLJEntries");
 
                                 $kpiValue.text(
                                     typeof data.EntryCount ===
@@ -923,7 +957,7 @@
                                     ) +
 
                                     "."
-                                );
+                                ).attr("data-msgkey", "VAS_041_AllJournalEntries");
                             },
 
                         error:
@@ -951,7 +985,7 @@
                                             "Error loading data."
                                         )
                                     )
-                                );
+                                ).attr("data-msgkey", getAjaxErrorKey(xhr, "VIS_Error"));
                             },
 
                         complete:
@@ -1008,7 +1042,7 @@
 
                         '<div class="VAS-glje-dialog-title-wrap">' +
 
-                        '<div class="VAS-glje-dialog-title">' +
+                        '<div class="VAS-glje-dialog-title" data-msgkey="VAS_041_GLJEntries, VAS_041_ThisMonth">' +
                         esc(
                             title
                         ) +
@@ -1026,7 +1060,7 @@
                            primary chrome. It always exports the FULL result set. */
                         '<a href="#" class="VAS-glje-export" role="button">' +
                         '<i class="vis vis-doc-excel" aria-hidden="true"></i>' +
-                        "<span>" +
+                        '<span data-msgkey="VAS_041_Export">' +
                         esc(
                             lbl(
                                 "VAS_041_Export",
@@ -1038,6 +1072,7 @@
 
                         '<button type="button" ' +
                         'class="VAS-glje-dialog-close" ' +
+                        'data-msgkey="VAS_Close" ' +
                         'aria-label="' +
                         esc(
                             lbl(
@@ -1584,7 +1619,8 @@
                                     getAjaxErrorMessage(
                                         xhr,
                                         lbl("VAS_041_ErrorLoadingEntries")
-                                    )
+                                    ),
+                                    getAjaxErrorKey(xhr, "VAS_041_ErrorLoadingEntries")
                                 );
                             },
 
@@ -1677,11 +1713,11 @@
                     monthName +
                     " " +
                     year
-                );
+                ).attr("data-msgkey", "VAS_041_AllGlJournalVouchers");
 
                 if (!rows.length) {
                     $dialogBody.html(
-                        '<div class="VAS-glje-dialog-empty">' +
+                        '<div class="VAS-glje-dialog-empty" data-msgkey="VIS_NoData">' +
 
                         esc(
                             lbl(
@@ -1704,7 +1740,7 @@
                     "<thead>" +
                     "<tr>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_JournalNo">' +
                     esc(
                         lbl(
                             "VAS_041_JournalNo",
@@ -1713,7 +1749,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_AccountingSchema">' +
                     esc(
                         lbl(
                             "VAS_041_AccountingSchema",
@@ -1722,7 +1758,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_Date">' +
                     esc(
                         lbl(
                             "VAS_041_Date",
@@ -1731,7 +1767,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_Description">' +
                     esc(
                         lbl(
                             "VAS_041_Description",
@@ -1740,7 +1776,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_Status">' +
                     esc(
                         lbl(
                             "VAS_041_Status",
@@ -1749,7 +1785,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_TotalDebit">' +
                     esc(
                         lbl(
                             "VAS_041_TotalDebit",
@@ -1758,7 +1794,7 @@
                     ) +
                     "</th>" +
 
-                    "<th>" +
+                    '<th data-msgkey="VAS_041_TotalCredit">' +
                     esc(
                         lbl(
                             "VAS_041_TotalCredit",
@@ -1955,7 +1991,7 @@
                     '<div class="VAS-glje-line-pager VAS-glje-dialog-pager">';
 
                 html +=
-                    '<span class="VAS-glje-page-text">' +
+                    '<span class="VAS-glje-page-text"' + (dialogTotalCount > 0 ? ' data-msgkey="VAS_041_Showing, VIS_Of"' : '') + '>' +
                     esc(
                         formatRangeText(
                             dialogPageNo,
@@ -1973,11 +2009,11 @@
                             ? "disabled "
                             : ""
                     ) +
-                    'aria-label="' +
+                    'data-msgkey="VIS_Previous" aria-label="' +
                     esc(lbl("VIS_Previous", "Previous")) +
                     '">&#8249;</button>' +
 
-                    '<span class="VAS-glje-page-count">' +
+                    '<span class="VAS-glje-page-count" data-msgkey="VIS_Of">' +
                     esc(
                         dialogPageNo +
                         " " +
@@ -1995,7 +2031,7 @@
                             ? "disabled "
                             : ""
                     ) +
-                    'aria-label="' +
+                    'data-msgkey="VIS_Next" aria-label="' +
                     esc(lbl("VIS_Next", "Next")) +
                     '">&#8250;</button>';
 
@@ -2061,7 +2097,8 @@
                         }
 
                         renderDialogError(
-                            getAjaxErrorMessage(xhr)
+                            getAjaxErrorMessage(xhr),
+                            getAjaxErrorKey(xhr)
                         );
                     },
 
@@ -2207,13 +2244,19 @@
             }
 
             function renderDialogError(
-                message
+                message,
+                msgKey
             ) {
                 dialogLoaded =
                     false;
 
+                var errKey =
+                    message ? msgKey : "VIS_Error";
+
                 $dialogBody.html(
-                    '<div class="VAS-glje-dialog-empty">' +
+                    '<div class="VAS-glje-dialog-empty"' +
+                    (errKey ? ' data-msgkey="' + esc(errKey) + '"' : "") +
+                    '>' +
 
                     esc(
                         message ||

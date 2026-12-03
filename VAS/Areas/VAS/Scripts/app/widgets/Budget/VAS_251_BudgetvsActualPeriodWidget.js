@@ -347,14 +347,14 @@
                 '</div>'
             );
 
-            $card.find('.vas-251-title').text(title).attr('title', title);
+            $card.find('.vas-251-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_251_BudgetVsActual');
 
             $yearBtn = $card.find('.vas-251-year');
             $plot = $card.find('.vas-251-plot');
             $axis = $card.find('.vas-251-xaxis');
             $state = $card.find('.vas-251-state');
 
-            $plot.attr('aria-label', title);
+            $plot.attr('aria-label', title).attr('data-msgkey', 'VAS_251_BudgetVsActual');
             paintLegend();
             paintYearLabel();
 
@@ -378,11 +378,11 @@
            AD_Message text, so neither is a word this file spells out. */
         function paintLegend() {
             var $lg = $card.find('.vas-251-lg-t');
-            $lg.eq(0).text(label('VAS_251_ApprovedBudget', 'Approved budget'));
-            $lg.eq(1).text(label('VAS_251_Actual', 'Actual'));
+            $lg.eq(0).text(label('VAS_251_ApprovedBudget', 'Approved budget')).attr('data-msgkey', 'VAS_251_ApprovedBudget');
+            $lg.eq(1).text(label('VAS_251_Actual', 'Actual')).attr('data-msgkey', 'VAS_251_Actual');
 
             var hint = label('VAS_251_SelectPeriod', 'Select a period for posted accounts');
-            $card.find('.vas-251-hint').text(hint).attr('title', hint);
+            $card.find('.vas-251-hint').text(hint).attr('title', hint).attr('data-msgkey', 'VAS_251_SelectPeriod');
         }
 
         /* ------------------------------------------------------------ */
@@ -408,19 +408,19 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_251_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_251_CouldntLoad', "Couldn't load"), 'VAS_251_CouldntLoad');
                         return;
                     }
 
                     /* A configuration gap is a different answer from a failed read, and it
                        says which piece of setup is missing rather than "couldn't load". */
                     if (data.ErrorCode) {
-                        renderState(errorLabel(data.ErrorCode));
+                        renderState(errorLabel(data.ErrorCode), errorKey(data.ErrorCode));
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_251_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_251_CouldntLoad', "Couldn't load"), 'VAS_251_CouldntLoad');
                         return;
                     }
 
@@ -450,7 +450,7 @@
                        error the user cannot see is the worst of both. And no stale bar is left
                        standing as though it were current: renderState takes the body over. */
                     hideBusyIndicator();
-                    renderState(label('VAS_251_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_251_CouldntLoad', "Couldn't load"), 'VAS_251_CouldntLoad');
                 }
             });
         }
@@ -470,9 +470,16 @@
         /* A load failure or a missing configuration takes the card over. A year with nothing
            posted does NOT - that is said inside the plot, so the header and the year pill stay
            put and the reader can pick another year. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-251-body').addClass('vas-251-hidden');
-            $state.removeClass('vas-251-hidden').text(text);
+            $state.removeClass('vas-251-hidden').text(text).attr('data-msgkey', msgKey);
+        }
+
+        function errorKey(code) {
+            if (code === 'NOCALENDAR') { return 'VAS_251_NoCalendar'; }
+            if (code === 'NOACCTSCHEMA') { return 'VAS_251_NoAcctSchema'; }
+            if (code === 'NOYEAR') { return 'VAS_251_NoYears'; }
+            return 'VAS_251_CouldntLoad';
         }
 
         function errorLabel(code) {
@@ -491,7 +498,7 @@
         function paintYearLabel() {
             var text = _fiscalYear || yearNameOf(_yearId);
             $yearBtn.find('.vas-251-year-label').text(text);
-            $yearBtn.attr('title', label('VAS_251_FinancialYear', 'Financial year') + ': ' + text);
+            $yearBtn.attr('title', label('VAS_251_FinancialYear', 'Financial year') + ': ' + text).attr('data-msgkey', 'VAS_251_FinancialYear');
         }
 
         function yearNameOf(id) {
@@ -516,10 +523,12 @@
 
             var text = label('VAS_251_BudgetVsActualHint', 'Expense budget against actual');
 
-            if (_periodCount === 0) { $sub.text(text).attr('title', text); return; }
+            if (_periodCount === 0) { $sub.text(text).attr('title', text).attr('data-msgkey', 'VAS_251_BudgetVsActualHint'); return; }
 
+            var subKeys;
             if (_postedCount === 0) {
                 text += ' · ' + label('VAS_251_NoActualYet', 'no expense postings yet');
+                subKeys = msgKeys('VAS_251_BudgetVsActualHint', 'VAS_251_NoActualYet');
             }
             else {
                 text += ' · ' + (_hasUtilization ? percentText(_utilized, 1) : NIL) + ' ' +
@@ -529,12 +538,14 @@
                     text += ' · ' + label('VAS_251_PostedThrough', 'posted through') + ' ' +
                         _postedThrough;
                 }
+                subKeys = msgKeys('VAS_251_BudgetVsActualHint', 'VAS_251_UtilizedLower',
+                    _postedThrough ? 'VAS_251_PostedThrough' : '');
             }
 
             /* The subtitle truncates in a cell that is already sharing its header row with the
                year pill, so the full sentence also goes on the title attribute - it moves to
                the tooltip rather than being lost. */
-            $sub.text(text).attr('title', text);
+            $sub.text(text).attr('title', text).attr('data-msgkey', subKeys);
         }
 
         function paintChart() {
@@ -544,7 +555,7 @@
             /* Nothing budgeted and nothing posted is a real answer, not an error - and an
                empty plot with an axis under it would read as a rendering fault. */
             if (!_periods || _periods.length === 0 || !hasAnyFigure()) {
-                $plot.html('<div class="vas-251-empty">' +
+                $plot.html('<div class="vas-251-empty"' + mk('VAS_251_NoPostings') + '>' +
                     escapeHtml(label('VAS_251_NoPostings',
                         'No budget or actual postings for the selected fiscal year')) + '</div>');
                 $axis.empty();
@@ -594,6 +605,10 @@
                     ' aria-label="' + escapeHtml(periodAriaLabel(item)) + '"';
             }
 
+            /* Tooltip keys, plus the aria-label key on a posted bar. */
+            attrs += mk('VAS_251_Budget', 'VAS_251_Actual', 'VAS_251_Variance', 'VAS_251_Utilized',
+                posted ? 'VAS_251_PostedAccounts' : '');
+
             return '<' + tag + ' ' + attrs + '>' +
                 '<i class="vas-251-bar vas-251-bar--budget" style="height:' + budgetPct.toFixed(1) + '%"></i>' +
                 '<i class="vas-251-bar vas-251-bar--actual" style="height:' + actualPct.toFixed(1) + '%"></i>' +
@@ -638,7 +653,7 @@
         /* Financial year picker - anchored under the pill, on <body>    */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-251-pp vas-251-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-251-pp vas-251-hidden"' + mk('VAS_251_FinancialYear') + ' role="listbox" aria-label="' +
                 escapeHtml(label('VAS_251_FinancialYear', 'Financial year')) + '"></div>');
             $('body').append($picker);
 
@@ -650,11 +665,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-251-pp-h">' +
+            var html = '<div class="vas-251-pp-h"' + mk('VAS_251_FinancialYear') + '>' +
                 escapeHtml(label('VAS_251_FinancialYear', 'Financial year')) + '</div>';
 
             if (_years.length === 0) {
-                html += '<div class="vas-251-pp-empty">' +
+                html += '<div class="vas-251-pp-empty"' + mk('VAS_251_NoYears') + '>' +
                     escapeHtml(label('VAS_251_NoYears', 'No financial years available')) + '</div>';
             }
 
@@ -802,7 +817,7 @@
                                 '<div class="vas-251-dlg-title" id="vas-251-dlg-title-' + widgetID + '"></div>' +
                                 '<div class="vas-251-dlg-meta"></div>' +
                             '</div>' +
-                            '<button type="button" class="vas-251-x" aria-label="' +
+                            '<button type="button" class="vas-251-x"' + mk('VAS_251_Close') + ' aria-label="' +
                                 escapeHtml(label('VAS_251_Close', 'Close')) + '">' + ICONS.close + '</button>' +
                         '</div>' +
                         /* THE PANEL IS A FIXED HEIGHT AND NOTHING INSIDE IT SCROLLS. The
@@ -860,8 +875,10 @@
                named rather than blank. */
             var name = periodNameOf(periodId);
             $dlg.find('.vas-251-dlg-title').text(
-                name + ' · ' + label('VAS_251_PostedAccounts', 'posted ledger accounts'));
-            $dlg.find('.vas-251-dlg-meta').text(metaText());
+                name + ' · ' + label('VAS_251_PostedAccounts', 'posted ledger accounts'))
+                .attr('data-msgkey', 'VAS_251_PostedAccounts');
+            $dlg.find('.vas-251-dlg-meta').text(metaText())
+                .attr('data-msgkey', msgKeys('VAS_251_ReconcilesTo', 'VAS_251_ChartName'));
 
             $dlg.find('.vas-251-metrics').empty();
             $dlg.find('.vas-251-dg-h').empty().addClass('vas-251-hidden');
@@ -1010,7 +1027,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderDetailMessage(label('VAS_251_CouldntLoad', "Couldn't load"));
+                        renderDetailMessage(label('VAS_251_CouldntLoad', "Couldn't load"), 'VAS_251_CouldntLoad');
                         return;
                     }
 
@@ -1020,17 +1037,17 @@
                     _dlgLoading = false;
                     if (_disposed) { return; }
                     showDialogBusy(false);
-                    renderDetailMessage(label('VAS_251_CouldntLoad', "Couldn't load"));
+                    renderDetailMessage(label('VAS_251_CouldntLoad', "Couldn't load"), 'VAS_251_CouldntLoad');
                 }
             });
         }
 
         /* A failure or an empty period is said in the ROWS region, not over the whole panel:
            the metrics above it are the period's own figures and are still true. */
-        function renderDetailMessage(text) {
+        function renderDetailMessage(text, msgKey) {
             $dlg.find('.vas-251-dg-h').empty().addClass('vas-251-hidden');
             $dlgFoot.empty();
-            $dlgRows.html('<div class="vas-251-dlg-empty">' + escapeHtml(text) + '</div>');
+            $dlgRows.html('<div class="vas-251-dlg-empty"' + mk(msgKey) + '>' + escapeHtml(text) + '</div>');
         }
 
         /* The modal: four metrics, the accounts behind them, and the total those accounts add
@@ -1053,7 +1070,8 @@
                that opened the modal named it differently. */
             $dlg.find('.vas-251-dlg-title').text(
                 (data.PeriodName || '') + ' · ' +
-                label('VAS_251_PostedAccounts', 'posted ledger accounts'));
+                label('VAS_251_PostedAccounts', 'posted ledger accounts'))
+                .attr('data-msgkey', 'VAS_251_PostedAccounts');
 
             var variance = Number(data.Variance) || 0;
             var utilized = data.HasUtilization ? percentText(Number(data.UtilizedPct) || 0, 1) : NIL;
@@ -1062,36 +1080,36 @@
                digits would wrap - with the full figure on each one's tooltip. */
             $dlg.find('.vas-251-metrics').html(
                 metricHtml(label('VAS_251_ApprovedBudget', 'Approved budget'),
-                    compactAmount(budget), fullAmount(budget)) +
+                    compactAmount(budget), fullAmount(budget), 'VAS_251_ApprovedBudget') +
                 metricHtml(label('VAS_251_Actual', 'Actual'),
-                    compactAmount(actual), fullAmount(actual)) +
+                    compactAmount(actual), fullAmount(actual), 'VAS_251_Actual') +
                 metricHtml(label('VAS_251_Variance', 'Variance'),
-                    signedCompactAmount(variance), signedFullAmount(variance)) +
-                metricHtml(label('VAS_251_Utilized', 'Utilized'), utilized, utilized)
+                    signedCompactAmount(variance), signedFullAmount(variance), 'VAS_251_Variance') +
+                metricHtml(label('VAS_251_Utilized', 'Utilized'), utilized, utilized, 'VAS_251_Utilized')
             );
 
             /* THE TOTAL IS THE PERIOD'S OWN ACTUAL, not a sum of the rows on this page - and
                not a sum of every row either, since the list is capped and the total is not.
                It sits in its own band just above the footer, so it stays put while the pages
                turn underneath it. */
-            $dlg.find('.vas-251-dg-total-l').text(label('VAS_251_TotalPosted', 'Total posted'));
+            $dlg.find('.vas-251-dg-total-l').text(label('VAS_251_TotalPosted', 'Total posted')).attr('data-msgkey', 'VAS_251_TotalPosted');
             $dlg.find('.vas-251-dg-total-v')
                 .text(compactAmount(actual))
                 .attr('title', fullAmount(actual));
 
             if (_dlgRows.length === 0) {
                 $dlg.find('.vas-251-dg-total').removeClass('vas-251-hidden');
-                renderDetailMessage(label('VAS_251_NoDetail', 'No accounts were posted in this period.'));
+                renderDetailMessage(label('VAS_251_NoDetail', 'No accounts were posted in this period.'), 'VAS_251_NoDetail');
                 return;
             }
 
             $dlg.find('.vas-251-dg-h').removeClass('vas-251-hidden').html(
-                '<span role="columnheader">' + escapeHtml(label('VAS_251_Account', 'Account')) + '</span>' +
-                '<span role="columnheader">' +
+                '<span role="columnheader"' + mk('VAS_251_Account') + '>' + escapeHtml(label('VAS_251_Account', 'Account')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_251_OrganizationUnit') + '>' +
                     escapeHtml(label('VAS_251_OrganizationUnit', 'Organization Unit')) + '</span>' +
-                '<span class="vas-251-num" role="columnheader">' +
+                '<span class="vas-251-num" role="columnheader"' + mk('VAS_251_Postings') + '>' +
                     escapeHtml(label('VAS_251_Postings', 'Postings')) + '</span>' +
-                '<span class="vas-251-num" role="columnheader">' +
+                '<span class="vas-251-num" role="columnheader"' + mk('VAS_251_Amount') + '>' +
                     escapeHtml(label('VAS_251_Amount', 'Amount')) + '</span>'
             );
 
@@ -1140,14 +1158,14 @@
             var nextDis = _dlgPage >= _dlgTotalPages ? ' disabled' : '';
 
             $dlgFoot.html(
-                '<span class="vas-251-foot-info" title="' + escapeHtml(tip) + '">' +
+                '<span class="vas-251-foot-info"' + mk('VAS_251_Showing', 'VAS_251_Of') + ' title="' + escapeHtml(tip) + '">' +
                     escapeHtml(showing) + '</span>' +
                 '<div class="vas-251-pager">' +
-                    '<button type="button" class="vas-251-pgbtn vas-251-pg-prev" aria-label="' +
+                    '<button type="button" class="vas-251-pgbtn vas-251-pg-prev"' + mk('VAS_251_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_251_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                    '<span class="vas-251-pager-label">' + _dlgPage + ' ' +
+                    '<span class="vas-251-pager-label"' + mk('VAS_251_Of') + '>' + _dlgPage + ' ' +
                         escapeHtml(label('VAS_251_Of', 'of')) + ' ' + _dlgTotalPages + '</span>' +
-                    '<button type="button" class="vas-251-pgbtn vas-251-pg-next" aria-label="' +
+                    '<button type="button" class="vas-251-pgbtn vas-251-pg-next"' + mk('VAS_251_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_251_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                 '</div>'
             );
@@ -1211,9 +1229,9 @@
             _dlgObserver.observe($dlgRows[0]);
         }
 
-        function metricHtml(labelText, valueText, titleText) {
+        function metricHtml(labelText, valueText, titleText, labelKey) {
             return '<div class="vas-251-metric">' +
-                '<div class="vas-251-metric-l">' + escapeHtml(labelText) + '</div>' +
+                '<div class="vas-251-metric-l"' + mk(labelKey) + '>' + escapeHtml(labelText) + '</div>' +
                 '<div class="vas-251-metric-v" title="' + escapeHtml(titleText) + '">' +
                     escapeHtml(valueText) + '</div>' +
             '</div>';
@@ -1369,6 +1387,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

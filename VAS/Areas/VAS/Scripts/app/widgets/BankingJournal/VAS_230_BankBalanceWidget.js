@@ -258,11 +258,11 @@
                 '</div>'
             );
 
-            $card.find('.vas-230-title').text(title).attr('title', title);
+            $card.find('.vas-230-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_230_BankBalance');
             /* The subtitle truncates to one line in a 2x1 cell that is already sharing
                its header row with the account pill, so the full sentence also goes on
                the title attribute - it moves to the tooltip rather than being lost. */
-            $card.find('.vas-230-subtitle').text(subtitle).attr('title', subtitle);
+            $card.find('.vas-230-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_230_BankBalanceHint');
 
             $acctBtn = $card.find('.vas-230-acct');
             $value = $card.find('.vas-230-value');
@@ -304,7 +304,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_230_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_230_CouldntLoad', "Couldn't load"), 'VAS_230_CouldntLoad');
                         return;
                     }
 
@@ -314,7 +314,7 @@
 
                     if (data.NoAccounts === true) {
                         paintAccountLabel();
-                        renderState(label('VAS_230_NoAccounts', 'No bank accounts available'));
+                        renderState(label('VAS_230_NoAccounts', 'No bank accounts available'), 'VAS_230_NoAccounts');
                         return;
                     }
 
@@ -344,7 +344,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_230_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_230_CouldntLoad', "Couldn't load"), 'VAS_230_CouldntLoad');
                 }
             });
         }
@@ -363,16 +363,18 @@
 
         /* A load failure, or a tenant with no accessible account, takes the card over -
            there is no figure to show and no account to name. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-230-body').addClass('vas-230-hidden');
             $state.removeClass('vas-230-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         function paintAccountLabel() {
             var text = _accountLabel || label('VAS_230_BankAccountFilter', 'Bank account');
 
-            $acctBtn.find('.vas-230-acct-label').text(text);
-            $acctBtn.attr('title', label('VAS_230_BankAccountFilter', 'Bank account') + ': ' + text);
+            var $acctLabel = $acctBtn.find('.vas-230-acct-label').text(text);
+            if (_accountLabel) { $acctLabel.removeAttr('data-msgkey'); } else { $acctLabel.attr('data-msgkey', 'VAS_230_BankAccountFilter'); }
+            $acctBtn.attr('title', label('VAS_230_BankAccountFilter', 'Bank account') + ': ' + text).attr('data-msgkey', 'VAS_230_BankAccountFilter');
         }
 
         /* The card's one figure: sign, currency symbol and compact amount as a SINGLE run
@@ -400,6 +402,7 @@
             $value.attr('class', 'vas-230-value' + (negative ? ' vas-230-neg' : ''))
                 .attr('title', valueTooltip())
                 .text(compactMoney(_balance));
+            if (_statementDate || _asOf) { $value.attr('data-msgkey', 'VAS_230_AsOf'); } else { $value.removeAttr('data-msgkey'); }
         }
 
         /* The exact figure behind the compact one, plus which account it belongs to and
@@ -429,7 +432,7 @@
         /* Bank account picker - anchored under the pill, on <body>      */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-230-pp vas-230-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-230-pp vas-230-hidden" role="listbox"' + mk('VAS_230_BankAccountFilter') + ' aria-label="' +
                 escapeHtml(label('VAS_230_BankAccountFilter', 'Bank account')) + '"></div>');
             $('body').append($picker);
 
@@ -441,13 +444,13 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-230-pp-h">' +
+            var html = '<div class="vas-230-pp-h"' + mk('VAS_230_BankAccountFilter') + '>' +
                 escapeHtml(label('VAS_230_BankAccountFilter', 'Bank account')) + '</div>';
 
             /* No "All accounts" option: this card reports ONE account's balance, and
                balances in different currencies cannot be added into an "all" figure. */
             if (_accounts.length === 0) {
-                html += '<div class="vas-230-pp-empty">' +
+                html += '<div class="vas-230-pp-empty"' + mk('VAS_230_NoAccounts') + '>' +
                     escapeHtml(label('VAS_230_NoAccounts', 'No bank accounts available')) + '</div>';
             }
 
@@ -660,6 +663,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

@@ -127,7 +127,7 @@
                 '<span class="vas-dssrch-spin"></span>'
             );
             $input = $('<input type="text" class="vas-dssrch-input" autocomplete="off" spellcheck="false">')
-                .attr('placeholder', placeholder);
+                .attr('placeholder', placeholder).attr('data-msgkey', PLACEHOLDER_K);
             $bar.append($input);
 
             var $clear = $('<button type="button" class="vas-dssrch-clear" tabindex="-1">&#215;</button>');
@@ -135,7 +135,7 @@
 
             /* Funnel — opens the filter popover. The dot badge lights up while any filter is
                applied, so the narrowing is never invisible. */
-            $filterBtn = $('<button type="button" class="vas-dssrch-filter" tabindex="-1" ' +
+            $filterBtn = $('<button type="button" class="vas-dssrch-filter" tabindex="-1"' + mk('VAS_067_Filters') + ' ' +
                 'title="' + dsEsc(msg('VAS_067_Filters', 'Filters')) + '" ' +
                 'aria-label="' + dsEsc(msg('VAS_067_Filters', 'Filters')) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
@@ -237,21 +237,31 @@
             return parts.join(' · ');
         }
 
-        function dateRangeHtml(title, fromId, toId) {
-            return '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel">' + dsEsc(title) + '</div>' +
+        /* Keys shown by filterSummary for the current filterState. */
+        function filterSummaryKeys() {
+            var keys = [];
+            if (filterState.invFrom || filterState.invTo) { keys.push('VAS_067_InvoiceDate'); }
+            if (filterState.dueFrom || filterState.dueTo) { keys.push('VAS_067_DueDate'); }
+            if (filterState.amtFrom !== '' || filterState.amtTo !== '') { keys.push('VAS_067_Amount'); }
+            if (filterState.currencyId) { keys.push('VAS_067_Currency'); }
+            return keys;
+        }
+
+        function dateRangeHtml(title, fromId, toId, titleKey) {
+            return '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel"' + mk(titleKey) + '>' + dsEsc(title) + '</div>' +
                 '<div class="vas-dssrch-fpair">' +
-                '<label><span>' + dsEsc(msg('VAS_067_From', 'From')) + '</span><input type="date" max="9999-12-31" id="' + fromId + '"></label>' +
-                '<label><span>' + dsEsc(msg('VAS_067_To', 'To')) + '</span><input type="date" max="9999-12-31" id="' + toId + '"></label>' +
+                '<label><span' + mk('VAS_067_From') + '>' + dsEsc(msg('VAS_067_From', 'From')) + '</span><input type="date" max="9999-12-31" id="' + fromId + '"></label>' +
+                '<label><span' + mk('VAS_067_To') + '>' + dsEsc(msg('VAS_067_To', 'To')) + '</span><input type="date" max="9999-12-31" id="' + toId + '"></label>' +
                 '</div></div>';
         }
 
         /* Amount row carries EMPTY slots; the framework controls are injected once the popover is
            in the DOM (a framework control must be built, then appended). */
-        function slotRangeHtml(title, fromSlotId, toSlotId) {
-            return '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel">' + dsEsc(title) + '</div>' +
+        function slotRangeHtml(title, fromSlotId, toSlotId, titleKey) {
+            return '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel"' + mk(titleKey) + '>' + dsEsc(title) + '</div>' +
                 '<div class="vas-dssrch-fpair">' +
-                '<label><span>' + dsEsc(msg('VAS_067_From', 'From')) + '</span><span class="vas-dssrch-fslot" id="' + fromSlotId + '"></span></label>' +
-                '<label><span>' + dsEsc(msg('VAS_067_To', 'To')) + '</span><span class="vas-dssrch-fslot" id="' + toSlotId + '"></span></label>' +
+                '<label><span' + mk('VAS_067_From') + '>' + dsEsc(msg('VAS_067_From', 'From')) + '</span><span class="vas-dssrch-fslot" id="' + fromSlotId + '"></span></label>' +
+                '<label><span' + mk('VAS_067_To') + '>' + dsEsc(msg('VAS_067_To', 'To')) + '</span><span class="vas-dssrch-fslot" id="' + toSlotId + '"></span></label>' +
                 '</div></div>';
         }
 
@@ -310,17 +320,17 @@
             if ($filters) { return; }
             /* Ids carry the widget instance so two copies on one dashboard never collide. */
             var uid = 'vasAp' + widgetID;
-            $filters = $('<div class="vas-dssrch-filters" role="dialog" aria-label="' + dsEsc(msg('VAS_067_Filters', 'Filters')) + '">');
+            $filters = $('<div class="vas-dssrch-filters" role="dialog"' + mk('VAS_067_Filters') + ' aria-label="' + dsEsc(msg('VAS_067_Filters', 'Filters')) + '">');
             $filters.html(
-                dateRangeHtml(msg('VAS_067_InvoiceDate', 'Invoice Date'), uid + 'InvFrom', uid + 'InvTo') +
-                dateRangeHtml(msg('VAS_067_DueDate', 'Due Date'), uid + 'DueFrom', uid + 'DueTo') +
-                slotRangeHtml(msg('VAS_067_Amount', 'Amount'), uid + 'AmtFromSlot', uid + 'AmtToSlot') +
-                '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel">' + dsEsc(msg('VAS_067_Currency', 'Currency')) + '</div>' +
+                dateRangeHtml(msg('VAS_067_InvoiceDate', 'Invoice Date'), uid + 'InvFrom', uid + 'InvTo', 'VAS_067_InvoiceDate') +
+                dateRangeHtml(msg('VAS_067_DueDate', 'Due Date'), uid + 'DueFrom', uid + 'DueTo', 'VAS_067_DueDate') +
+                slotRangeHtml(msg('VAS_067_Amount', 'Amount'), uid + 'AmtFromSlot', uid + 'AmtToSlot', 'VAS_067_Amount') +
+                '<div class="vas-dssrch-frow"><div class="vas-dssrch-flabel"' + mk('VAS_067_Currency') + '>' + dsEsc(msg('VAS_067_Currency', 'Currency')) + '</div>' +
                 '<div class="vas-dssrch-fcur" id="' + uid + 'CurSlot"></div></div>' +
                 '<p class="vas-dssrch-ferror" role="alert"></p>' +
                 '<div class="vas-dssrch-factions">' +
-                '<button type="button" class="vas-dssrch-fbtn" data-act="clear">' + dsEsc(msg('VAS_067_ClearAll', 'Clear all')) + '</button>' +
-                '<button type="button" class="vas-dssrch-fbtn vas-dssrch-fbtn-primary" data-act="apply">' + dsEsc(msg('VAS_067_Apply', 'Apply')) + '</button>' +
+                '<button type="button" class="vas-dssrch-fbtn" data-act="clear"' + mk('VAS_067_ClearAll') + '>' + dsEsc(msg('VAS_067_ClearAll', 'Clear all')) + '</button>' +
+                '<button type="button" class="vas-dssrch-fbtn vas-dssrch-fbtn-primary" data-act="apply"' + mk('VAS_067_Apply') + '>' + dsEsc(msg('VAS_067_Apply', 'Apply')) + '</button>' +
                 '</div>');
             $('body').append($filters);
 
@@ -407,7 +417,7 @@
             if (currencyCtrl) {
                 try { currencyCtrl.setValue(filterState.currencyId || null); } catch (e) { if (window.console) { console.log(e); } }
             }
-            $filters.find('.vas-dssrch-ferror').text('');
+            $filters.find('.vas-dssrch-ferror').text('').removeAttr('data-msgkey');
             $filters.addClass('vas-dssrch-open');
             positionFilters();
             overlayWatch.start();
@@ -439,11 +449,11 @@
             /* ISO strings compare lexicographically, so a plain > is a correct date compare. */
             if ((next.invFrom && next.invTo && next.invFrom > next.invTo) ||
                 (next.dueFrom && next.dueTo && next.dueFrom > next.dueTo)) {
-                $filters.find('.vas-dssrch-ferror').text(msg('VAS_067_InvalidRange', '"From" date must be on or before "To"'));
+                $filters.find('.vas-dssrch-ferror').text(msg('VAS_067_InvalidRange', '"From" date must be on or before "To"')).attr('data-msgkey', 'VAS_067_InvalidRange');
                 return;
             }
             if (next.amtFrom !== '' && next.amtTo !== '' && next.amtFrom > next.amtTo) {
-                $filters.find('.vas-dssrch-ferror').text(msg('VAS_067_InvalidAmountRange', '"From" amount must be less than or equal to "To"'));
+                $filters.find('.vas-dssrch-ferror').text(msg('VAS_067_InvalidAmountRange', '"From" amount must be less than or equal to "To"')).attr('data-msgkey', 'VAS_067_InvalidAmountRange');
                 return;
             }
             if (!next.currencyId) { next.currencyName = ''; }
@@ -558,18 +568,18 @@
 
         /* ---- Rendering ---- */
         function renderHint() {
-            $panel.html(stateHtml(searchSvg(), msg('VAS_DocSearch_TypeToSearch', 'Type at least 2 characters to search'), false));
+            $panel.html(stateHtml(searchSvg(), msg('VAS_DocSearch_TypeToSearch', 'Type at least 2 characters to search'), false, 'VAS_DocSearch_TypeToSearch'));
             openPanel();
         }
 
         function renderError() {
-            $panel.html(stateHtml(alertSvg(), msg('VAS_DocSearch_Error', 'Search failed. Please try again.'), true));
+            $panel.html(stateHtml(alertSvg(), msg('VAS_DocSearch_Error', 'Search failed. Please try again.'), true, 'VAS_DocSearch_Error'));
             openPanel();
         }
 
         function renderResults(items) {
             if (!items || items.length === 0) {
-                $panel.html(stateHtml(searchSvg(), msg('VAS_DocSearch_NoResults', 'No matching documents'), false));
+                $panel.html(stateHtml(searchSvg(), msg('VAS_DocSearch_NoResults', 'No matching documents'), false, 'VAS_DocSearch_NoResults'));
                 openPanel();
                 return;
             }
@@ -613,7 +623,8 @@
             var text = loadedCount + (hasMore ? '+' : '') + ' ' + msg('VAS_DocSearch_Results', 'results');
             /* Echo the applied filters, so a filter-only search says what it searched for. */
             if (hasFilters()) { text += ' · ' + filterSummary(); }
-            $panel.find('.vas-dssrch-count').text(text);
+            $panel.find('.vas-dssrch-count').text(text)
+                .attr('data-msgkey', msgKeys.apply(null, ['VAS_DocSearch_Results'].concat(hasFilters() ? filterSummaryKeys() : [])));
         }
 
         function showMoreSpinner(on) {
@@ -637,7 +648,7 @@
                             paidPill(item.IsPaid) +
                         '</div>' +
                         '<div class="vas-dssrch-title">' + dsEsc(item.Title || '') + '</div>' +
-                        (sub ? '<div class="vas-dssrch-subline">' + sub + '</div>' : '') +
+                        (sub ? '<div class="vas-dssrch-subline"' + mk(item.SalesRep ? 'VAS_067_Rep' : '', item.InvoiceRef ? 'VAS_067_Ref' : '') + '>' + sub + '</div>' : '') +
                     '</div>' +
                     '<div class="vas-dssrch-meta">' +
                         '<div class="vas-dssrch-amount">' + dsEsc(formatAmount(item)) + '</div>' +
@@ -669,7 +680,7 @@
         /* Paid / Unpaid pill (green when paid, muted otherwise). */
         function paidPill(isPaid) {
             var paid = (isPaid === true) || String(isPaid).toUpperCase() === 'Y' || String(isPaid) === 'true';
-            return '<span class="vas-dssrch-status vas-dssrch-status-' + (paid ? 'ok' : 'muted') + '">' +
+            return '<span class="vas-dssrch-status vas-dssrch-status-' + (paid ? 'ok' : 'muted') + '"' + mk(paid ? 'VAS_067_Paid' : 'VAS_067_Unpaid') + '>' +
                 dsEsc(paid ? msg('VAS_067_Paid', 'Paid') : msg('VAS_067_Unpaid', 'Unpaid')) + '</span>';
         }
 
@@ -744,8 +755,16 @@
         function statusPill(code) {
             if (!code) { return ''; }
             var m = statusMeta(code);
-            return '<span class="vas-dssrch-status vas-dssrch-status-' + m.tone + '">' + dsEsc(m.label) + '</span>';
+            return '<span class="vas-dssrch-status vas-dssrch-status-' + m.tone + '"' + mk(STATUS_KEYS[String(code).toUpperCase()]) + '>' + dsEsc(m.label) + '</span>';
         }
+
+        /* Message key behind each statusMeta label (for data-msgkey). */
+        var STATUS_KEYS = {
+            CO: 'VAS_067_StatusCompleted', CL: 'VAS_067_StatusClosed', AP: 'VAS_067_StatusApproved',
+            DR: 'VAS_067_StatusDraft', IP: 'VAS_067_StatusInProcess', WC: 'VAS_067_StatusWaitingConfirm',
+            WP: 'VAS_067_StatusWaitingPayment', NA: 'VAS_067_StatusNotApproved', IN: 'VAS_067_StatusInvalid',
+            VO: 'VAS_067_StatusVoided', RE: 'VAS_067_StatusReversed'
+        };
 
         function statusMeta(code) {
             switch (String(code).toUpperCase()) {
@@ -771,14 +790,18 @@
         function dsEsc(str) {
             return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + dsEsc(keys) + '"' : ""; }
         function searchSvg() {
             return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
         }
         function alertSvg() {
             return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
         }
-        function stateHtml(svg, text, isError) {
-            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '">' + svg + dsEsc(text) + '</div>';
+        function stateHtml(svg, text, isError, textKey) {
+            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '"' + mk(textKey) + '>' + svg + dsEsc(text) + '</div>';
         }
 
         function createBusyIndicator() {

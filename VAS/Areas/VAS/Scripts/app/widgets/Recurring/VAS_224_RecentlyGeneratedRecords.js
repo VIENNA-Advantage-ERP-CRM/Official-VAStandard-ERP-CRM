@@ -162,6 +162,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoint returns a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -214,6 +218,11 @@
         function typeLabel(code) {
             var entry = TYPE_MAP[code];
             return entry ? label(entry.key, entry.text) : label("VAS_224_Other", "Other");
+        }
+
+        function typeKey(code) {
+            var entry = TYPE_MAP[code];
+            return entry ? entry.key : "VAS_224_Other";
         }
 
         function windowSubtitle(days) {
@@ -315,17 +324,17 @@
                 '<div class="vas-224-head">' +
                 '<span class="vas-224-icon">' + ICON_GENERATED + '</span>' +
                 '<span class="vas-224-titles">' +
-                '<span class="vas-224-title">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-224-subtitle">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-224-title"' + mk("VAS_224_RecentlyGenerated") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-224-subtitle"' + mk("VAS_224_Subtitle") + '>' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-224-thead vas-224-trow vas-224-grid">' +
-                headCell(label("VAS_224_Generated", "Generated"), false) +
-                headCell(label("VAS_224_DocumentNo", "Document no"), false) +
-                headCell(label("VAS_224_Type", "Type"), false) +
-                headCell(label("VAS_224_BusinessPartner", "Business partner"), false) +
-                headCell(label("VAS_224_Currency", "Currency"), false) +
-                headCell(label("VAS_224_Amount", "Amount"), true) +
+                headCell(label("VAS_224_Generated", "Generated"), false, "VAS_224_Generated") +
+                headCell(label("VAS_224_DocumentNo", "Document no"), false, "VAS_224_DocumentNo") +
+                headCell(label("VAS_224_Type", "Type"), false, "VAS_224_Type") +
+                headCell(label("VAS_224_BusinessPartner", "Business partner"), false, "VAS_224_BusinessPartner") +
+                headCell(label("VAS_224_Currency", "Currency"), false, "VAS_224_Currency") +
+                headCell(label("VAS_224_Amount", "Amount"), true, "VAS_224_Amount") +
                 '</div>' +
                 '<div class="vas-224-body"></div>' +
                 '<div class="vas-224-foot">' +
@@ -343,8 +352,8 @@
             $root.append($card);
         }
 
-        function headCell(text, isRight) {
-            return '<span class="vas-224-cell' + (isRight ? ' vas-224-c-right' : '') + '" title="' +
+        function headCell(text, isRight, key) {
+            return '<span class="vas-224-cell' + (isRight ? ' vas-224-c-right' : '') + '"' + mk(key) + ' title="' +
                 escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
         }
 
@@ -395,7 +404,7 @@
            starts another fetch. The pager is disabled in place instead of removed. */
         function renderLoading() {
             $bodyEl.html(
-                '<div class="vas-224-state vas-224-state-busy" role="status" aria-live="polite" ' +
+                '<div class="vas-224-state vas-224-state-busy"' + mk("VAS_224_Loading") + ' role="status" aria-live="polite" ' +
                 'aria-label="' + escapeHtml(label("VAS_224_Loading", "Loading")) + '">' +
                 '<div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div>' +
                 '</div>'
@@ -407,8 +416,8 @@
             cachedRows = [];
 
             var msg = label("VAS_224_CouldntLoad", "Couldn't load");
-            $bodyEl.html('<div class="vas-224-state vas-224-state-error">' + escapeHtml(msg) + '</div>');
-            $footNoteEl.text(msg).attr('title', msg);
+            $bodyEl.html('<div class="vas-224-state vas-224-state-error"' + mk("VAS_224_CouldntLoad") + '>' + escapeHtml(msg) + '</div>');
+            $footNoteEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_224_CouldntLoad");
             $pagerEl.empty();
         }
 
@@ -425,7 +434,7 @@
             /* The server clamps the window too, so the card names the span it really
                queried rather than the one that was asked for. */
             var subtitle = windowSubtitle(Number(data.WindowDays) || DEFAULT_WINDOW_DAYS);
-            $subtitleEl.text(subtitle).attr('title', subtitle);
+            $subtitleEl.text(subtitle).attr('title', subtitle).attr('data-msgkey', "VAS_224_Subtitle");
 
             renderRows();
             renderFooter();
@@ -433,7 +442,7 @@
 
         function renderRows() {
             if (cachedRows.length === 0) {
-                $bodyEl.html('<div class="vas-224-state">' +
+                $bodyEl.html('<div class="vas-224-state"' + mk("VAS_224_NoRecordsFound") + '>' +
                     escapeHtml(label("VAS_224_NoRecordsFound", "No records generated")) + '</div>');
                 return;
             }
@@ -466,7 +475,7 @@
                     '<div class="vas-224-trow vas-224-grid vas-224-body-row">' +
                     '<span class="vas-224-cell vas-224-c-num" title="' + escapeHtml(dateText) + '">' + escapeHtml(dateText) + '</span>' +
                     '<span class="vas-224-cell vas-224-c-prim" title="' + escapeHtml(docNoText) + '">' + escapeHtml(docNoText) + '</span>' +
-                    '<span class="vas-224-cell vas-224-c-std" title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
+                    '<span class="vas-224-cell vas-224-c-std"' + mk(typeKey(row.DocumentType)) + ' title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
                     '<span class="vas-224-cell vas-224-c-std" title="' + escapeHtml(partnerText) + '">' + escapeHtml(partnerText) + '</span>' +
                     '<span class="vas-224-cell vas-224-c-cur" title="' + escapeHtml(currencyTitle) + '">' + escapeHtml(currencyText) + '</span>' +
                     '<span class="vas-224-cell vas-224-c-val" title="' + escapeHtml(amountTitle) + '">' + escapeHtml(amountText) + '</span>' +
@@ -485,16 +494,17 @@
                     + ' ' + label("VAS_224_Of", "of") + ' ' + formatCount(totalRows);
             }
             $footNoteEl.text(note).attr('title', note);
+            if (note) { $footNoteEl.attr('data-msgkey', msgKeys("VAS_224_Showing", "VAS_224_Of")); } else { $footNoteEl.removeAttr('data-msgkey'); }
 
             var pagerHtml = '';
             if (totalPages > 1) {
                 pagerHtml =
-                    '<button type="button" class="vas-224-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') +
+                    '<button type="button" class="vas-224-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') + mk("VAS_224_Previous") +
                     ' aria-label="' + escapeHtml(label("VAS_224_Previous", "Previous")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-224-ptxt">' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_224_Of", "of")) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-224-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') +
+                    '<span class="vas-224-ptxt"' + mk("VAS_224_Of") + '>' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_224_Of", "of")) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-224-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') + mk("VAS_224_Next") +
                     ' aria-label="' + escapeHtml(label("VAS_224_Next", "Next")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
                     '</button>';
