@@ -236,6 +236,12 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+        /* Sets data-msgkey on a jQuery element when at least one key is given; returns the element. */
+        function tagKeys($el) { var keys = msgKeys.apply(null, Array.prototype.slice.call(arguments, 1)); if (keys) $el.attr("data-msgkey", keys); return $el; }
+
         /* ---------- amounts in the browser culture ----------
            VAS.formatAmountByBrowser places separators, the minus and the currency sign the way
            the browser culture does ("-$1,234.50" en-US, "-1.234,50 €" de-DE). It needs the ISO
@@ -346,6 +352,11 @@
             }
             return code || "";
         }
+        // The key docStatusLabel() uses ("" for an unknown code shown raw).
+        function docStatusKey(code) {
+            var keys = { DR: "VAS_189_Drafted", IP: "VAS_189_InProgress", CO: "VAS_189_Completed", CL: "VAS_189_Closed", VO: "VAS_189_Voided", RE: "VAS_189_Reversed" };
+            return keys[code] || "";
+        }
 
         // Reversing an invoice leaves the document on DocStatus 'RE'. The panel says
         // "Reversed" wherever it would otherwise say "Completed" - a reversed document
@@ -368,6 +379,14 @@
             if (data && data.DocStatus === "IP") return lbl("VAS_189_InProgress", "In progress");
             return lbl("VAS_189_Completed", "Completed");
         }
+        // The key docStateLabel() uses.
+        function docStateKey() {
+            if (isReversed()) return "VAS_189_Reversed";
+            if (data && data.DocStatus === "VO") return "VAS_189_Voided";
+            if (data && data.DocStatus === "CL") return "VAS_189_Closed";
+            if (data && data.DocStatus === "IP") return "VAS_189_InProgress";
+            return "VAS_189_Completed";
+        }
 
         function escapeHtml(s) {
             return String(s == null ? "" : s)
@@ -388,7 +407,7 @@
             $root = $('<div class="' + CLS + 'root"></div>');
             $body = $('<div class="' + CLS + 'body"></div>');
             $emptyState = $('<div class="' + CLS + 'empty" style="display:none;"></div>');
-            $emptyState.text(lbl("VAS_189_NoData", "No data to display"));
+            $emptyState.text(lbl("VAS_189_NoData", "No data to display")).attr("data-msgkey", "VAS_189_NoData");
             $root.append($body).append($emptyState);
             createBusyIndicator();
         };
@@ -487,30 +506,31 @@
         /* ---------- shared primitives ---------- */
 
         /* Section header: title + optional summary and chip. */
-        function section(title, summary, chipText, chipTone) {
+        // titleKey / summaryKey / chipKey: message keys of the texts (data-msgkey).
+        function section(title, summary, chipText, chipTone, titleKey, summaryKey, chipKey) {
             var $sec = $('<section class="' + CLS + 'sec"></section>');
             var $head = $('<div class="' + CLS + 'sec-head"></div>');
-            $head.append($('<span class="' + CLS + 'sec-h"></span>').text(title));
+            $head.append(tagKeys($('<span class="' + CLS + 'sec-h"></span>').text(title), titleKey));
             if (summary || chipText) {
                 var $r = $('<span class="' + CLS + 'sec-r"></span>');
-                if (summary) $r.append($('<span></span>').text(summary));
-                if (chipText) $r.append(chip(chipText, chipTone));
+                if (summary) $r.append(tagKeys($('<span></span>').text(summary), summaryKey));
+                if (chipText) $r.append(chip(chipText, chipTone, chipKey));
                 $head.append($r);
             }
             $sec.append($head);
             return $sec;
         }
 
-        function chip(text, tone) {
-            return $('<span class="' + CLS + 'chip ' + (tone || "neutral") + '"></span>').text(text);
+        function chip(text, tone, key) {
+            return tagKeys($('<span class="' + CLS + 'chip ' + (tone || "neutral") + '"></span>').text(text), key);
         }
 
         /* One metric-grid cell. `value` may be a string or a node. */
-        function metric($grid, label, value, meta2, tone) {
+        function metric($grid, label, value, meta2, tone, labelKey) {
             var isNode = !!(value && (value.jquery || value.nodeType));
             if (!isNode && (value == null || String(value).length === 0)) return;
             var $c = $('<div class="' + CLS + 'mcell"></div>');
-            $c.append($('<div class="k"></div>').text(label));
+            $c.append(tagKeys($('<div class="k"></div>').text(label), labelKey));
             var $v = $('<div class="v ' + (tone || "") + '"></div>');
             if (isNode) { $v.append(value); } else { $v.text(value).attr("title", String(value)); }
             $c.append($v);
@@ -519,12 +539,14 @@
         }
 
         /* Metric cell whose qualifier sits INLINE after the value - "value (note)". */
-        function metricNote($grid, label, value, note, tone) {
+        // labelKey / noteKey: message keys of label and note (data-msgkey); the value
+        // cell carries the note key too because its title repeats the note.
+        function metricNote($grid, label, value, note, tone, labelKey, noteKey) {
             var full = value + (note ? " (" + note + ")" : "");
             var $c = $('<div class="' + CLS + 'mcell"></div>');
-            $c.append($('<div class="k"></div>').text(label));
-            var $v = $('<div class="v ' + (tone || "") + '"></div>').text(value).attr("title", full);
-            if (note) $v.append($('<span class="mi"></span>').text("(" + note + ")"));
+            $c.append(tagKeys($('<div class="k"></div>').text(label), labelKey));
+            var $v = tagKeys($('<div class="v ' + (tone || "") + '"></div>').text(value).attr("title", full), note ? noteKey : "");
+            if (note) $v.append(tagKeys($('<span class="mi"></span>').text("(" + note + ")"), noteKey));
             $c.append($v);
             $grid.append($c);
         }
@@ -538,10 +560,10 @@
             $foot.append($('<span></span>').text(
                 lbl("VAS_189_Showing", "Showing {0} of {1}")
                     .replace("{0}", (start + 1) + "–" + (start + shown))
-                    .replace("{1}", total)));
+                    .replace("{1}", total)).attr("data-msgkey", "VAS_189_Showing"));
             var $nav = $('<span class="' + CLS + 'pager"></span>');
-            var $prev = $('<button type="button" class="' + CLS + 'pagebtn"></button>').text(lbl("VAS_189_Previous", "Previous"));
-            var $next = $('<button type="button" class="' + CLS + 'pagebtn"></button>').text(lbl("VAS_189_Next", "Next"));
+            var $prev = $('<button type="button" class="' + CLS + 'pagebtn"></button>').text(lbl("VAS_189_Previous", "Previous")).attr("data-msgkey", "VAS_189_Previous");
+            var $next = $('<button type="button" class="' + CLS + 'pagebtn"></button>').text(lbl("VAS_189_Next", "Next")).attr("data-msgkey", "VAS_189_Next");
             $prev.prop("disabled", page <= 0).on("click", function () { if (page > 0) go(page - 1); });
             $next.prop("disabled", page >= pageCount - 1).on("click", function () { if (page < pageCount - 1) go(page + 1); });
             $nav.append($prev).append($next);
@@ -590,9 +612,10 @@
             var typeText = data.DocTypeName
                 || (data.IsARCreditNote ? lbl("VAS_189_SalesCreditNote", "Sales credit note")
                     : lbl("VAS_189_SalesInvoice", "Sales invoice"));
-            $h.find(".js-doc-type").text(" · " + typeText);
+            var typeKey = data.DocTypeName ? "" : (data.IsARCreditNote ? "VAS_189_SalesCreditNote" : "VAS_189_SalesInvoice");
+            tagKeys($h.find(".js-doc-type").text(" · " + typeText), typeKey);
             if (data.DateInvoiced) {
-                $h.find(".js-doc-date").text(" · " + lbl("VAS_189_Invoiced", "Invoiced") + " " + fmtDate(data.DateInvoiced));
+                $h.find(".js-doc-date").text(" · " + lbl("VAS_189_Invoiced", "Invoiced") + " " + fmtDate(data.DateInvoiced)).attr("data-msgkey", "VAS_189_Invoiced");
             }
             return $h;
         }
@@ -615,12 +638,12 @@
             // open balance remains on a completed / closed document.
             var $payBtn = $('<button type="button" class="' + CLS + 'btn is-primary"><i class="fa fa-credit-card" aria-hidden="true"></i></button>')
                 .append($('<span></span>').text(isCN ? lbl("VAS_189_AllocateCreditNote", "Allocate credit note")
-                    : lbl("VAS_189_RecordReceipt", "Record Receipt")))
+                    : lbl("VAS_189_RecordReceipt", "Record Receipt")).attr("data-msgkey", isCN ? "VAS_189_AllocateCreditNote" : "VAS_189_RecordReceipt"))
                 .prop("disabled", !canPay)
                 .on("click", function () { if (canPay) openPaymentModal(); });
             if (settled && isCompleted) {
                 $payBtn.attr("title", lbl("VAS_189_AllSchedulesPaidMsg",
-                    "All payment schedules of this invoice are paid. No further payment can be recorded."));
+                    "All payment schedules of this invoice are paid. No further payment can be recorded.")).attr("data-msgkey", "VAS_189_AllSchedulesPaidMsg");
             }
             $a.append($payBtn);
 
@@ -631,19 +654,19 @@
                 && +$self.curTab.getAD_Process_ID() > 0;
 
             $a.append($('<button type="button" class="' + CLS + 'btn"><i class="fa fa-paper-plane-o" aria-hidden="true"></i></button>')
-                .append($('<span></span>').text(lbl("VAS_189_SendInvoice", "Send invoice")))
+                .append($('<span></span>').text(lbl("VAS_189_SendInvoice", "Send invoice")).attr("data-msgkey", "VAS_189_SendInvoice"))
                 .prop("disabled", !hasPrintProcess)
                 .on("click", function () { if (hasPrintProcess) sendInvoiceEmail(); }));
 
             $a.append($('<button type="button" class="' + CLS + 'btn"><i class="fa fa-download" aria-hidden="true"></i></button>')
-                .append($('<span></span>').text(lbl("VAS_189_DownloadPDF", "Download PDF")))
+                .append($('<span></span>').text(lbl("VAS_189_DownloadPDF", "Download PDF")).attr("data-msgkey", "VAS_189_DownloadPDF"))
                 .prop("disabled", !hasPrintProcess)
                 .on("click", function () { if (hasPrintProcess) downloadInvoicePDF(); }));
 
             // View ledger entry only when posted facts exist.
             if (data.PostedJournal && data.PostedJournal.Rows && data.PostedJournal.Rows.length) {
                 $a.append($('<button type="button" class="' + CLS + 'btn"><i class="fa fa-book" aria-hidden="true"></i></button>')
-                    .append($('<span></span>').text(lbl("VAS_189_ViewLedgerEntry", "View ledger entry")))
+                    .append($('<span></span>').text(lbl("VAS_189_ViewLedgerEntry", "View ledger entry")).attr("data-msgkey", "VAS_189_ViewLedgerEntry"))
                     .on("click", function () { scrollToSection(CLS + "journal"); }));
             }
             return $a;
@@ -666,25 +689,28 @@
             var $grid = $('<div class="' + CLS + 'mgrid"></div>');
             var hasWh = +data.WithholdingAmount > 0;
 
-            metric($grid, lbl("VAS_189_BPartner_ID", "Customer"), dash(data.BPName), data.BPTaxID || "");
-            metric($grid, lbl("VAS_189_GrossInvoiceTotal", "Gross invoice total"), fmtAmount(data.GrandTotal));
+            metric($grid, lbl("VAS_189_BPartner_ID", "Customer"), dash(data.BPName), data.BPTaxID || "", undefined, "VAS_189_BPartner_ID");
+            metric($grid, lbl("VAS_189_GrossInvoiceTotal", "Gross invoice total"), fmtAmount(data.GrandTotal), undefined, undefined, "VAS_189_GrossInvoiceTotal");
 
-            metric($grid, lbl("InvoiceNo"), dash(data.DocumentNo));
+            metric($grid, lbl("InvoiceNo"), dash(data.DocumentNo), undefined, undefined, "InvoiceNo");
             metricNote($grid,
                 settled ? lbl("VAS_189_Paid", "Paid") : lbl("VAS_189_NetReceivable", "Net receivable"),
                 fmtAmount(settled ? data.NetReceivable : openAmt),
                 hasWh ? lbl("VAS_189_AfterWithholding", "After withholding") : "",
-                tone === "info" ? "" : tone);
+                tone === "info" ? "" : tone,
+                settled ? "VAS_189_Paid" : "VAS_189_NetReceivable",
+                hasWh ? "VAS_189_AfterWithholding" : "");
 
-            var dueMeta = "";
+            var dueMeta = "", dueMetaKey = "";
             if (data.DueDate && !settled) {
+                dueMetaKey = overdue ? "VAS_189_DaysOverdue" : "VAS_189_DaysRemaining";
                 dueMeta = overdue
                     ? lbl("VAS_189_DaysOverdue", "{0} days overdue").replace("{0}", Math.abs(dayDiff))
                     : lbl("VAS_189_DaysRemaining", "{0} days remaining").replace("{0}", Math.abs(dayDiff));
             }
-            metricNote($grid, lbl("DueDate"), dash(data.DueDate ? fmtDate(data.DueDate) : ""), dueMeta);
+            metricNote($grid, lbl("DueDate"), dash(data.DueDate ? fmtDate(data.DueDate) : ""), dueMeta, undefined, "DueDate", dueMetaKey);
             metric($grid, lbl("VAS_189_LessWithholding", "Less withholding"),
-                hasWh ? fmtAmount(data.WithholdingAmount) : "—", "", hasWh ? "warn" : "");
+                hasWh ? fmtAmount(data.WithholdingAmount) : "—", "", hasWh ? "warn" : "", "VAS_189_LessWithholding");
 
             $hero.append($grid);
             return $hero;
@@ -698,7 +724,7 @@
             var isDraft = data.DocStatus === "DR";
 
             steps.push({
-                t: lbl("VAS_189_Drafted", "Drafted"),
+                t: lbl("VAS_189_Drafted", "Drafted"), tk: "VAS_189_Drafted",
                 sub: subLine(data.CreatedByName, data.Created),
                 done: !isDraft,
                 active: isDraft
@@ -707,7 +733,7 @@
             // not reached this stage, so it is left out.
             if (!isDraft) {
                 steps.push({
-                    t: docStateLabel(),
+                    t: docStateLabel(), tk: docStateKey(),
                     sub: subLine("", data.Updated),
                     done: reachedEnd,
                     active: !reachedEnd
@@ -718,20 +744,21 @@
             var hasDelivery = dl && dl.Rows && dl.Rows.length;
             if (hasDelivery) {
                 steps.push({
-                    t: deliveredStepLabel(),
+                    t: deliveredStepLabel(), tk: deliveredStepKey(),
                     sub: subLine(dl.ShipmentDocumentNo, dl.DeliveredDate),
                     done: true
                 });
             }
             if (data.Posted === "Y") {
-                steps.push({ t: lbl("VAS_189_Posted", "Posted"), sub: subLine("", data.DateAcct), done: true });
+                steps.push({ t: lbl("VAS_189_Posted", "Posted"), tk: "VAS_189_Posted", sub: subLine("", data.DateAcct), done: true });
             }
             if (data.IsPaid) {
-                steps.push({ t: lbl("VAS_189_Paid", "Paid"), sub: "", done: true });
+                steps.push({ t: lbl("VAS_189_Paid", "Paid"), tk: "VAS_189_Paid", sub: "", done: true });
             } else if (+data.OpenAmount > 0 && (data.DocStatus === "CO" || data.DocStatus === "CL")) {
                 steps.push({
-                    t: lbl("VAS_189_PaymentDue", "Payment Due"),
+                    t: lbl("VAS_189_PaymentDue", "Payment Due"), tk: "VAS_189_PaymentDue",
                     sub: data.DueDate ? lbl("DueDate") + " " + fmtDate(data.DueDate) : "",
+                    subk: data.DueDate ? "DueDate" : "",
                     done: false, active: true
                 });
             }
@@ -749,8 +776,11 @@
                 : ((isReversed() || data.DocStatus === "VO")
                     ? docStateLabel()
                     : lbl("VAS_189_Complete", "Complete"));
+            var summaryKey = (activeIdx >= 0)
+                ? "VAS_189_StageOf"
+                : ((isReversed() || data.DocStatus === "VO") ? docStateKey() : "VAS_189_Complete");
 
-            var $sec = section(lbl("VAS_189_Lifecycle", "Lifecycle"), summary);
+            var $sec = section(lbl("VAS_189_Lifecycle", "Lifecycle"), summary, undefined, undefined, "VAS_189_Lifecycle", summaryKey);
             var $pipe = $('<div class="' + CLS + 'pipe"></div>');
             var $grid = $('<div class="' + CLS + 'pipe-grid"></div>')
                 .css("grid-template-columns", "repeat(" + steps.length + ", minmax(0, 1fr))");
@@ -767,16 +797,16 @@
                 if (state === "done") $dot.append('<i class="fa fa-check" aria-hidden="true"></i>');
                 else if (state === "active") $dot.append('<i></i>');
                 $col.append($dot);
-                $col.append($('<div class="' + CLS + 'pipe-lbl ' + state + '"></div>').text(st.t).attr("title", st.t));
+                $col.append(tagKeys($('<div class="' + CLS + 'pipe-lbl ' + state + '"></div>').text(st.t).attr("title", st.t), st.tk));
                 // Each "·"-separated fact gets its own line so a stage never truncates
                 // the parts that follow the separator.
                 if (st.sub) {
-                    (function (sub) {
+                    (function (sub, subk) {
                         sub.split("·").forEach(function (part) {
                             var t = part.trim();
-                            if (t) $col.append($('<div class="' + CLS + 'pipe-sub"></div>').text(t).attr("title", sub));
+                            if (t) $col.append(tagKeys($('<div class="' + CLS + 'pipe-sub"></div>').text(t).attr("title", sub), subk));
                         });
-                    })(st.sub);
+                    })(st.sub, st.subk);
                 }
                 $grid.append($col);
             }
@@ -812,23 +842,24 @@
 
             if (rec.Exists) {
                 $b.addClass("is-active");
-                $b.find("." + CLS + "banner-a").text(lbl("VAS_189_RecurringActive", "Recurring schedule active"));
+                $b.find("." + CLS + "banner-a").text(lbl("VAS_189_RecurringActive", "Recurring schedule active")).attr("data-msgkey", "VAS_189_RecurringActive");
                 $b.find("." + CLS + "banner-b").text(
                     lbl("VAS_189_RecurringNextRun", "Next run {0} · {1} of {2} runs used")
                         .replace("{0}", rec.DateNextRun ? fmtDate(rec.DateNextRun) : "—")
                         .replace("{1}", +rec.GeneratedRuns || 0)
-                        .replace("{2}", +rec.RunsMax || 0));
-                $b.find(".js-recur").text(lbl("VAS_189_ManageRecurring", "Manage recurring"));
+                        .replace("{2}", +rec.RunsMax || 0)).attr("data-msgkey", "VAS_189_RecurringNextRun");
+                $b.find(".js-recur").text(lbl("VAS_189_ManageRecurring", "Manage recurring")).attr("data-msgkey", "VAS_189_ManageRecurring");
             } else {
-                $b.find("." + CLS + "banner-a").text(lbl("VAS_189_EligibleToRecur", "Eligible to make recurring"));
+                $b.find("." + CLS + "banner-a").text(lbl("VAS_189_EligibleToRecur", "Eligible to make recurring")).attr("data-msgkey", "VAS_189_EligibleToRecur");
                 // Sub-line states what the lines actually are, so the claim is checkable.
                 var subText = servicesOnly
                     ? lbl("VAS_189_AllLinesServices", "All {0} lines are services or expenses").replace("{0}", lines.length)
                     + " · " + lbl("VAS_189_NoPhysicalItems", "No physical items detected")
                     : lbl("VAS_189_SomePhysicalItems", "{0} of {1} lines are physical items")
                         .replace("{0}", physical).replace("{1}", lines.length);
-                $b.find("." + CLS + "banner-b").text(subText);
-                $b.find(".js-recur").text(lbl("VAS_189_SetUpRecurring", "Set up recurring"));
+                var subKey = servicesOnly ? msgKeys("VAS_189_AllLinesServices", "VAS_189_NoPhysicalItems") : "VAS_189_SomePhysicalItems";
+                $b.find("." + CLS + "banner-b").text(subText).attr("data-msgkey", subKey);
+                $b.find(".js-recur").text(lbl("VAS_189_SetUpRecurring", "Set up recurring")).attr("data-msgkey", "VAS_189_SetUpRecurring");
             }
 
             $b.find(".js-recur").on("click", function () { openRecurringModal(); });
@@ -872,19 +903,26 @@
                 : lbl("VAS_189_Delivered", "Delivered");
         }
 
+        /* The keys the five labels above use (for data-msgkey). */
+        function orderKey() { return data.IsReturnTrx ? "VAS_189_CustomerRMA" : "VAS_189_SalesOrder"; }
+        function shipmentKey() { return data.IsReturnTrx ? "VAS_189_CustomerReturn" : "VAS_189_Shipment"; }
+        function deliveredOnKey() { return data.IsReturnTrx ? "VAS_189_ReturnedOn" : "VAS_189_DeliveredOn"; }
+        function deliveredQtyKey() { return data.IsReturnTrx ? "VAS_189_ReturnedQty" : "VAS_189_DeliveredQty"; }
+        function deliveredStepKey() { return data.IsReturnTrx ? "VAS_189_CustomerReturn" : "VAS_189_Delivered"; }
+
         /* Invoice details (key/value pairs - only non-empty rows) */
         function buildInvoiceDetails() {
             var rows = [
-                { k: lbl("VAS_189_CustomerReferenceNo", "Customer Reference No."), v: data.InvoiceReference },
-                { k: lbl("InvoiceNo"), v: data.DocumentNo },
-                { k: orderLabel(), v: data.OrderDocumentNo },
-                { k: lbl("VAS_189_DocumentStatus", "Document Status"), v: data.DocStatusName || docStatusLabel(data.DocStatus) },
-                { k: lbl("VAS_189_PostedStatus", "Posted Status"), v: data.PostedName || (data.Posted ? data.Posted : "") },
-                { k: lbl("VAS_189_PaymentTerms", "Payment Terms"), v: data.PaymentTermName },
-                { k: lbl("VAS_189_PaymentMethod", "Payment Method"), v: data.PaymentMethodName },
-                { k: lbl("VAS_189_InvoiceCurrency", "Invoice Currency"), v: data.CurISO },
-                { k: lbl("VAS_189_AccountingCurrency", "Accounting Currency"), v: data.AcctCurISO },
-                { k: lbl("VAS_189_Representative", "Representative"), v: data.RepresentativeName }
+                { k: lbl("VAS_189_CustomerReferenceNo", "Customer Reference No."), kk: "VAS_189_CustomerReferenceNo", v: data.InvoiceReference },
+                { k: lbl("InvoiceNo"), kk: "InvoiceNo", v: data.DocumentNo },
+                { k: orderLabel(), kk: orderKey(), v: data.OrderDocumentNo },
+                { k: lbl("VAS_189_DocumentStatus", "Document Status"), kk: "VAS_189_DocumentStatus", v: data.DocStatusName || docStatusLabel(data.DocStatus), vk: data.DocStatusName ? "" : docStatusKey(data.DocStatus) },
+                { k: lbl("VAS_189_PostedStatus", "Posted Status"), kk: "VAS_189_PostedStatus", v: data.PostedName || (data.Posted ? data.Posted : "") },
+                { k: lbl("VAS_189_PaymentTerms", "Payment Terms"), kk: "VAS_189_PaymentTerms", v: data.PaymentTermName },
+                { k: lbl("VAS_189_PaymentMethod", "Payment Method"), kk: "VAS_189_PaymentMethod", v: data.PaymentMethodName },
+                { k: lbl("VAS_189_InvoiceCurrency", "Invoice Currency"), kk: "VAS_189_InvoiceCurrency", v: data.CurISO },
+                { k: lbl("VAS_189_AccountingCurrency", "Accounting Currency"), kk: "VAS_189_AccountingCurrency", v: data.AcctCurISO },
+                { k: lbl("VAS_189_Representative", "Representative"), kk: "VAS_189_Representative", v: data.RepresentativeName }
             ];
             var visible = rows.filter(function (r) { return r.v != null && String(r.v).length > 0; });
             if (!visible.length) return null;
@@ -897,27 +935,28 @@
                 '<div class="' + CLS + 'kv cols2 js-kv"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_InvoiceDetails", "Invoice details"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_InvoiceDetails", "Invoice details")).attr("data-msgkey", "VAS_189_InvoiceDetails");
 
             var $kv = $sec.find(".js-kv");
             visible.forEach(function (r) {
                 $kv.append($('<div class="' + CLS + 'kv-r"></div>')
-                    .append($('<span class="' + CLS + 'kv-k"></span>').text(r.k))
-                    .append($('<span class="' + CLS + 'kv-v"></span>').text(r.v).attr("title", String(r.v))));
+                    .append(tagKeys($('<span class="' + CLS + 'kv-k"></span>').text(r.k), r.kk))
+                    .append(tagKeys($('<span class="' + CLS + 'kv-v"></span>').text(r.v).attr("title", String(r.v)), r.vk)));
             });
             return $sec;
         }
 
         /* One key/value row. `tone` tints the row + value and `note` adds a second
-           line under the value (e.g. the size of a variance). */
-        function kvRow($kv, k, v, tone, note) {
+           line under the value (e.g. the size of a variance).
+           kKey / vKey / noteKey: message keys of label, value and note (data-msgkey). */
+        function kvRow($kv, k, v, tone, note, kKey, vKey, noteKey) {
             if (v == null || String(v).length === 0) return;
             var $r = $('<div class="' + CLS + 'kv-r"></div>');
             if (tone) $r.addClass("variance");
-            var $v = $('<span class="' + CLS + 'kv-v ' + (tone || "") + '"></span>')
-                .text(v).attr("title", String(v));
-            if (note) $v.append($('<span class="delta"></span>').text(note));
-            $kv.append($r.append($('<span class="' + CLS + 'kv-k"></span>').text(k)).append($v));
+            var $v = tagKeys($('<span class="' + CLS + 'kv-v ' + (tone || "") + '"></span>')
+                .text(v).attr("title", String(v)), vKey);
+            if (note) $v.append(tagKeys($('<span class="delta"></span>').text(note), noteKey));
+            $kv.append($r.append(tagKeys($('<span class="' + CLS + 'kv-k"></span>').text(k), kKey)).append($v));
         }
 
         /* ---------- line items ---------- */
@@ -946,14 +985,14 @@
                 '<div class="' + CLS + 'block-foot js-foot" style="display:none;"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_LineItems", "Line Items"));
-            $sec.find(".js-count").text(lbl("VAS_189_GoodsLinesCount", "{0} goods lines").replace("{0}", goodsCount));
-            $sec.find(".js-c-desc").text(lbl("VAS_189_Items", "Item"));
-            $sec.find(".js-c-qty").text(lbl("Quantity"));
-            $sec.find(".js-c-uom").text(lbl("VAS_189_UOM", "UOM"));
-            $sec.find(".js-c-rate").text(lbl("VAS_189_PriceEntered", "Price"));
-            $sec.find(".js-c-tax").text(lbl("VAS_189_Tax", "Tax"));
-            $sec.find(".js-c-amt").text(lbl("VAS_189_Amount", "Amount"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_LineItems", "Line Items")).attr("data-msgkey", "VAS_189_LineItems");
+            $sec.find(".js-count").text(lbl("VAS_189_GoodsLinesCount", "{0} goods lines").replace("{0}", goodsCount)).attr("data-msgkey", "VAS_189_GoodsLinesCount");
+            $sec.find(".js-c-desc").text(lbl("VAS_189_Items", "Item")).attr("data-msgkey", "VAS_189_Items");
+            $sec.find(".js-c-qty").text(lbl("Quantity")).attr("data-msgkey", "Quantity");
+            $sec.find(".js-c-uom").text(lbl("VAS_189_UOM", "UOM")).attr("data-msgkey", "VAS_189_UOM");
+            $sec.find(".js-c-rate").text(lbl("VAS_189_PriceEntered", "Price")).attr("data-msgkey", "VAS_189_PriceEntered");
+            $sec.find(".js-c-tax").text(lbl("VAS_189_Tax", "Tax")).attr("data-msgkey", "VAS_189_Tax");
+            $sec.find(".js-c-amt").text(lbl("VAS_189_Amount", "Amount")).attr("data-msgkey", "VAS_189_Amount");
             if (!anyTax) $sec.addClass("no-tax");
 
             renderLineRows($sec, lines);
@@ -1009,21 +1048,21 @@
             var $wrap = $('<div class="' + CLS + 'totals-wrap"><div class="' + CLS + 'totals"></div></div>');
             var $t = $wrap.find("." + CLS + "totals");
 
-            $t.append(totalRow(lbl("VAS_189_Subtotal", "Subtotal"), fmtAmount(data.TotalLines), ""));
+            $t.append(totalRow(lbl("VAS_189_Subtotal", "Subtotal"), fmtAmount(data.TotalLines), "", "VAS_189_Subtotal"));
             if (hasTax) {
-                $t.append(totalRow(lbl("VAS_189_Tax", "Tax"), fmtAmount(data.TaxAmt), ""));
+                $t.append(totalRow(lbl("VAS_189_Tax", "Tax"), fmtAmount(data.TaxAmt), "", "VAS_189_Tax"));
             }
-            $t.append(totalRow(lbl("VAS_189_GrossInvoiceTotal", "Gross invoice total"), fmtAmount(data.GrandTotal), ""));
+            $t.append(totalRow(lbl("VAS_189_GrossInvoiceTotal", "Gross invoice total"), fmtAmount(data.GrandTotal), "", "VAS_189_GrossInvoiceTotal"));
             if (hasWh) {
-                $t.append(totalRow(lbl("VAS_189_LessWithholding", "Less withholding"), "(" + fmtAmount(data.WithholdingAmount) + ")", ""));
+                $t.append(totalRow(lbl("VAS_189_LessWithholding", "Less withholding"), "(" + fmtAmount(data.WithholdingAmount) + ")", "", "VAS_189_LessWithholding"));
             }
-            $t.append(totalRow(lbl("VAS_189_NetReceivable", "Net receivable"), fmtAmount(data.NetReceivable), "grand"));
+            $t.append(totalRow(lbl("VAS_189_NetReceivable", "Net receivable"), fmtAmount(data.NetReceivable), "grand", "VAS_189_NetReceivable"));
             return $wrap;
         }
 
-        function totalRow(k, v, cls) {
+        function totalRow(k, v, cls, kKey) {
             return $('<div class="' + CLS + 'trow ' + (cls || "") + '"></div>')
-                .append($('<span class="' + CLS + 'trow-k"></span>').text(k))
+                .append(tagKeys($('<span class="' + CLS + 'trow-k"></span>').text(k), kKey))
                 .append($('<span class="' + CLS + 'trow-v"></span>').text(v));
         }
 
@@ -1045,15 +1084,15 @@
                 '</div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "wh-h").text(lbl("VAS_189_WithholdingDetails", "Withholding Details"));
-            $sec.find("." + CLS + "wh-r").text(lbl("VAS_189_AppliedBeforeCustomerPayment", "Applied before customer payment"));
-            $sec.find(".js-k1").text(lbl("VAS_189_WithholdingType", "Withholding Type"));
-            $sec.find(".js-v1").text(w.TypeName || lbl("VAS_189_Withholding", "Withholding"));
-            $sec.find(".js-k2").text(lbl("VAS_189_BaseAmount", "Base Amount"));
+            $sec.find("." + CLS + "wh-h").text(lbl("VAS_189_WithholdingDetails", "Withholding Details")).attr("data-msgkey", "VAS_189_WithholdingDetails");
+            $sec.find("." + CLS + "wh-r").text(lbl("VAS_189_AppliedBeforeCustomerPayment", "Applied before customer payment")).attr("data-msgkey", "VAS_189_AppliedBeforeCustomerPayment");
+            $sec.find(".js-k1").text(lbl("VAS_189_WithholdingType", "Withholding Type")).attr("data-msgkey", "VAS_189_WithholdingType");
+            tagKeys($sec.find(".js-v1").text(w.TypeName || lbl("VAS_189_Withholding", "Withholding")), w.TypeName ? "" : "VAS_189_Withholding");
+            $sec.find(".js-k2").text(lbl("VAS_189_BaseAmount", "Base Amount")).attr("data-msgkey", "VAS_189_BaseAmount");
             $sec.find(".js-v2").text(fmtAmount(w.Base));
-            $sec.find(".js-k3").text(lbl("VAS_189_Rate", "Rate"));
+            $sec.find(".js-k3").text(lbl("VAS_189_Rate", "Rate")).attr("data-msgkey", "VAS_189_Rate");
             $sec.find(".js-v3").text(fmtPct(w.Rate));
-            $sec.find(".js-k4").text(lbl("VAS_189_WithheldAmount", "Withholding Amount"));
+            $sec.find(".js-k4").text(lbl("VAS_189_WithheldAmount", "Withholding Amount")).attr("data-msgkey", "VAS_189_WithheldAmount");
             $sec.find(".js-v4").text(fmtAmount(w.Amount));
             return $sec;
         }
@@ -1080,13 +1119,13 @@
                 '<div class="' + CLS + 'block-foot js-foot"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_PaymentSchedules", "Payment schedules"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_PaymentSchedules", "Payment schedules")).attr("data-msgkey", "VAS_189_PaymentSchedules");
             $sec.find(".js-sum").text((data.PaymentTermName ? data.PaymentTermName + " · " : "") +
-                lbl("VAS_189_InstalmentCount", "{0} instalment(s)").replace("{0}", total));
-            $sec.find(".js-h1").text(lbl("VAS_189_Schedule", "Schedule"));
-            $sec.find(".js-h2").text(lbl("DueDate"));
-            $sec.find(".js-h3").text(lbl("VAS_189_Status", "Status"));
-            $sec.find(".js-h4").text(lbl("VAS_189_Amount", "Amount"));
+                lbl("VAS_189_InstalmentCount", "{0} instalment(s)").replace("{0}", total)).attr("data-msgkey", "VAS_189_InstalmentCount");
+            $sec.find(".js-h1").text(lbl("VAS_189_Schedule", "Schedule")).attr("data-msgkey", "VAS_189_Schedule");
+            $sec.find(".js-h2").text(lbl("DueDate")).attr("data-msgkey", "DueDate");
+            $sec.find(".js-h3").text(lbl("VAS_189_Status", "Status")).attr("data-msgkey", "VAS_189_Status");
+            $sec.find(".js-h4").text(lbl("VAS_189_Amount", "Amount")).attr("data-msgkey", "VAS_189_Amount");
 
             var $rows = $sec.find(".js-rows");
             var $pager = $sec.find(".js-sched-pager");
@@ -1108,11 +1147,12 @@
                     // text as its tooltip.
                     var schedLabel = lbl("VAS_189_ScheduleLine", "Schedule {0} · {1}%")
                         .replace("{0}", (absIdx + 1)).replace("{1}", pct);
-                    $r.append($('<div class="col-a p"></div>').text(schedLabel).attr("title", schedLabel));
+                    $r.append($('<div class="col-a p"></div>').text(schedLabel).attr("title", schedLabel).attr("data-msgkey", "VAS_189_ScheduleLine"));
                     $r.append($('<div class="col-b c"></div>').text(fmtDate(s.DueDate)));
                     var stText = paid ? lbl("VAS_189_Paid", "Paid")
                         : (hold ? lbl("VAS_189_OnHold", "On hold") : lbl("Open"));
-                    $r.append($('<div class="col-c"></div>').append(chip(stText, paid ? "ok" : "warn")));
+                    var stKey = paid ? "VAS_189_Paid" : (hold ? "VAS_189_OnHold" : "Open");
+                    $r.append($('<div class="col-c"></div>').append(chip(stText, paid ? "ok" : "warn", stKey)));
                     $r.append($('<div class="col-d amt"></div>').text(fmtAmount(s.DueAmt)));
                     $rows.append($r);
                 });
@@ -1148,11 +1188,12 @@
             $foot.append($('<span></span>').text(
                 lbl("VAS_189_SchedulesPaid", "{0} of {1} schedules paid")
                     .replace("{0}", +data.SchedulePaidCount || 0).replace("{1}", total) +
-                (data.ScheduleAnyHold ? " · " + lbl("VAS_189_OnHold", "On hold") : "")));
+                (data.ScheduleAnyHold ? " · " + lbl("VAS_189_OnHold", "On hold") : ""))
+                .attr("data-msgkey", msgKeys("VAS_189_SchedulesPaid", data.ScheduleAnyHold ? "VAS_189_OnHold" : "")));
             $foot.append($('<span></span>').html(
                 escapeHtml(lbl("VAS_189_SettledOpen", "Settled {0} · Open {1}")
                     .replace("{0}", fmtAmount(data.ScheduleSettledAmount))
-                    .replace("{1}", fmtAmount(data.ScheduleOpenAmount)))));
+                    .replace("{1}", fmtAmount(data.ScheduleOpenAmount)))).attr("data-msgkey", "VAS_189_SettledOpen"));
             return $sec;
         }
 
@@ -1176,13 +1217,13 @@
                 '<div class="' + CLS + 'block-foot js-foot"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_Allocations", "Allocations"));
-            $sec.find(".js-sum").text(lbl("VAS_189_AllocationCount", "{0} allocation(s)").replace("{0}", total));
-            $sec.find(".js-h1").text(lbl("VAS_189_Reference", "Reference"));
-            $sec.find(".js-h5").text(lbl("VAS_189_AllocationNo", "Allocation No."));
-            $sec.find(".js-h2").text(lbl("VAS_189_Date", "Date"));
-            $sec.find(".js-h3").text(lbl("VAS_189_AppliedTo", "Applied to"));
-            $sec.find(".js-h4").text(lbl("VAS_189_Amount", "Amount"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_Allocations", "Allocations")).attr("data-msgkey", "VAS_189_Allocations");
+            $sec.find(".js-sum").text(lbl("VAS_189_AllocationCount", "{0} allocation(s)").replace("{0}", total)).attr("data-msgkey", "VAS_189_AllocationCount");
+            $sec.find(".js-h1").text(lbl("VAS_189_Reference", "Reference")).attr("data-msgkey", "VAS_189_Reference");
+            $sec.find(".js-h5").text(lbl("VAS_189_AllocationNo", "Allocation No.")).attr("data-msgkey", "VAS_189_AllocationNo");
+            $sec.find(".js-h2").text(lbl("VAS_189_Date", "Date")).attr("data-msgkey", "VAS_189_Date");
+            $sec.find(".js-h3").text(lbl("VAS_189_AppliedTo", "Applied to")).attr("data-msgkey", "VAS_189_AppliedTo");
+            $sec.find(".js-h4").text(lbl("VAS_189_Amount", "Amount")).attr("data-msgkey", "VAS_189_Amount");
 
             var $rows = $sec.find(".js-rows");
             var $pager = $sec.find(".js-alloc-pager");
@@ -1228,16 +1269,16 @@
                         $refTop.text(a.DocumentNo || "").attr("title", a.DocumentNo || "");
                     }
                     $ref.append($refTop);
-                    var bits = [];
+                    var bits = [], bitKeys = [];
                     if (a.DocTypeName) bits.push(a.DocTypeName);
-                    else if (a.SourceType === "CREDITNOTE") bits.push(lbl("VAS_189_CreditNote", "Credit note"));
-                    else if (a.SourceType === "CASH") bits.push(lbl("VAS_189_CashJournal", "Cash journal"));
-                    else if (a.SourceType === "GLJOURNAL") bits.push(lbl("VAS_189_GLJournal", "GL journal"));
+                    else if (a.SourceType === "CREDITNOTE") { bits.push(lbl("VAS_189_CreditNote", "Credit note")); bitKeys.push("VAS_189_CreditNote"); }
+                    else if (a.SourceType === "CASH") { bits.push(lbl("VAS_189_CashJournal", "Cash journal")); bitKeys.push("VAS_189_CashJournal"); }
+                    else if (a.SourceType === "GLJOURNAL") { bits.push(lbl("VAS_189_GLJournal", "GL journal")); bitKeys.push("VAS_189_GLJournal"); }
 
                     // Payment method comes from VA009_PaymentMethod, never from the
                     // tender code. A cash-journal line carries no payment method of
                     // its own - settling from the journal IS paying in cash.
-                    if (a.SourceType === "CASH") bits.push(lbl("VAS_189_Cash", "cash"));
+                    if (a.SourceType === "CASH") { bits.push(lbl("VAS_189_Cash", "cash")); bitKeys.push("VAS_189_Cash"); }
                     else if (a.PaymentMethodName) bits.push(a.PaymentMethodName);
 
                     // Reconciliation: C_Payment.IsReconciled for a receipt,
@@ -1245,9 +1286,10 @@
                     if (a.SourceType === "PAYMENT" || a.SourceType === "CASH") {
                         bits.push(a.IsReconciled ? lbl("VAS_189_Reconciled", "reconciled")
                             : lbl("VAS_189_Unreconciled", "unreconciled"));
+                        bitKeys.push(a.IsReconciled ? "VAS_189_Reconciled" : "VAS_189_Unreconciled");
                     }
                     if (bits.length) {
-                        $ref.append($('<div class="s"></div>').text(bits.join(" · ")).attr("title", bits.join(" · ")));
+                        $ref.append(tagKeys($('<div class="s"></div>').text(bits.join(" · ")).attr("title", bits.join(" · ")), bitKeys.join(", ")));
                     }
                     $r.append($ref);
 
@@ -1261,7 +1303,7 @@
                     var applied = a.ScheduleNo > 0
                         ? lbl("VAS_189_Schedule", "Schedule") + " " + a.ScheduleNo
                         : "";
-                    $r.append($('<div class="col-c c"></div>').text(applied).attr("title", applied));
+                    $r.append(tagKeys($('<div class="col-c c"></div>').text(applied).attr("title", applied), a.ScheduleNo > 0 ? "VAS_189_Schedule" : ""));
                     // Allocation amounts are stored in the allocation header currency.
                     $r.append($('<div class="col-d amt"></div>')
                         .text(fmtAmountCur(a.Amount, a.CurSymbol || a.CurISO, a.StdPrecision, a.CurISO)));
@@ -1293,12 +1335,12 @@
             }
             renderAllocRows();
 
-            $foot.append($('<span></span>').text(lbl("VAS_189_ReceiptAllocation", "Receipt allocation")));
+            $foot.append($('<span></span>').text(lbl("VAS_189_ReceiptAllocation", "Receipt allocation")).attr("data-msgkey", "VAS_189_ReceiptAllocation"));
             $foot.append($('<span></span>').text(
                 lbl("VAS_189_AllocationFooter", "Allocated {0} · Discount {1} · Write-off {2}")
                     .replace("{0}", fmtAmount(data.AllocationAmount))
                     .replace("{1}", fmtAmount(data.AllocationDiscount))
-                    .replace("{2}", fmtAmount(data.AllocationWriteOff))));
+                    .replace("{2}", fmtAmount(data.AllocationWriteOff))).attr("data-msgkey", "VAS_189_AllocationFooter"));
             return $sec;
         }
 
@@ -1331,11 +1373,13 @@
 
             // Status chip: fulfilled when every matched line was delivered in full,
             // partially fulfilled when a quantity variance remains.
-            var chipText, chipTone;
+            var chipText, chipTone, chipKey;
             if (dl.IsFullyDelivered) {
+                chipKey = "VAS_189_Fulfilled";
                 chipText = lbl("VAS_189_Fulfilled", "Fulfilled");
                 chipTone = "ok";
             } else {
+                chipKey = "VAS_189_PartiallyFulfilled";
                 chipText = lbl("VAS_189_PartiallyFulfilled", "Partially fulfilled");
                 chipTone = "warn";
             }
@@ -1350,8 +1394,8 @@
                 '<div class="' + CLS + 'kv js-kv"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_DeliveryDetails", "Delivery details"));
-            $sec.find(".js-st").text(chipText);
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_DeliveryDetails", "Delivery details")).attr("data-msgkey", "VAS_189_DeliveryDetails");
+            $sec.find(".js-st").text(chipText).attr("data-msgkey", chipKey);
 
             var $kv = $sec.find(".js-kv");
             // Delivery type states what the lines are, with the physical-item verdict
@@ -1362,23 +1406,27 @@
                 servicesOnly
                     ? lbl("VAS_189_NoPhysicalItems", "No physical items detected")
                     : lbl("VAS_189_SomePhysicalItems", "{0} of {1} lines are physical items")
-                        .replace("{0}", physical).replace("{1}", lines.length));
+                        .replace("{0}", physical).replace("{1}", lines.length),
+                "VAS_189_DeliveryType",
+                servicesOnly ? "VAS_189_Services" : "VAS_189_Goods",
+                servicesOnly ? "VAS_189_NoPhysicalItems" : "VAS_189_SomePhysicalItems");
 
             var deliveredOn = (dl.DeliveredDates && dl.DeliveredDates.length)
                 ? dl.DeliveredDates.map(function (d) { return fmtDate(d); }).join(", ")
                 : fmtDate(dl.DeliveredDate);
-            kvRow($kv, shipmentLabel(), dl.ShipmentDocumentNo);
-            kvRow($kv, orderLabel(), dl.OrderDocumentNo);
-            kvRow($kv, deliveredOnLabel(), deliveredOn);
+            kvRow($kv, shipmentLabel(), dl.ShipmentDocumentNo, undefined, undefined, shipmentKey());
+            kvRow($kv, orderLabel(), dl.OrderDocumentNo, undefined, undefined, orderKey());
+            kvRow($kv, deliveredOnLabel(), deliveredOn, undefined, undefined, deliveredOnKey());
             var qtyVar = +dl.QtyVariance || 0;
             kvRow($kv, deliveredQtyLabel(),
                 fmtNumber(dl.TotalDelivered, 0),
                 qtyVar !== 0 ? "warn" : "",
                 qtyVar !== 0
                     ? lbl("VAS_189_VarianceOf", "Variance {0}").replace("{0}", fmtNumber(qtyVar, 0))
-                    : "");
-            kvRow($kv, lbl("VAS_189_Warehouse", "Warehouse"), dl.WarehouseName);
-            kvRow($kv, lbl("VAS_189_AcknowledgedBy", "Acknowledged by"), dl.AcknowledgedBy);
+                    : "",
+                deliveredQtyKey(), undefined, qtyVar !== 0 ? "VAS_189_VarianceOf" : "");
+            kvRow($kv, lbl("VAS_189_Warehouse", "Warehouse"), dl.WarehouseName, undefined, undefined, "VAS_189_Warehouse");
+            kvRow($kv, lbl("VAS_189_AcknowledgedBy", "Acknowledged by"), dl.AcknowledgedBy, undefined, undefined, "VAS_189_AcknowledgedBy");
             return $sec;
         }
 
@@ -1386,12 +1434,12 @@
         function buildApproval() {
             var steps = [];
             steps.push({
-                st: lbl("VAS_189_Drafted", "Drafted"),
+                st: lbl("VAS_189_Drafted", "Drafted"), stk: "VAS_189_Drafted",
                 mt: subLine(data.CreatedByName, data.Created), done: true
             });
             if (data.IsApproved) {
                 steps.push({
-                    st: lbl("VAS_189_Approved", "Approved"),
+                    st: lbl("VAS_189_Approved", "Approved"), stk: "VAS_189_Approved",
                     mt: subLine(data.ApprovedByName, data.Updated), done: true
                 });
             }
@@ -1400,20 +1448,20 @@
             // sibling invoice widgets use for a completion date.
             if (data.IsEmailSent) {
                 steps.push({
-                    st: lbl("VAS_189_SentToCustomer", "Sent to customer"),
+                    st: lbl("VAS_189_SentToCustomer", "Sent to customer"), stk: "VAS_189_SentToCustomer",
                     mt: fmtDate(data.Updated), done: true
                 });
             }
             var dl = data.Delivery;
             if (dl && dl.Rows && dl.Rows.length) {
                 steps.push({
-                    st: deliveredStepLabel(),
+                    st: deliveredStepLabel(), stk: deliveredStepKey(),
                     mt: fmtDate(dl.DeliveredDate),
                     nt: dl.ShipmentDocumentNo, done: true
                 });
             }
             if (data.Posted === "Y") {
-                steps.push({ st: lbl("VAS_189_PostedToLedger", "Posted to ledger"), mt: fmtDate(data.DateAcct), done: true });
+                steps.push({ st: lbl("VAS_189_PostedToLedger", "Posted to ledger"), stk: "VAS_189_PostedToLedger", mt: fmtDate(data.DateAcct), done: true });
             }
             if (steps.length < 2) return null;
 
@@ -1426,12 +1474,13 @@
                 '<div class="' + CLS + 'vsteps js-steps"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_Approval", "Approval"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_Approval", "Approval")).attr("data-msgkey", "VAS_189_Approval");
             // The document's own status - a reversed document reads "Reversed" here
             // even when DocStatusName lags behind.
-            $sec.find(".js-st").text(isReversed()
+            tagKeys($sec.find(".js-st").text(isReversed()
                 ? lbl("VAS_189_Reversed", "Reversed")
-                : (data.DocStatusName || docStatusLabel(data.DocStatus)));
+                : (data.DocStatusName || docStatusLabel(data.DocStatus))),
+                isReversed() ? "VAS_189_Reversed" : (data.DocStatusName ? "" : docStatusKey(data.DocStatus)));
             if (isReversed() || data.DocStatus === "VO") {
                 $sec.find("." + CLS + "spill").removeClass("ok").addClass("warn");
             }
@@ -1441,7 +1490,7 @@
                 var $v = $('<div class="' + CLS + 'vstep done"></div>');
                 $v.append('<div class="rail"><div class="node"><i class="fa fa-check" aria-hidden="true"></i></div><div class="line"></div></div>');
                 var $c = $('<div class="c"></div>');
-                $c.append($('<div class="st"></div>').text(s.st));
+                $c.append(tagKeys($('<div class="st"></div>').text(s.st), s.stk));
                 if (s.mt) $c.append($('<div class="mt"></div>').text(s.mt));
                 if (s.nt) $c.append($('<div class="nt"></div>').text(s.nt));
                 $v.append($c);
@@ -1465,31 +1514,31 @@
             // when NO row carries a value for it.
             var cols = [
                 {
-                    key: "OrgName", label: lbl("AD_Org_ID", "Organization"), w: "1.4fr", num: false,
+                    key: "OrgName", label: lbl("AD_Org_ID", "Organization"), lk: "AD_Org_ID", w: "1.4fr", num: false,
                     get: function (jr) { return jr.OrgName || ""; }
                 },
                 {
-                    key: "Account", label: lbl("VAS_189_Account", "Account"), w: "2fr", num: false, always: true,
+                    key: "Account", label: lbl("VAS_189_Account", "Account"), lk: "VAS_189_Account", w: "2fr", num: false, always: true,
                     get: function (jr) { return (jr.AccountValue ? jr.AccountValue + " · " : "") + (jr.AccountName || ""); }
                 },
                 {
-                    key: "Dr", label: lbl("VAS_189_Debit", "Debit"), w: "1fr", num: true, always: true,
+                    key: "Dr", label: lbl("VAS_189_Debit", "Debit"), lk: "VAS_189_Debit", w: "1fr", num: true, always: true,
                     get: function (jr) { return jr.AmtAcctDr; }
                 },
                 {
-                    key: "Cr", label: lbl("VAS_189_Credit", "Credit"), w: "1fr", num: true, always: true,
+                    key: "Cr", label: lbl("VAS_189_Credit", "Credit"), lk: "VAS_189_Credit", w: "1fr", num: true, always: true,
                     get: function (jr) { return jr.AmtAcctCr; }
                 },
                 {
-                    key: "BPName", label: lbl("VAS_189_BPartner_ID", "Customer"), w: "1.4fr", num: false,
+                    key: "BPName", label: lbl("VAS_189_BPartner_ID", "Customer"), lk: "VAS_189_BPartner_ID", w: "1.4fr", num: false,
                     get: function (jr) { return jr.BPName || ""; }
                 },
                 {
-                    key: "ProductName", label: lbl("M_Product_ID", "Product"), w: "1.4fr", num: false,
+                    key: "ProductName", label: lbl("M_Product_ID", "Product"), lk: "M_Product_ID", w: "1.4fr", num: false,
                     get: function (jr) { return jr.ProductName || ""; }
                 },
                 {
-                    key: "OrgTrxName", label: lbl("AD_OrgTrx_ID", "Trx Organization"), w: "1.4fr", num: false,
+                    key: "OrgTrxName", label: lbl("AD_OrgTrx_ID", "Trx Organization"), lk: "AD_OrgTrx_ID", w: "1.4fr", num: false,
                     get: function (jr) { return jr.OrgTrxName || ""; }
                 }
             ].filter(function (c) {
@@ -1511,12 +1560,12 @@
                 '<div class="' + CLS + 'block-foot js-foot"></div>' +
                 '</section>'
             );
-            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_PostedJournalEntry", "Posted Entry"));
-            $sec.find(".js-st").text(lbl("VAS_189_Posted", "Posted"));
+            $sec.find("." + CLS + "block-h").text(lbl("VAS_189_PostedJournalEntry", "Posted Entry")).attr("data-msgkey", "VAS_189_PostedJournalEntry");
+            $sec.find(".js-st").text(lbl("VAS_189_Posted", "Posted")).attr("data-msgkey", "VAS_189_Posted");
 
             var $head = $sec.find("." + CLS + "je-head").css("grid-template-columns", tmpl);
             cols.forEach(function (c) {
-                $head.append($('<span></span>').addClass(c.num ? "right" : "").text(c.label).attr("title", c.label));
+                $head.append($('<span></span>').addClass(c.num ? "right" : "").text(c.label).attr("title", c.label).attr("data-msgkey", c.lk));
             });
 
             var $rows = $sec.find(".js-rows");
@@ -1576,16 +1625,16 @@
             cols.forEach(function (c, idx) {
                 if (c.key === "Dr") $jeTot.append($('<div class="num dr"></div>').text(fmtAmountCur(pj.TotalDr, acctCur, acctPrec)));
                 else if (c.key === "Cr") $jeTot.append($('<div class="num cr"></div>').text(fmtAmountCur(pj.TotalCr, acctCur, acctPrec)));
-                else if (idx === 0) $jeTot.append($('<div class="tlab"></div>').text(lbl("VAS_189_Total", "Total")));
+                else if (idx === 0) $jeTot.append($('<div class="tlab"></div>').text(lbl("VAS_189_Total", "Total")).attr("data-msgkey", "VAS_189_Total"));
                 else $jeTot.append($('<div></div>'));
             });
 
-            var footBits = [];
-            if (pj.PeriodName) footBits.push(lbl("VAS_189_Period", "Period {0}").replace("{0}", pj.PeriodName));
-            if (pj.PostingDate) footBits.push(lbl("VAS_189_PostingDate", "Posting date {0}").replace("{0}", fmtDate(pj.PostingDate)));
+            var footBits = [], footKeys = [];
+            if (pj.PeriodName) { footBits.push(lbl("VAS_189_Period", "Period {0}").replace("{0}", pj.PeriodName)); footKeys.push("VAS_189_Period"); }
+            if (pj.PostingDate) { footBits.push(lbl("VAS_189_PostingDate", "Posting date {0}").replace("{0}", fmtDate(pj.PostingDate))); footKeys.push("VAS_189_PostingDate"); }
             var balanced = Math.abs((+pj.TotalDr || 0) - (+pj.TotalCr || 0)) < 0.005;
-            $foot.append($('<span></span>').text(footBits.join(" · ")))
-                .append($('<span></span>').text(balanced ? lbl("VAS_189_Balanced", "Balanced - Dr = Cr") : ""));
+            $foot.append(tagKeys($('<span></span>').text(footBits.join(" · ")), footKeys.join(", ")))
+                .append(tagKeys($('<span></span>').text(balanced ? lbl("VAS_189_Balanced", "Balanced - Dr = Cr") : ""), balanced ? "VAS_189_Balanced" : ""));
             return $sec;
         }
 
@@ -1795,11 +1844,11 @@
             var $head = $(
                 '<div class="' + CLS + 'm-head">' +
                 '<div><h2 class="js-title"></h2><div class="ms js-sub"></div></div>' +
-                '<button type="button" class="' + CLS + 'm-x" aria-label="' + escapeHtml(lbl("VAS_189_Close", "Close")) + '"><i class="fa fa-times"></i></button>' +
+                '<button type="button" class="' + CLS + 'm-x"' + mk("VAS_189_Close") + ' aria-label="' + escapeHtml(lbl("VAS_189_Close", "Close")) + '"><i class="fa fa-times"></i></button>' +
                 '</div>'
             );
             $head.find(".js-title").text(isCN ? lbl("VAS_189_AllocateCreditNote", "Allocate Credit Note")
-                : lbl("VAS_189_RecordReceipt", "Record Receipt"));
+                : lbl("VAS_189_RecordReceipt", "Record Receipt")).attr("data-msgkey", isCN ? "VAS_189_AllocateCreditNote" : "VAS_189_RecordReceipt");
             $head.find(".js-sub").text((data.BPName || "") + " · " + (data.DocumentNo || ""));
             $head.find("." + CLS + "m-x").on("click", closeModal);
             $modal.append($head);
@@ -1808,10 +1857,10 @@
             var $bodyM = $('<div class="' + CLS + 'm-body"></div>');
 
             var $stats = $('<div class="' + CLS + 'm-stats"></div>');
-            statCard($stats, lbl("VAS_189_CustomerOutstanding", "Customer Outstanding"), fmtAmountCur(meta.CustomerOutstanding, cur, p), "");
-            statCard($stats, lbl("VAS_189_GrossInvoice", "Gross Invoice"), fmtAmountCur(meta.GrossInvoice, cur, p), "amber");
+            statCard($stats, lbl("VAS_189_CustomerOutstanding", "Customer Outstanding"), fmtAmountCur(meta.CustomerOutstanding, cur, p), "", "VAS_189_CustomerOutstanding");
+            statCard($stats, lbl("VAS_189_GrossInvoice", "Gross Invoice"), fmtAmountCur(meta.GrossInvoice, cur, p), "amber", "VAS_189_GrossInvoice");
             if (+meta.Withholding > 0) {
-                statCard($stats, lbl("VAS_189_Withholding", "Withholding"), fmtAmountCur(meta.Withholding, cur, p), "amber");
+                statCard($stats, lbl("VAS_189_Withholding", "Withholding"), fmtAmountCur(meta.Withholding, cur, p), "amber", "VAS_189_Withholding");
             }
             // Net Receivable is what is STILL open on this invoice (after withholding
             // and every allocation so far) - the same figure the panel hero shows -
@@ -1821,8 +1870,8 @@
             // could not resolve it, in which case the net total is the best guess.
             var netOpen = (meta.NetOpenAmount === null || typeof meta.NetOpenAmount === "undefined")
                 ? (+meta.NetReceivable || 0) : (+meta.NetOpenAmount || 0);
-            statCard($stats, lbl("VAS_189_NetReceivable", "Net Receivable"), fmtAmountCur(netOpen, cur, p), "green");
-            statCard($stats, lbl("VAS_189_AvailableToApply", "Available to Apply"), fmtAmountCur(meta.AvailableToApply, cur, p), "green");
+            statCard($stats, lbl("VAS_189_NetReceivable", "Net Receivable"), fmtAmountCur(netOpen, cur, p), "green", "VAS_189_NetReceivable");
+            statCard($stats, lbl("VAS_189_AvailableToApply", "Available to Apply"), fmtAmountCur(meta.AvailableToApply, cur, p), "green", "VAS_189_AvailableToApply");
             $bodyM.append($stats);
 
             // AR invoices and AR credit notes share the same modal body (on-account
@@ -1852,9 +1901,9 @@
             });
         }
 
-        function statCard($wrap, label, value, tone) {
+        function statCard($wrap, label, value, tone, labelKey) {
             $wrap.append($('<div class="' + CLS + 'm-stat ' + (tone || "") + '"></div>')
-                .append($('<div class="l"></div>').text(label))
+                .append(tagKeys($('<div class="l"></div>').text(label), labelKey))
                 .append($('<div class="v"></div>').text(value)));
         }
 
@@ -1905,11 +1954,11 @@
                         $row.append($('<div class="col-a p"></div>').text(docLabel).attr("title", docLabel));
                         $row.append($('<div class="col-b c"></div>').text(fmtDate(r.Date)));
 
-                        var stText, stTone;
-                        if (locked) { stText = lbl("VAS_189_Allocated", "Allocated"); stTone = "ok"; }
-                        else if (selected) { stText = lbl("VAS_189_SelectedState", "Selected"); stTone = "info"; }
-                        else { stText = lbl("VAS_189_Available", "Available"); stTone = "warn"; }
-                        $row.append($('<div class="col-c"></div>').append(chip(stText, stTone)));
+                        var stText, stTone, stKey;
+                        if (locked) { stKey = "VAS_189_Allocated"; stText = lbl("VAS_189_Allocated", "Allocated"); stTone = "ok"; }
+                        else if (selected) { stKey = "VAS_189_SelectedState"; stText = lbl("VAS_189_SelectedState", "Selected"); stTone = "info"; }
+                        else { stKey = "VAS_189_Available"; stText = lbl("VAS_189_Available", "Available"); stTone = "warn"; }
+                        $row.append($('<div class="col-c"></div>').append(chip(stText, stTone, stKey)));
 
                         // Amount in the source's own currency; when that differs from the
                         // invoice currency the invoice-currency equivalent rides along.
@@ -1999,14 +2048,14 @@
             if (creditTotal) {
                 var $sec = $('<div class="' + CLS + 'm-sec ' + CLS + 'm-sec-boxed"></div>');
                 $sec.append($('<div class="' + CLS + 'm-sec-h"></div>')
-                    .append($('<span class="t"></span>').text(lbl("VAS_189_ApplyOnAccountCredits", "Apply on-account & credits")))
-                    .append($('<span class="hint"></span>').text(lbl("VAS_189_UseTheseFirst", "Use these first - no new receipt"))));
+                    .append($('<span class="t"></span>').text(lbl("VAS_189_ApplyOnAccountCredits", "Apply on-account & credits")).attr("data-msgkey", "VAS_189_ApplyOnAccountCredits"))
+                    .append($('<span class="hint"></span>').text(lbl("VAS_189_UseTheseFirst", "Use these first - no new receipt")).attr("data-msgkey", "VAS_189_UseTheseFirst")));
 
                 var $cHead = $('<div class="' + CLS + 't4-head"></div>');
-                $cHead.append($('<span></span>').text(lbl("VAS_189_PaymentCredit", "Payment / Credit")));
-                $cHead.append($('<span></span>').text(lbl("VAS_189_Date", "Date")));
-                $cHead.append($('<span></span>').text(lbl("VAS_189_Status", "Status")));
-                $cHead.append($('<span class="right"></span>').text(lbl("VAS_189_Amount", "Amount")));
+                $cHead.append($('<span></span>').text(lbl("VAS_189_PaymentCredit", "Payment / Credit")).attr("data-msgkey", "VAS_189_PaymentCredit"));
+                $cHead.append($('<span></span>').text(lbl("VAS_189_Date", "Date")).attr("data-msgkey", "VAS_189_Date"));
+                $cHead.append($('<span></span>').text(lbl("VAS_189_Status", "Status")).attr("data-msgkey", "VAS_189_Status"));
+                $cHead.append($('<span class="right"></span>').text(lbl("VAS_189_Amount", "Amount")).attr("data-msgkey", "VAS_189_Amount"));
                 $sec.append($cHead);
 
                 $creditRows = $('<div class="js-credit-rows"></div>');
@@ -2016,13 +2065,13 @@
 
                 var $actions = $('<div class="' + CLS + 'credit-actions"></div>');
                 var $summary = $('<span class="summary js-credit-summary"></span>')
-                    .text(lbl("VAS_189_SelectCreditsHint", "Select available payments or credits to allocate before recording a new receipt."));
+                    .text(lbl("VAS_189_SelectCreditsHint", "Select available payments or credits to allocate before recording a new receipt.")).attr("data-msgkey", "VAS_189_SelectCreditsHint");
                 var $applyBtn = $('<button type="button" class="' + CLS + 'btn is-primary js-apply-credits"></button>')
-                    .text(lbl("VAS_189_ApplySelectedCredits", "Apply Selected Credits")).prop("disabled", true);
+                    .text(lbl("VAS_189_ApplySelectedCredits", "Apply Selected Credits")).attr("data-msgkey", "VAS_189_ApplySelectedCredits").prop("disabled", true);
                 $actions.append($summary).append($applyBtn);
                 $sec.append($actions);
                 $sec.append($('<div class="' + CLS + 'alloc-status js-alloc-status"></div>')
-                    .text(lbl("VAS_189_AllocationStatusMsg", "Allocation transaction created. Remaining balance is now available for a new receipt.")));
+                    .text(lbl("VAS_189_AllocationStatusMsg", "Allocation transaction created. Remaining balance is now available for a new receipt.")).attr("data-msgkey", "VAS_189_AllocationStatusMsg"));
 
                 $applyBtn.on("click", function () { applySelectedCredits(); });
                 $bodyM.append($sec);
@@ -2032,39 +2081,39 @@
             // section renders read-only - there is no balance left to receive.
             var $pay = $('<div class="' + CLS + 'm-sec js-newpay"></div>');
             $pay.append($('<div class="' + CLS + 'm-sec-h"></div>')
-                .append($('<span class="t"></span>').text(lbl("VAS_189_NewReceipt", "New Receipt")))
+                .append($('<span class="t"></span>').text(lbl("VAS_189_NewReceipt", "New Receipt")).attr("data-msgkey", "VAS_189_NewReceipt"))
                 .append($('<span class="hint"></span>').text(fullySettled
                     ? lbl("VAS_189_NoBalanceToReceive", "No balance left to receive")
-                    : lbl("VAS_189_ForBalanceAfterCredits", "For the balance after credits"))));
+                    : lbl("VAS_189_ForBalanceAfterCredits", "For the balance after credits")).attr("data-msgkey", fullySettled ? "VAS_189_NoBalanceToReceive" : "VAS_189_ForBalanceAfterCredits")));
             if (fullySettled) {
                 $pay.append($('<div class="' + CLS + 'paid-note"></div>')
                     .append('<i class="fa fa-check-circle"></i>')
                     .append($('<span></span>').text(lbl("VAS_189_AllSchedulesPaidMsg",
-                        "All payment schedules of this invoice are paid. No further payment can be recorded."))));
+                        "All payment schedules of this invoice are paid. No further payment can be recorded.")).attr("data-msgkey", "VAS_189_AllSchedulesPaidMsg")));
             }
 
             var $grid = $('<div class="' + CLS + 'fgrid"></div>');
             var $amtField = field(lbl("VAS_189_ReceiptAmount", "Receipt Amount"),
                 '<div class="control"><span class="pfx">' + escapeHtml(cur) +
-                '</span><input class="js-pay-amt" type="text" inputmode="decimal" /></div>', "fa fa-calculator");
+                '</span><input class="js-pay-amt" type="text" inputmode="decimal" /></div>', "fa fa-calculator", "VAS_189_ReceiptAmount");
             var $dateField = field(lbl("VAS_189_ReceiptDate", "Receipt Date"),
-                '<div class="control"><input class="js-pay-date" type="date" /></div>', "fa fa-calendar");
+                '<div class="control"><input class="js-pay-date" type="date" /></div>', "fa fa-calendar", "VAS_189_ReceiptDate");
 
             var $methodSel = $('<select class="js-pay-method"></select>');
             // Empty placeholder so nothing is selected by default.
-            $methodSel.append($('<option></option>').val("").text(lbl("VAS_189_SelectOption", "Select")));
+            $methodSel.append($('<option></option>').val("").text(lbl("VAS_189_SelectOption", "Select")).attr("data-msgkey", "VAS_189_SelectOption"));
             (meta.PaymentMethods || []).forEach(function (m) {
                 $methodSel.append($('<option></option>').val(m.VA009_PaymentMethod_ID).text(m.Name));
             });
-            var $methodField = field(lbl("PaymentMethod"), $('<div class="control sel"></div>').append($methodSel), "fa fa-credit-card");
+            var $methodField = field(lbl("PaymentMethod"), $('<div class="control sel"></div>').append($methodSel), "fa fa-credit-card", "PaymentMethod");
 
             var $bankSel = $('<select class="js-pay-bank"></select>');
-            $bankSel.append($('<option></option>').val("").text(lbl("VAS_189_SelectOption", "Select")));
+            $bankSel.append($('<option></option>').val("").text(lbl("VAS_189_SelectOption", "Select")).attr("data-msgkey", "VAS_189_SelectOption"));
             (meta.BankAccounts || []).forEach(function (b) {
                 var t = (b.BankName || "") + (b.AccountNo ? " · ****" + b.AccountNo.slice(-4) : "") + (b.CurrencyISO ? " . " + b.CurrencyISO : "");
                 $bankSel.append($('<option></option>').val(b.C_BankAccount_ID).text(t));
             });
-            var $bankField = field(lbl("VAS_189_BankAccount", "Bank Account"), $('<div class="control sel"></div>').append($bankSel), "fa fa-university");
+            var $bankField = field(lbl("VAS_189_BankAccount", "Bank Account"), $('<div class="control sel"></div>').append($bankSel), "fa fa-university", "VAS_189_BankAccount");
 
             // Currency selector (My Currency only) - defaults to the invoice currency.
             var $currencySel = $('<select class="js-pay-currency"></select>');
@@ -2072,23 +2121,23 @@
                 $currencySel.append($('<option></option>').val(c.C_Currency_ID).text(c.ISO_Code || c.CurSymbol));
             });
             $currencySel.val(meta.C_Currency_ID);
-            var $currencyField = field(lbl("Currency"), $('<div class="control sel"></div>').append($currencySel), "fa fa-money");
+            var $currencyField = field(lbl("Currency"), $('<div class="control sel"></div>').append($currencySel), "fa fa-money", "Currency");
 
             var $convTypeSel = $('<select class="js-pay-convtype"></select>');
             (meta.ConversionTypes || []).forEach(function (t) {
                 $convTypeSel.append($('<option></option>').val(t.C_ConversionType_ID).text(t.Name));
             });
             if (meta.C_ConversionType_ID) $convTypeSel.val(meta.C_ConversionType_ID);
-            var $convTypeField = field(lbl("VAS_189_ConversionType", "Conversion Type"), $('<div class="control sel"></div>').append($convTypeSel), "fa fa-exchange");
+            var $convTypeField = field(lbl("VAS_189_ConversionType", "Conversion Type"), $('<div class="control sel"></div>').append($convTypeSel), "fa fa-exchange", "VAS_189_ConversionType");
 
             var $discField = field(lbl("VAS_189_Discount", "Discount"),
                 '<div class="control"><span class="pfx">' + escapeHtml(cur) +
-                '</span><input class="js-pay-disc" type="text" inputmode="decimal" value="0.00" /></div>', "fa fa-tag");
-            var $refField = field(lbl("VAS_Reference"), '<div class="control"><input class="js-pay-ref" type="text" /></div>', "fa fa-file-text-o");
+                '</span><input class="js-pay-disc" type="text" inputmode="decimal" value="0.00" /></div>', "fa fa-tag", "VAS_189_Discount");
+            var $refField = field(lbl("VAS_Reference"), '<div class="control"><input class="js-pay-ref" type="text" /></div>', "fa fa-file-text-o", "VAS_Reference");
             // Check date - shown only for a cheque method; then the check date and
             // reference are mandatory (validated on submit).
             var $checkDateField = field(lbl("VAS_189_CheckDate", "Check date"),
-                '<div class="control"><input class="js-pay-checkdate" type="date" /></div>', "fa fa-calendar-check-o");
+                '<div class="control"><input class="js-pay-checkdate" type="date" /></div>', "fa fa-calendar-check-o", "VAS_189_CheckDate");
             $checkDateField.hide();
 
             $grid.append($bankField).append($currencyField).append($dateField).append($convTypeField)
@@ -2108,7 +2157,7 @@
             function toggleCheckDate() {
                 var isCheck = methodIsCheck();
                 $checkDateField.toggle(isCheck);
-                $refLabel.text(isCheck ? lbl("VAS_189_CheckNo", "Check no") : lbl("VAS_Reference"));
+                $refLabel.text(isCheck ? lbl("VAS_189_CheckNo", "Check no") : lbl("VAS_Reference")).attr("data-msgkey", isCheck ? "VAS_189_CheckNo" : "VAS_Reference");
             }
             $methodSel.on("change", toggleCheckDate);
             toggleCheckDate();
@@ -2125,16 +2174,16 @@
                 '<div class="note js-over"></div>' +
                 '</div>'
             );
-            $settle.find(".js-sk1").text(lbl("VAS_189_GrossInvoiceTotal", "Gross Invoice Total"));
+            $settle.find(".js-sk1").text(lbl("VAS_189_GrossInvoiceTotal", "Gross Invoice Total")).attr("data-msgkey", "VAS_189_GrossInvoiceTotal");
             $settle.find(".js-sv1").text(fmtAmountCur(meta.GrossInvoice, cur, p));
-            $settle.find(".js-sk2").text(lbl("VAS_189_LessWithholding", "Less Withholding"));
+            $settle.find(".js-sk2").text(lbl("VAS_189_LessWithholding", "Less Withholding")).attr("data-msgkey", "VAS_189_LessWithholding");
             $settle.find(".js-sv2").text(fmtAmountCur(meta.Withholding, cur, p));
             if (!(+meta.Withholding > 0)) $settle.find(".js-wh-row").hide();
-            $settle.find(".js-sk4").text(lbl("VAS_189_NewReceipt", "New Receipt"));
-            $settle.find(".js-sk5").text(lbl("VAS_189_Discount", "Discount"));
-            $settle.find(".js-sk6").text(lbl("VAS_189_SettlingThisInvoice", "Settling this Invoice"));
-            $settle.find(".js-sk7").text(lbl("VAS_189_RemainingBalance", "Remaining Balance"));
-            $settle.find(".js-over").text(lbl("VAS_189_OverpaymentNote", "Overpayment will be held as a customer advance (on account)."));
+            $settle.find(".js-sk4").text(lbl("VAS_189_NewReceipt", "New Receipt")).attr("data-msgkey", "VAS_189_NewReceipt");
+            $settle.find(".js-sk5").text(lbl("VAS_189_Discount", "Discount")).attr("data-msgkey", "VAS_189_Discount");
+            $settle.find(".js-sk6").text(lbl("VAS_189_SettlingThisInvoice", "Settling this Invoice")).attr("data-msgkey", "VAS_189_SettlingThisInvoice");
+            $settle.find(".js-sk7").text(lbl("VAS_189_RemainingBalance", "Remaining Balance")).attr("data-msgkey", "VAS_189_RemainingBalance");
+            $settle.find(".js-over").text(lbl("VAS_189_OverpaymentNote", "Overpayment will be held as a customer advance (on account).")).attr("data-msgkey", "VAS_189_OverpaymentNote");
             $bodyM.append($settle);
 
             var $payAmt = $bodyM.find(".js-pay-amt");
@@ -2307,20 +2356,20 @@
                 var $btn = $bodyM.find(".js-apply-credits");
                 var $sum = $bodyM.find(".js-credit-summary");
                 if (state.allocationCreated) {
-                    $btn.text(lbl("VAS_189_CreditsApplied", "Credits applied")).prop("disabled", true);
+                    $btn.text(lbl("VAS_189_CreditsApplied", "Credits applied")).attr("data-msgkey", "VAS_189_CreditsApplied").prop("disabled", true);
                     $sum.text(lbl("VAS_189_CreditsAppliedSummary", "{0} allocated. New receipt amount has been recalculated.")
-                        .replace("{0}", fmtAmountCur(state.applied, cur, p)));
+                        .replace("{0}", fmtAmountCur(state.applied, cur, p))).attr("data-msgkey", "VAS_189_CreditsAppliedSummary");
                     return;
                 }
                 if (fullySettled) {
                     $btn.prop("disabled", true);
-                    $sum.text(lbl("VAS_189_NothingOpenToAllocate", "All payment schedules are paid - there is nothing left to allocate."));
+                    $sum.text(lbl("VAS_189_NothingOpenToAllocate", "All payment schedules are paid - there is nothing left to allocate.")).attr("data-msgkey", "VAS_189_NothingOpenToAllocate");
                     return;
                 }
                 $btn.prop("disabled", sel <= 0);
                 $sum.text(sel > 0
                     ? lbl("VAS_189_SelectedForAllocation", "{0} selected for allocation.").replace("{0}", fmtAmountCur(sel, cur, p))
-                    : lbl("VAS_189_SelectCreditsHint", "Select available payments or credits to allocate before recording a new receipt."));
+                    : lbl("VAS_189_SelectCreditsHint", "Select available payments or credits to allocate before recording a new receipt.")).attr("data-msgkey", sel > 0 ? "VAS_189_SelectedForAllocation" : "VAS_189_SelectCreditsHint");
             }
 
             function recompute() {
@@ -2365,20 +2414,22 @@
                     .text(noRate
                         ? lbl("VAS_189_NoConversionRate", "No conversion rate found for the selected currency.")
                         : lbl("VAS_189_AmountExceedsOpen", "Amount cannot exceed the open invoice due amount"))
+                    .attr("data-msgkey", noRate ? "VAS_189_NoConversionRate" : "VAS_189_AmountExceedsOpen")
                     .toggleClass("err show", exceedsOpen || noRate);
 
                 var $submit = $scrim.find(".js-submit");
                 $submit.prop("disabled", exceedsOpen || noRate || fullySettled)
                     .text(Math.abs(pay) <= 1e-6 && creditPay > 0
                         ? lbl("VAS_189_CompleteSettlement", "Complete settlement")
-                        : lbl("VAS_189_RecordReceipt", "Record Receipt"));
+                        : lbl("VAS_189_RecordReceipt", "Record Receipt"))
+                    .attr("data-msgkey", Math.abs(pay) <= 1e-6 && creditPay > 0 ? "VAS_189_CompleteSettlement" : "VAS_189_RecordReceipt");
 
                 var $foot = $scrim.find(".js-foot-msg");
-                if (fullySettled) { $foot.text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")); }
-                else if (noRate) { $foot.text(lbl("VAS_189_NoConversionRate", "No conversion rate found for the selected currency.")); }
-                else if (exceedsOpen) { $foot.text(lbl("VAS_189_AmountExceedsOpen", "Amount cannot exceed the open invoice due amount")); }
-                else if (remain <= 1e-6) { $foot.text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")); }
-                else { $foot.text(lbl("VAS_189_WillRemainOpen", "{0} will remain open").replace("{0}", fmtAmountCur(remain, sym, prec))); }
+                if (fullySettled) { $foot.text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")).attr("data-msgkey", "VAS_189_InvoiceFullySettled"); }
+                else if (noRate) { $foot.text(lbl("VAS_189_NoConversionRate", "No conversion rate found for the selected currency.")).attr("data-msgkey", "VAS_189_NoConversionRate"); }
+                else if (exceedsOpen) { $foot.text(lbl("VAS_189_AmountExceedsOpen", "Amount cannot exceed the open invoice due amount")).attr("data-msgkey", "VAS_189_AmountExceedsOpen"); }
+                else if (remain <= 1e-6) { $foot.text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")).attr("data-msgkey", "VAS_189_InvoiceFullySettled"); }
+                else { $foot.text(lbl("VAS_189_WillRemainOpen", "{0} will remain open").replace("{0}", fmtAmountCur(remain, sym, prec))).attr("data-msgkey", "VAS_189_WillRemainOpen"); }
             }
 
             function applySelectedCredits() {
@@ -2555,11 +2606,11 @@
         function buildModalFooter() {
             var $foot = $('<div class="' + CLS + 'm-foot"></div>');
             $foot.append($('<span class="spacer js-foot-msg"></span>')
-                .text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")));
+                .text(lbl("VAS_189_InvoiceFullySettled", "Invoice fully settled")).attr("data-msgkey", "VAS_189_InvoiceFullySettled"));
             $foot.append($('<button type="button" class="' + CLS + 'btn js-cancel"></button>')
-                .text(lbl("VAS_189_Cancel", "Cancel")).on("click", closeModal));
+                .text(lbl("VAS_189_Cancel", "Cancel")).attr("data-msgkey", "VAS_189_Cancel").on("click", closeModal));
             $foot.append($('<button type="button" class="' + CLS + 'btn is-primary js-submit"></button>')
-                .text(lbl("VAS_189_RecordReceipt", "Record Receipt")).on("click", submitPayment));
+                .text(lbl("VAS_189_RecordReceipt", "Record Receipt")).attr("data-msgkey", "VAS_189_RecordReceipt").on("click", submitPayment));
             return $foot;
         }
 
@@ -2588,7 +2639,8 @@
                 var curSym = meta.CurSymbol || meta.ISO_Code || "";
                 showSuccess(lbl("VAS_189_CreditApplied", "Credit applied"),
                     lbl("VAS_189_CreditAppliedMsg", "The selected on-account payment and credit have been allocated to this invoice."),
-                    [{ k: lbl("VAS_189_AllocationCreated", "Allocation created"), v: fmtAmountCur(st.state.applied, curSym, meta.StdPrecision) }]);
+                    [{ k: lbl("VAS_189_AllocationCreated", "Allocation created"), kk: "VAS_189_AllocationCreated", v: fmtAmountCur(st.state.applied, curSym, meta.StdPrecision) }],
+                    "VAS_189_CreditApplied", "VAS_189_CreditAppliedMsg");
                 return;
             }
 
@@ -2663,7 +2715,8 @@
                         showSuccess(lbl("VAS_189_PaymentRecorded", "Receipt recorded"),
                             lbl("VAS_189_PaymentRecordedMsg", "The receipt {0} and allocation have been created against the net receivable amount.")
                                 .replace("{0}", resp.DocumentNo || ""),
-                            [{ k: lbl("VAS_189_NewReceipt", "New receipt"), v: fmtAmountCur(resp.PayAmt, payCtx.sym, payCtx.prec) }]);
+                            [{ k: lbl("VAS_189_NewReceipt", "New receipt"), kk: "VAS_189_NewReceipt", v: fmtAmountCur(resp.PayAmt, payCtx.sym, payCtx.prec) }],
+                            "VAS_189_PaymentRecorded", "VAS_189_PaymentRecordedMsg");
                     } else {
                         $submit.prop("disabled", false);
                         error((resp && resp.Message) || lbl("VAS_189_ActionFailed", "The action could not be completed."));
@@ -2692,7 +2745,8 @@
             );
         }
 
-        function showSuccess(title, message, recapRows) {
+        // titleKey / messageKey: message keys of title and message; recap rows carry kk (data-msgkey).
+        function showSuccess(title, message, recapRows, titleKey, messageKey) {
             if (!$scrim) return;
             // The document changed -> refresh the panel when the modal closes (Done,
             // X, Cancel and Esc all funnel through closeModal).
@@ -2700,22 +2754,22 @@
             $scrim.find(".js-form").hide();
             // Use flex (not .show()'s display:block) so the success body can scroll.
             var $s = $scrim.find(".js-success").css("display", "flex");
-            $s.find(".js-ok-title").text(title);
-            $s.find(".js-ok-msg").text(message);
+            $s.find(".js-ok-title").text(title).attr("data-msgkey", titleKey || "");
+            $s.find(".js-ok-msg").text(message).attr("data-msgkey", messageKey || "");
             var $recap = $s.find(".js-ok-recap").empty();
             (recapRows || []).forEach(function (r) {
                 $recap.append($('<div class="rr"></div>')
-                    .append($('<span class="k"></span>').text(r.k))
+                    .append(tagKeys($('<span class="k"></span>').text(r.k), r.kk))
                     .append($('<span class="v"></span>').text(r.v)));
             });
-            $s.find(".js-done").text(lbl("VAS_189_Done", "Done")).off("click").on("click", function () {
+            $s.find(".js-done").text(lbl("VAS_189_Done", "Done")).attr("data-msgkey", "VAS_189_Done").off("click").on("click", function () {
                 closeModal();   // closeModal re-fetches the panel data (panelDirty)
             });
         }
 
-        function field(labelText, controlHtml, iconCls) {
+        function field(labelText, controlHtml, iconCls, labelKey) {
             var $f = $('<div class="' + CLS + 'field"></div>');
-            $f.append($('<label></label>').text(labelText));
+            $f.append(tagKeys($('<label></label>').text(labelText), labelKey));
             var $control = $(controlHtml);
             if (iconCls) $control.prepend($('<i class="' + CLS + 'field-ic ' + iconCls + '" aria-hidden="true"></i>'));
             // Make the whole date field open the native picker (its native right-side
@@ -2814,25 +2868,26 @@
         ];
 
         /* Slim section divider: tinted icon well + title + rule + optional hint. */
-        function recSection(tone, icon, title, hint) {
+        // titleKey / hintKey: message keys of title and hint (data-msgkey).
+        function recSection(tone, icon, title, hint, titleKey, hintKey) {
             var $s = $('<div class="' + CLS + 'rec-sec"></div>');
             $s.append($('<span class="' + CLS + 'rec-well ' + tone + '"></span>').append(icon));
-            $s.append($('<h4></h4>').text(title));
+            $s.append(tagKeys($('<h4></h4>').text(title), titleKey));
             $s.append('<span class="' + CLS + 'rec-rule"></span>');
-            $s.append($('<span class="' + CLS + 'rec-hint js-hint"></span>').text(hint || ""));
+            $s.append(tagKeys($('<span class="' + CLS + 'rec-hint js-hint"></span>').text(hint || ""), hint ? hintKey : ""));
             return $s;
         }
 
         /* Field card: tinted icon well + label (+ required marker) + a body the
-           caller fills with the control. */
-        function recFieldCard(tone, icon, labelText, required, forId) {
+           caller fills with the control. labelKey: message key of the label. */
+        function recFieldCard(tone, icon, labelText, required, forId, labelKey) {
             var $c = $('<div class="' + CLS + 'rec-fc"></div>');
             $c.append($('<span class="' + CLS + 'rec-well ' + tone + ' iw"></span>').append(icon));
             var $b = $('<div class="' + CLS + 'rec-fbody js-fbody"></div>');
             var $l = forId
                 ? $('<label for="' + forId + '"></label>')
                 : $('<span class="' + CLS + 'rec-lb"></span>');
-            $l.text(labelText);
+            tagKeys($l.text(labelText), labelKey);
             if (required) { $l.append('<span class="' + CLS + 'rec-req" aria-hidden="true">*</span>'); }
             $b.append($l);
             $c.append($b);
@@ -2850,11 +2905,11 @@
                 $input.val(v).trigger("change");
             }
             $w.append($('<button type="button" class="' + CLS + 'rec-sbtn"></button>')
-                .attr("aria-label", lbl("VAS_189_Increase", "Increase"))
+                .attr("aria-label", lbl("VAS_189_Increase", "Increase")).attr("data-msgkey", "VAS_189_Increase")
                 .append(RSVG.up)
                 .on("click", function () { step(1); }));
             $w.append($('<button type="button" class="' + CLS + 'rec-sbtn"></button>')
-                .attr("aria-label", lbl("VAS_189_Decrease", "Decrease"))
+                .attr("aria-label", lbl("VAS_189_Decrease", "Decrease")).attr("data-msgkey", "VAS_189_Decrease")
                 .append(RSVG.down)
                 .on("click", function () { step(-1); }));
             return $w;
@@ -2979,11 +3034,11 @@
                 '<h2 id="' + CLS + 'rec-title" class="js-title"></h2>' +
                 '</div>' +
                 '<div class="' + CLS + 'rec-head-actions">' +
-                '<button type="button" class="' + CLS + 'rec-x" aria-label="' + escapeHtml(lbl("VAS_189_Close", "Close")) + '">' + RSVG.close + '</button>' +
+                '<button type="button" class="' + CLS + 'rec-x"' + mk("VAS_189_Close") + ' aria-label="' + escapeHtml(lbl("VAS_189_Close", "Close")) + '">' + RSVG.close + '</button>' +
                 '</div>' +
                 '</div>'
             );
-            $head.find(".js-title").text(lbl("VAS_189_SetUpRecurringTitle", "Set up recurring invoice"));
+            $head.find(".js-title").text(lbl("VAS_189_SetUpRecurringTitle", "Set up recurring invoice")).attr("data-msgkey", "VAS_189_SetUpRecurringTitle");
             $m.append($head);
 
             var $body2 = $('<div class="' + CLS + 'rec-body"></div>');
@@ -2991,23 +3046,24 @@
             /* --- section: schedule --- */
             $body2.append(recSection("b", RSVG.calendar,
                 lbl("VAS_189_Schedule", "Schedule"),
-                lbl("VAS_189_ScheduleHint", "Defines when each invoice is generated")));
+                lbl("VAS_189_ScheduleHint", "Defines when each invoice is generated"),
+                "VAS_189_Schedule", "VAS_189_ScheduleHint"));
 
             // Frequency type - segmented buttons, one selection at a time. A radiogroup
             // (not aria-pressed toggles): exactly one type is always in effect.
             var $segRow = $('<div class="' + CLS + 'rec-segrow"></div>');
             $segRow.append($('<span class="' + CLS + 'rec-seglab"></span>')
-                .text(lbl("VAS_189_FrequencyType", "Frequency type"))
+                .text(lbl("VAS_189_FrequencyType", "Frequency type")).attr("data-msgkey", "VAS_189_FrequencyType")
                 .append('<span class="' + CLS + 'rec-req" aria-hidden="true">*</span>'));
             var $group = $('<div class="' + CLS + 'rec-seg" role="radiogroup"></div>')
-                .attr("aria-label", lbl("VAS_189_FrequencyType", "Frequency type"));
+                .attr("aria-label", lbl("VAS_189_FrequencyType", "Frequency type")).attr("data-msgkey", "VAS_189_FrequencyType");
             RECUR_TYPES.forEach(function (t) {
                 if (t.btn === false) { return; }   // supported, but not offered here
                 var $b = $('<button type="button" class="' + CLS + 'rec-seg-btn" role="radio"></button>')
                     .attr("data-token", t.token)
                     .attr("aria-checked", stateR.token === t.token ? "true" : "false")
                     .append(t.icon || "")
-                    .append($('<span></span>').text(lbl(t.label, t.labelText)));
+                    .append($('<span></span>').text(lbl(t.label, t.labelText)).attr("data-msgkey", t.label));
                 if (stateR.token === t.token) $b.addClass("on");
                 $b.on("click", function () {
                     if (stateR.token === t.token) return;
@@ -3031,7 +3087,7 @@
                 .val(stateR.frequency);
             var $unitLabel = $('<span class="' + CLS + 'rec-unit js-unit"></span>');
             var $freqCard = recFieldCard("b", RSVG.repeatSm,
-                lbl("VAS_189_RepeatEvery", "Repeat every"), true, CLS + "rec-freq");
+                lbl("VAS_189_RepeatEvery", "Repeat every"), true, CLS + "rec-freq", "VAS_189_RepeatEvery");
             $freqCard.find(".js-fbody").append(
                 $('<div class="' + CLS + 'rec-stepper"></div>')
                     .append($freqInput)
@@ -3043,13 +3099,13 @@
             var $runsInput = $('<input type="number" min="1" max="999" id="' + CLS + 'rec-runs" class="' + CLS + 'rec-num js-runs" />')
                 .val(stateR.runsMax);
             var $runsCard = recFieldCard("t", RSVG.list,
-                lbl("VAS_189_MaximumRuns", "Maximum runs"), true, CLS + "rec-runs");
+                lbl("VAS_189_MaximumRuns", "Maximum runs"), true, CLS + "rec-runs", "VAS_189_MaximumRuns");
             $runsCard.find(".js-fbody").append(
                 $('<div class="' + CLS + 'rec-stepper"></div>')
                     .append($runsInput)
                     .append(recStepper($runsInput, 1, 999))
                     .append($('<span class="' + CLS + 'rec-unit"></span>')
-                        .text(lbl("VAS_189_InvoiceUnit", "invoice(s)"))));
+                        .text(lbl("VAS_189_InvoiceUnit", "invoice(s)")).attr("data-msgkey", "VAS_189_InvoiceUnit")));
             $grid.append($runsCard);
 
             // Date next run - the Onfinity date control is not available inside a
@@ -3058,13 +3114,13 @@
             var $dateInput = $('<input type="date" id="' + CLS + 'rec-date" class="' + CLS + 'rec-date js-date" />')
                 .val(stateR.nextRun);
             var $dateCard = recFieldCard("a", RSVG.calendarClock,
-                lbl("VAS_189_DateNextRun", "Date next run"), true, CLS + "rec-date");
+                lbl("VAS_189_DateNextRun", "Date next run"), true, CLS + "rec-date", "VAS_189_DateNextRun");
             $dateCard.find(".js-fbody").append($dateInput);
             $grid.append($dateCard);
 
             // Schedule ends - derived, never entered.
             var $endsCard = recFieldCard("p", RSVG.docCheck,
-                lbl("VAS_189_ScheduleEnds", "Schedule ends"), false, "");
+                lbl("VAS_189_ScheduleEnds", "Schedule ends"), false, "", "VAS_189_ScheduleEnds");
             $endsCard.addClass("is-readonly");
             var $endsVal = $('<div class="' + CLS + 'rec-val js-ends"></div>');
             $endsCard.find(".js-fbody").append($endsVal);
@@ -3072,10 +3128,10 @@
 
             // Description - optional free text carried onto every generated invoice.
             var $descInput = $('<textarea id="' + CLS + 'rec-desc" class="' + CLS + 'rec-textarea js-desc" rows="2" maxlength="255"></textarea>')
-                .attr("placeholder", lbl("VAS_189_DescriptionPlaceholder"," "))
+                .attr("placeholder", lbl("VAS_189_DescriptionPlaceholder"," ")).attr("data-msgkey", "VAS_189_DescriptionPlaceholder")
                 .val(stateR.description);
             var $descCard = recFieldCard("b", RSVG.lines,
-                lbl("VAS_189_Description", "Description"), false, CLS + "rec-desc");
+                lbl("VAS_189_Description", "Description"), false, CLS + "rec-desc", "VAS_189_Description");
             $descCard.addClass("span-all");
             $descCard.find(".js-fbody").append($descInput);
             $grid.append($descCard);
@@ -3084,7 +3140,7 @@
 
             /* --- section: upcoming occurrences --- */
             var $occSec = recSection("t", RSVG.rows,
-                lbl("VAS_189_UpcomingOccurrences", "Upcoming occurrences"), "");
+                lbl("VAS_189_UpcomingOccurrences", "Upcoming occurrences"), "", "VAS_189_UpcomingOccurrences");
             var $occHint = $occSec.find(".js-hint");
             $body2.append($occSec);
 
@@ -3097,10 +3153,10 @@
                 '<div class="' + CLS + 'rec-stat"><div class="k js-k4"></div><div class="v js-rule"></div></div>' +
                 '</div>'
             );
-            $strip.find(".js-k1").text(lbl("VAS_189_DateLastRun", "Date last run"));
-            $strip.find(".js-k2").text(lbl("VAS_189_RemainingRuns", "Remaining runs"));
-            $strip.find(".js-k3").text(lbl("VAS_189_ScheduledValue", "Scheduled value"));
-            $strip.find(".js-k4").text(lbl("VAS_189_Recurrence", "Recurrence"));
+            $strip.find(".js-k1").text(lbl("VAS_189_DateLastRun", "Date last run")).attr("data-msgkey", "VAS_189_DateLastRun");
+            $strip.find(".js-k2").text(lbl("VAS_189_RemainingRuns", "Remaining runs")).attr("data-msgkey", "VAS_189_RemainingRuns");
+            $strip.find(".js-k3").text(lbl("VAS_189_ScheduledValue", "Scheduled value")).attr("data-msgkey", "VAS_189_ScheduledValue");
+            $strip.find(".js-k4").text(lbl("VAS_189_Recurrence", "Recurrence")).attr("data-msgkey", "VAS_189_Recurrence");
             // Date last run is the actual last successful execution - never Updated.
             $strip.find(".js-lastrun").text(rec.DateLastRun ? fmtDate(rec.DateLastRun) : "—");
             $body2.append($strip);
@@ -3122,12 +3178,12 @@
                 '</div>' +
                 '<div class="' + CLS + 'rec-pnote js-pnote"></div>'
             );
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c1").text(lbl("VAS_189_RunNo", "Run #"));
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c2").text(lbl("VAS_189_ExpectedDate", "Expected date"));
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c3").text(lbl("VAS_189_CreatedInvoiceNo", "Created invoice / Invoice no"));
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c4").text(lbl("VAS_189_Status", "Status"));
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c5").text(lbl("VAS_189_Currency", "Currency"));
-            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c6").text(lbl("VAS_189_DocumentAmount", "Document amount"));
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c1").text(lbl("VAS_189_RunNo", "Run #")).attr("data-msgkey", "VAS_189_RunNo");
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c2").text(lbl("VAS_189_ExpectedDate", "Expected date")).attr("data-msgkey", "VAS_189_ExpectedDate");
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c3").text(lbl("VAS_189_CreatedInvoiceNo", "Created invoice / Invoice no")).attr("data-msgkey", "VAS_189_CreatedInvoiceNo");
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c4").text(lbl("VAS_189_Status", "Status")).attr("data-msgkey", "VAS_189_Status");
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c5").text(lbl("VAS_189_Currency", "Currency")).attr("data-msgkey", "VAS_189_Currency");
+            $tbl.filter("." + CLS + "rec-tblwrap").find(".js-c6").text(lbl("VAS_189_DocumentAmount", "Document amount")).attr("data-msgkey", "VAS_189_DocumentAmount");
             $body2.append($tbl);
             $m.append($body2);
 
@@ -3144,11 +3200,11 @@
             $foot.find(".js-legend").html(
                 escapeHtml(lbl("VAS_189_RequiredLegendPre", "Fields marked")) +
                 ' <b>*</b> ' +
-                escapeHtml(lbl("VAS_189_RequiredLegendPost", "are required")));
-            $foot.find(".js-rec-cancel").text(lbl("VAS_189_Cancel", "Cancel"));
+                escapeHtml(lbl("VAS_189_RequiredLegendPost", "are required"))).attr("data-msgkey", "VAS_189_RequiredLegendPre, VAS_189_RequiredLegendPost");
+            $foot.find(".js-rec-cancel").text(lbl("VAS_189_Cancel", "Cancel")).attr("data-msgkey", "VAS_189_Cancel");
             $foot.find(".js-rec-save")
                 .append(RSVG.save)
-                .append($('<span></span>').text(lbl("VAS_189_SaveSchedule", "Save schedule")));
+                .append($('<span></span>').text(lbl("VAS_189_SaveSchedule", "Save schedule")).attr("data-msgkey", "VAS_189_SaveSchedule"));
             $m.append($foot);
 
             // Dialog-scoped busy overlay. The scrim sits at body level above the
@@ -3172,7 +3228,7 @@
             /* The unit beside the Frequency field follows the selected type. */
             function syncUnit() {
                 var t = recurType(stateR.token);
-                $unitLabel.text(lbl(t.unit, t.unitText));
+                $unitLabel.text(lbl(t.unit, t.unitText)).attr("data-msgkey", t.unit);
             }
 
             /* Rebuild the occurrence preview + the summary strip. Runs already
@@ -3190,16 +3246,16 @@
                 // Recurrence read-out is valid even without a date.
                 $schedRule.text(lbl("VAS_189_EveryN", "Every {0} {1}")
                     .replace("{0}", eff.freq)
-                    .replace("{1}", lbl(t.unit, t.unitText)));
+                    .replace("{1}", lbl(t.unit, t.unitText))).attr("data-msgkey", msgKeys("VAS_189_EveryN", t.unit));
                 $remaining.html(escapeHtml(String(Math.max(0, runsMax - runs.length))) +
-                    ' <small>' + escapeHtml(lbl("VAS_189_OfCount", "of {0}").replace("{0}", runsMax)) + '</small>');
+                    ' <small' + mk("VAS_189_OfCount") + '>' + escapeHtml(lbl("VAS_189_OfCount", "of {0}").replace("{0}", runsMax)) + '</small>');
                 $schedValue.html(escapeHtml(fmtAmountCur(rmeta.GrandTotal * runsMax, curSym, prec, rmeta.CurISO)) +
                     ' <small>' + escapeHtml(rmeta.CurISO || "") + '</small>');
 
                 if (!start) {
-                    $pnote.text(lbl("VAS_189_EnterNextRunDate", "Enter the next run date.")).addClass("err");
+                    $pnote.text(lbl("VAS_189_EnterNextRunDate", "Enter the next run date.")).attr("data-msgkey", "VAS_189_EnterNextRunDate").addClass("err");
                     $endsVal.text("—");
-                    $occHint.text("");
+                    $occHint.text("").removeAttr("data-msgkey");
                     return;
                 }
                 $pnote.removeClass("err");
@@ -3241,13 +3297,13 @@
                         }
                     } else {
                         $c3.append($('<span class="' + CLS + 'rec-tbc"></span>')
-                            .text(lbl("VAS_189_ToBeCreated", "To be created")));
+                            .text(lbl("VAS_189_ToBeCreated", "To be created")).attr("data-msgkey", "VAS_189_ToBeCreated"));
                     }
                     $r.append($c3);
 
                     $r.append($('<td></td>').append(done
-                        ? chip(lbl("VAS_189_Created", "Created"), "ok")
-                        : chip(lbl("VAS_189_Scheduled", "Scheduled"), "info")));
+                        ? chip(lbl("VAS_189_Created", "Created"), "ok", "VAS_189_Created")
+                        : chip(lbl("VAS_189_Scheduled", "Scheduled"), "info", "VAS_189_Scheduled")));
 
                     // Currency leads the amount so the figure sits at the row's end.
                     $r.append($('<td class="c-cur"></td>').text(done
@@ -3264,10 +3320,10 @@
                 }
 
                 $endsVal.html(escapeHtml(fmtDate(lastDate)) +
-                    ' <small>· ' + escapeHtml(lbl("VAS_189_AfterRun", "after run {0}").replace("{0}", runsMax)) + '</small>');
+                    ' <small' + mk("VAS_189_AfterRun") + '>· ' + escapeHtml(lbl("VAS_189_AfterRun", "after run {0}").replace("{0}", runsMax)) + '</small>');
                 $occHint.text(lbl("VAS_189_OccurrenceHint", "{0} invoice(s) · {1} each")
                     .replace("{0}", runsMax)
-                    .replace("{1}", fmtAmountCur(rmeta.GrandTotal, curSym, prec, rmeta.CurISO)));
+                    .replace("{1}", fmtAmountCur(rmeta.GrandTotal, curSym, prec, rmeta.CurISO))).attr("data-msgkey", "VAS_189_OccurrenceHint");
 
                 // Say plainly when the preview is truncated - never let a capped list
                 // read as the whole schedule.
@@ -3275,6 +3331,7 @@
                     ? lbl("VAS_189_ShowingNextOccurrences", "Showing the next {0} of {1} scheduled occurrences.")
                         .replace("{0}", shown).replace("{1}", runsMax)
                     : "");
+                if (runsMax > shown) { $pnote.attr("data-msgkey", "VAS_189_ShowingNextOccurrences"); } else { $pnote.removeAttr("data-msgkey"); }
             }
 
             function markDirty() { stateR.dirty = true; }

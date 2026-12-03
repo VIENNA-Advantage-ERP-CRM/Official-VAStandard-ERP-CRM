@@ -330,7 +330,7 @@
                 '</div>'
             );
 
-            $card.find('.vas-236-title').text(title).attr('title', title);
+            $card.find('.vas-236-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_236_ReceiptvsPayment');
 
             $subtitle = $card.find('.vas-236-subtitle');
             $periodBtn = $card.find('.vas-236-period');
@@ -369,7 +369,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_236_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_236_CouldntLoad', "Couldn't load"), 'VAS_236_CouldntLoad');
                         return;
                     }
 
@@ -393,7 +393,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_236_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_236_CouldntLoad', "Couldn't load"), 'VAS_236_CouldntLoad');
                 }
             });
         }
@@ -412,9 +412,10 @@
 
         /* A load failure takes the card over. A range with no movement does NOT - that is
            said inside the plot, so the header and its (zero) totals stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-236-body').addClass('vas-236-hidden');
             $state.removeClass('vas-236-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         /* "₹1.92Cr in · ₹1.54Cr out · +₹38.6L net" - the whole range in one line, so the
@@ -424,7 +425,8 @@
                 ' · ' + money(_totalPayments) + ' ' + label('VAS_236_Out', 'out') +
                 ' · ' + signedMoney(_totalNet) + ' ' + label('VAS_236_NetLower', 'net');
 
-            $subtitle.text(text).attr('title', text);
+            $subtitle.text(text).attr('title', text)
+                .attr('data-msgkey', msgKeys('VAS_236_In', 'VAS_236_Out', 'VAS_236_NetLower'));
         }
 
         /* The legend names the three series ONCE, above the plot - so no bar or marker
@@ -432,15 +434,15 @@
            because that is what it is on the chart. */
         function paintLegend() {
             $card.find('.vas-236-legend').html(
-                '<span class="vas-236-lg">' +
+                '<span class="vas-236-lg"' + mk('VAS_236_Receipts') + '>' +
                     '<span class="vas-236-sw vas-236-sw-r"></span>' +
                     escapeHtml(label('VAS_236_Receipts', 'Receipts')) +
                 '</span>' +
-                '<span class="vas-236-lg">' +
+                '<span class="vas-236-lg"' + mk('VAS_236_Payments') + '>' +
                     '<span class="vas-236-sw vas-236-sw-p"></span>' +
                     escapeHtml(label('VAS_236_Payments', 'Payments')) +
                 '</span>' +
-                '<span class="vas-236-lg">' +
+                '<span class="vas-236-lg"' + mk('VAS_236_Net') + '>' +
                     '<span class="vas-236-sw vas-236-sw-n"></span>' +
                     escapeHtml(label('VAS_236_Net', 'Net')) +
                 '</span>'
@@ -449,8 +451,24 @@
 
         function paintPeriodLabel() {
             var text = grainText(_grain) + ' · ' + rangeText(_range);
-            $periodBtn.find('.vas-236-period-label').text(text);
-            $periodBtn.attr('title', text);
+            var keys = msgKeys(grainMsg(_grain), rangeMsg(_range));
+            $periodBtn.find('.vas-236-period-label').text(text).attr('data-msgkey', keys);
+            $periodBtn.attr('title', text).attr('data-msgkey', keys);
+        }
+
+        /* The message keys behind grainText / rangeText, for data-msgkey. */
+        function grainMsg(key) {
+            for (var i = 0; i < GRAINS.length; i++) {
+                if (GRAINS[i].key === key) { return GRAINS[i].msg; }
+            }
+            return GRAINS[0].msg;
+        }
+
+        function rangeMsg(days) {
+            for (var i = 0; i < RANGES.length; i++) {
+                if (RANGES[i].days === days) { return RANGES[i].msg; }
+            }
+            return RANGES[1].msg;
         }
 
         function grainText(key) {
@@ -487,7 +505,7 @@
             if (w <= 0 || h <= 0) { return; }
 
             if (!_points || _points.length === 0) {
-                $plot.html('<div class="vas-236-empty">' +
+                $plot.html('<div class="vas-236-empty"' + mk('VAS_236_NoMovement') + '>' +
                     escapeHtml(label('VAS_236_NoMovement', 'No movement in this period')) + '</div>');
                 $axis.empty();
                 return;
@@ -587,14 +605,15 @@
                cannot escape the widget, and it reaches assistive tech. */
             for (var t = 0; t < n; t++) {
                 var hx = PAD_L + t * group;
-                svg += '<rect class="vas-236-hit" x="' + hx.toFixed(1) + '" y="' + PAD_T +
+                svg += '<rect class="vas-236-hit"' + mk('VAS_236_Receipts', 'VAS_236_Payments', 'VAS_236_Net') +
+                    ' x="' + hx.toFixed(1) + '" y="' + PAD_T +
                     '" width="' + group.toFixed(1) + '" height="' + plotH.toFixed(1) + '" fill="transparent">' +
                     '<title>' + escapeHtml(pointTooltip(_points[t])) + '</title>' +
                 '</rect>';
             }
 
             $plot.html('<svg class="vas-236-svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w +
-                '" height="' + h + '" role="img" aria-label="' +
+                '" height="' + h + '" role="img"' + mk('VAS_236_ReceiptvsPayment') + ' aria-label="' +
                 escapeHtml(label('VAS_236_ReceiptvsPayment', 'Receipts vs Payments Trend')) + '">' +
                 svg + '</svg>');
 
@@ -659,29 +678,29 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-236-pp-h">' +
+            var html = '<div class="vas-236-pp-h"' + mk('VAS_236_Grain') + '>' +
                 escapeHtml(label('VAS_236_Grain', 'Grain')) + '</div>';
 
             for (var i = 0; i < GRAINS.length; i++) {
                 html += optionHtml('data-grain="' + GRAINS[i].key + '"',
-                    label(GRAINS[i].msg, GRAINS[i].text), GRAINS[i].key === _grain);
+                    label(GRAINS[i].msg, GRAINS[i].text), GRAINS[i].key === _grain, GRAINS[i].msg);
             }
 
             html += '<div class="vas-236-pp-sep"></div>' +
-                '<div class="vas-236-pp-h">' + escapeHtml(label('VAS_236_Range', 'Range')) + '</div>';
+                '<div class="vas-236-pp-h"' + mk('VAS_236_Range') + '>' + escapeHtml(label('VAS_236_Range', 'Range')) + '</div>';
 
             for (var r = 0; r < RANGES.length; r++) {
                 html += optionHtml('data-range="' + RANGES[r].days + '"',
-                    label(RANGES[r].msg, RANGES[r].text), RANGES[r].days === _range);
+                    label(RANGES[r].msg, RANGES[r].text), RANGES[r].days === _range, RANGES[r].msg);
             }
 
             $picker.html(html);
         }
 
-        function optionHtml(attr, text, selected) {
+        function optionHtml(attr, text, selected, msgKey) {
             return '<button type="button" class="vas-236-pp-opt" role="option" ' + attr +
                     ' aria-selected="' + (selected ? 'true' : 'false') + '">' +
-                '<span class="vas-236-pp-name">' + escapeHtml(text) + '</span>' +
+                '<span class="vas-236-pp-name"' + mk(msgKey) + '>' + escapeHtml(text) + '</span>' +
                 '<span class="vas-236-pp-tick">' + ICONS.tick + '</span>' +
             '</button>';
         }
@@ -924,6 +943,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

@@ -82,6 +82,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoint returns a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -138,12 +142,12 @@
                (icon well + title/subtitle stack) on top, KPI value below. The meta
                line stays empty and collapsed unless the load fails. */
             $card = $(
-                '<div class="vas-219-card vas-widget-bg" role="group" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-219-card vas-widget-bg"' + mk("VAS_219_ActiveSetups") + ' role="group" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-219-top">' +
                 '<span class="vas-219-icon">' + ICON_RECURRING + '</span>' +
                 '<span class="vas-219-titles">' +
-                '<span class="vas-219-label">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-219-subtitle" title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-219-label"' + mk("VAS_219_ActiveSetups") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-219-subtitle"' + mk("VAS_219_WithRunsRemaining") + ' title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-219-value"><span class="vas-219-value-text">—</span></div>' +
@@ -205,14 +209,14 @@
             var text = formatCount(count);
             $valueEl.text(text).attr('title', text);
             $card.removeClass('vas-219-card-error');
-            $metaEl.text('').removeAttr('title');
+            $metaEl.text('').removeAttr('title').removeAttr('data-msgkey');
         }
 
         function setError() {
             $valueEl.text('—').removeAttr('title');
 
             var msg = label("VAS_219_CouldntLoad", "Couldn't load");
-            $metaEl.text(msg).attr('title', msg);
+            $metaEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_219_CouldntLoad");
             $card.addClass('vas-219-card-error');
         }
 

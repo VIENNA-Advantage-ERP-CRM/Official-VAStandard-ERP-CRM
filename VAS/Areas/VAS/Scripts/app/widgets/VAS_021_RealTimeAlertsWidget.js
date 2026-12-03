@@ -122,7 +122,7 @@
             var title = msg('VAS_021_RealTimeAlerts', 'Real-time Alerts');
             $container.html(
                 '<div class="vas-rtawdg-header">' +
-                    '<div class="vas-rtawdg-title">' +
+                    '<div class="vas-rtawdg-title"' + mk('VAS_021_RealTimeAlerts') + '>' +
                         '<svg class="vas-rtawdg-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                             '<circle cx="12" cy="12" r="10"></circle>' +
                             '<line x1="12" y1="8" x2="12" y2="12"></line>' +
@@ -135,11 +135,11 @@
                 '<div class="vas-rtawdg-footer">' +
                     '<span class="vas-rtawdg-foot-helper"></span>' +
                     '<div class="vas-rtawdg-pager">' +
-                        '<button type="button" class="vas-rtawdg-page-btn vas-rtawdg-page-prev" aria-label="' + rtaEsc(msg('VAS_Previous', 'Previous')) + '">' +
+                        '<button type="button" class="vas-rtawdg-page-btn vas-rtawdg-page-prev"' + mk('VAS_Previous') + ' aria-label="' + rtaEsc(msg('VAS_Previous', 'Previous')) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>' +
                         '</button>' +
                         '<span class="vas-rtawdg-page-text"></span>' +
-                        '<button type="button" class="vas-rtawdg-page-btn vas-rtawdg-page-next" aria-label="' + rtaEsc(msg('VAS_Next', 'Next')) + '">' +
+                        '<button type="button" class="vas-rtawdg-page-btn vas-rtawdg-page-next"' + mk('VAS_Next') + ' aria-label="' + rtaEsc(msg('VAS_Next', 'Next')) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
                         '</button>' +
                     '</div>' +
@@ -185,7 +185,7 @@
             var alerts = (data && data.Alerts) ? data.Alerts : [];
             if (alerts.length === 0) {
                 $list.html(
-                    '<div class="vas-rtawdg-empty">' +
+                    '<div class="vas-rtawdg-empty"' + mk('VAS_021_NoAlerts') + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">' +
                             '<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>' +
                         '</svg>' +
@@ -210,8 +210,8 @@
 
             var from = (pageNo - 1) * pageSize + 1;
             var to   = Math.min(pageNo * pageSize, totalCount);
-            $footHelper.text(msg('VAS_Showing', 'Showing') + ' ' + from + '–' + to + ' ' + msg('VAS_Of', 'of') + ' ' + totalCount);
-            $pageText.text(pageNo + ' ' + msg('VAS_Of', 'of') + ' ' + totalPages);
+            $footHelper.text(msg('VAS_Showing', 'Showing') + ' ' + from + '–' + to + ' ' + msg('VAS_Of', 'of') + ' ' + totalCount).attr('data-msgkey', msgKeys('VAS_Showing', 'VAS_Of'));
+            $pageText.text(pageNo + ' ' + msg('VAS_Of', 'of') + ' ' + totalPages).attr('data-msgkey', 'VAS_Of');
 
             $prevBtn.prop('disabled', pageNo <= 1).toggleClass('vas-rtawdg-page-dis', pageNo <= 1);
             $nextBtn.prop('disabled', pageNo >= totalPages).toggleClass('vas-rtawdg-page-dis', pageNo >= totalPages);
@@ -300,6 +300,10 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + rtaEsc(keys) + '"' : ""; }
 
         function createBusyIndicator() {
             $bsyDiv = $('<div class="vis-busyindicatorouterwrap vas-widget-busy-wrap"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>');

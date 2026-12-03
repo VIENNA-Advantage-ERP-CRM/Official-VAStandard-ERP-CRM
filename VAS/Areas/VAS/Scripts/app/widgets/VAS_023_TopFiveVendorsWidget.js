@@ -145,7 +145,7 @@
 
             var headerHtml =
                 '<div class="vas-t5vwdg-header">' +
-                    '<div class="vas-t5vwdg-title">' +
+                    '<div class="vas-t5vwdg-title"' + mk('VAS_023_Top5VendorsBySpend') + '>' +
                         '<svg class="vas-t5vwdg-title-icon" viewBox="0 0 24 24" fill="none"' +
                             ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                             '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/>' +
@@ -159,7 +159,7 @@
                list, divider and donut entirely. */
             if (!vendors.length) {
                 $container.html(headerHtml +
-                    '<div class="vas-t5vwdg-nodata">' + t5vEsc(msg('VIS_NoDataFound', 'No Data Found')) + '</div>');
+                    '<div class="vas-t5vwdg-nodata"' + mk('VIS_NoDataFound') + '>' + t5vEsc(msg('VIS_NoDataFound', 'No Data Found')) + '</div>');
                 return;
             }
 
@@ -187,7 +187,7 @@
             html +=
                 '</div>' +
                 '<div class="vas-t5vwdg-divider"></div>' +
-                '<div class="vas-t5vwdg-chart-header">' +
+                '<div class="vas-t5vwdg-chart-header"' + mk('VAS_023_VendorSpendDist') + '>' +
                     '<svg class="vas-t5vwdg-chart-icon" viewBox="0 0 24 24" fill="none"' +
                         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                         '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' +
@@ -318,6 +318,10 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + t5vEsc(keys) + '"' : ""; }
 
         /* Compact amount (Indian vs international per base-currency ISO) as plain text;
            the browser culture places the currency sign and the minus

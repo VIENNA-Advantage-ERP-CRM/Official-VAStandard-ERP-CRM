@@ -72,6 +72,7 @@
  *                  17 | Previous                      | VAS_238_Prev
  *                  18 | Next                          | VAS_238_Next
  *                  19 | Couldn't load                 | VAS_238_CouldntLoad
+ *                  20 | d (day suffix of the age chip)| VAS_238_DaySuffix
  *
  * Chronological development:
  *   VAI154         Created  Date 2026-09-03
@@ -303,9 +304,9 @@
                 '</div>'
             );
 
-            $card.find('.vas-238-title').text(title).attr('title', title);
-            $card.find('.vas-238-subtitle').text(subtitle).attr('title', subtitle);
-            $card.find('.vas-238-body').attr('aria-label', title);
+            $card.find('.vas-238-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_238_UnreconciledBankLine');
+            $card.find('.vas-238-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_238_UnreconciledHint');
+            $card.find('.vas-238-body').attr('aria-label', title).attr('data-msgkey', 'VAS_238_UnreconciledBankLine');
 
             $acctBtn = $card.find('.vas-238-acct');
             $list = $card.find('.vas-238-list');
@@ -363,7 +364,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_238_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_238_CouldntLoad', "Couldn't load"), 'VAS_238_CouldntLoad');
                         return;
                     }
 
@@ -387,7 +388,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_238_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_238_CouldntLoad', "Couldn't load"), 'VAS_238_CouldntLoad');
                 }
             });
         }
@@ -406,15 +407,29 @@
 
         /* A load failure takes the card over. Having nothing unreconciled does NOT - that
            is handled inside the list, so the header and the column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-238-body').addClass('vas-238-hidden');
             $state.removeClass('vas-238-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         function paintAccountLabel() {
             var text = accountNameOf(_accountId);
-            $acctBtn.find('.vas-238-acct-label').text(text);
-            $acctBtn.attr('title', label('VAS_238_BankAccountFilter', 'Bank account') + ': ' + text);
+            var nameKey = accountNameKeyOf(_accountId);
+            var $lbl = $acctBtn.find('.vas-238-acct-label').text(text);
+            if (nameKey) { $lbl.attr('data-msgkey', nameKey); } else { $lbl.removeAttr('data-msgkey'); }
+            $acctBtn.attr('title', label('VAS_238_BankAccountFilter', 'Bank account') + ': ' + text)
+                .attr('data-msgkey', msgKeys('VAS_238_BankAccountFilter', nameKey));
+        }
+
+        /* The message key accountNameOf used, or '' when it returned an account's own name. */
+        function accountNameKeyOf(id) {
+            if (id > 0) {
+                for (var i = 0; i < _accounts.length; i++) {
+                    if (Number(_accounts[i].C_BankAccount_ID) === id) { return ''; }
+                }
+            }
+            return 'VAS_238_AllAccounts';
         }
 
         /* 0 is "All accounts" - the absence of a filter. An id no longer in the list (an
@@ -438,14 +453,14 @@
            every label would sit over the wrong column. */
         function paintHead() {
             $card.find('.vas-238-ghead').html(
-                '<span role="columnheader">' + escapeHtml(label('VAS_238_Date', 'Date')) + '</span>' +
-                '<span role="columnheader">' +
+                '<span role="columnheader"' + mk('VAS_238_Date') + '>' + escapeHtml(label('VAS_238_Date', 'Date')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_238_BankAccount') + '>' +
                     escapeHtml(label('VAS_238_BankAccount', 'Bank Account')) + '</span>' +
-                '<span role="columnheader">' + escapeHtml(label('VAS_238_Narration', 'Narration')) + '</span>' +
-                '<span role="columnheader">' + escapeHtml(label('VAS_238_Age', 'Age')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_238_Narration') + '>' + escapeHtml(label('VAS_238_Narration', 'Narration')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_238_Age') + '>' + escapeHtml(label('VAS_238_Age', 'Age')) + '</span>' +
                 /* Amount is last and right-aligned - the row's conclusion, and the only
                    column a reader scans vertically. */
-                '<span class="vas-238-num" role="columnheader">' +
+                '<span class="vas-238-num" role="columnheader"' + mk('VAS_238_Amount') + '>' +
                     escapeHtml(label('VAS_238_Amount', 'Amount')) + '</span>'
             );
         }
@@ -457,7 +472,7 @@
             if (!_rows || _rows.length === 0) {
                 /* Nothing outstanding is GOOD news, not an error - and with no rows there
                    is nothing to page, so the footer goes too. */
-                $list.html('<div class="vas-238-empty">' +
+                $list.html('<div class="vas-238-empty"' + mk('VAS_238_NothingOpen') + '>' +
                     escapeHtml(label('VAS_238_NothingOpen', 'Nothing unreconciled')) + '</div>');
                 $foot.empty();
                 return;
@@ -487,7 +502,8 @@
                 : (age <= AGE_AMBER_MAX ? 'vas-238-chip-amber' : 'vas-238-chip-red');
 
             /* Column order: Date, Bank Account, Narration, Age, Amount. */
-            return '<div class="vas-238-brow vas-238-row" role="row" ' +
+            return '<div class="vas-238-brow vas-238-row" role="row"' +
+                        mk('VAS_238_DaysOld', 'VAS_238_Amount') + ' ' +
                         'title="' + escapeHtml(rowTooltip(item)) + '">' +
                 '<div class="vas-238-date" role="cell">' +
                     escapeHtml(formatDate(item.LineDate)) + '</div>' +
@@ -495,7 +511,7 @@
                     escapeHtml(item.BankAccount || '—') + '</div>' +
                 '<div class="vas-238-narr" role="cell">' + narrationHtml(item) + '</div>' +
                 '<div class="vas-238-agecell" role="cell">' +
-                    '<span class="vas-238-chip ' + ageCls + '">' + age + 'd</span>' +
+                    '<span class="vas-238-chip ' + ageCls + '"' + mk('VAS_238_DaySuffix') + '>' + age + escapeHtml(label('VAS_238_DaySuffix', 'd')) + '</span>' +
                 '</div>' +
                 '<div class="vas-238-amt vas-238-num' + amtCls + '" role="cell">' +
                     escapeHtml(signedAmount(item, amount)) + '</div>' +
@@ -561,13 +577,13 @@
 
             $foot.html(
                 '<div class="vas-238-pager">' +
-                    '<span class="vas-238-pager-info">' + escapeHtml(showing) + '</span>' +
+                    '<span class="vas-238-pager-info"' + mk('VAS_238_Showing', 'VAS_238_Of') + '>' + escapeHtml(showing) + '</span>' +
                     '<div class="vas-238-pager-nav">' +
-                        '<button type="button" class="vas-238-pgbtn vas-238-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-238-pgbtn vas-238-pg-prev"' + mk('VAS_238_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_238_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-238-pager-label">' + _page + ' ' +
+                        '<span class="vas-238-pager-label"' + mk('VAS_238_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_238_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-238-pgbtn vas-238-pg-next" aria-label="' +
+                        '<button type="button" class="vas-238-pgbtn vas-238-pg-next"' + mk('VAS_238_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_238_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -638,7 +654,7 @@
         /* Bank account picker - anchored under the pill, on <body>      */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-238-pp vas-238-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-238-pp vas-238-hidden" role="listbox"' + mk('VAS_238_BankAccountFilter') + ' aria-label="' +
                 escapeHtml(label('VAS_238_BankAccountFilter', 'Bank account')) + '"></div>');
             $('body').append($picker);
 
@@ -650,14 +666,14 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-238-pp-h">' +
+            var html = '<div class="vas-238-pp-h"' + mk('VAS_238_BankAccountFilter') + '>' +
                 escapeHtml(label('VAS_238_BankAccountFilter', 'Bank account')) + '</div>';
 
             /* "All accounts" leads the list - it is the default and the way back to it. */
-            html += optionHtml(0, label('VAS_238_AllAccounts', 'All accounts'));
+            html += optionHtml(0, label('VAS_238_AllAccounts', 'All accounts'), 'VAS_238_AllAccounts');
 
             if (_accounts.length === 0) {
-                html += '<div class="vas-238-pp-empty">' +
+                html += '<div class="vas-238-pp-empty"' + mk('VAS_238_NoAccounts') + '>' +
                     escapeHtml(label('VAS_238_NoAccounts', 'No bank accounts available')) + '</div>';
             }
 
@@ -669,12 +685,12 @@
             $picker.html(html);
         }
 
-        function optionHtml(id, text) {
+        function optionHtml(id, text, msgKey) {
             var selected = id === _accountId;
 
             return '<button type="button" class="vas-238-pp-opt" role="option" data-id="' + id +
                     '" aria-selected="' + (selected ? 'true' : 'false') + '">' +
-                '<span class="vas-238-pp-name" title="' + escapeHtml(text) + '">' +
+                '<span class="vas-238-pp-name"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' +
                     escapeHtml(text) + '</span>' +
                 '<span class="vas-238-pp-tick">' + ICONS.tick + '</span>' +
             '</button>';
@@ -891,6 +907,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

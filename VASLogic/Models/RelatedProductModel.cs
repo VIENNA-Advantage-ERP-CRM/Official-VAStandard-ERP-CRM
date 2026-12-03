@@ -99,7 +99,9 @@ namespace VIS.Models
             // Only the parameters actually used: a null entry makes ExecuteDataset fail when no type is selected
             List<SqlParameter> param = new List<SqlParameter>();
             // P.Name is the related product itself; R.Name is the name of the relation (shown as a second line)
-            string sql = @"SELECT P.M_Product_ID, " + (C_UOM_ID > 0 ? C_UOM_ID.ToString() : "P.C_UOM_ID") + @" AS C_UOM_ID, P.Value, P.Name AS ProductName, R.Name AS RelationName, 1 AS QtyEntered,
+            // VAI147 27 Nov 2026 - an accessory (type C) brings its qty per main unit (related row Quantity); the pop-up multiplies it by the main qty
+            string sql = @"SELECT P.M_Product_ID, " + (C_UOM_ID > 0 ? C_UOM_ID.ToString() : "P.C_UOM_ID") + @" AS C_UOM_ID, P.Value, P.Name AS ProductName, R.Name AS RelationName,
+                    CASE WHEN R.RelatedProductType='C' AND R.Quantity > 0 THEN R.Quantity ELSE 1 END AS QtyEntered,
                     R.RelatedProductType, (SELECT Name FROM AD_Ref_List WHERE AD_Reference_ID=(SELECT AD_Reference_ID FROM AD_Reference WHERE Name='M_RelatedProduct Type')
                     AND Value = R.RelatedProductType) AS RelatedType,
                     BOMPRICELISTUOM(P.M_PRODUCT_ID, PR.M_PRICELIST_VERSION_ID, PR.M_ATTRIBUTESETINSTANCE_ID, PR.C_UOM_ID) AS PriceList,
@@ -251,10 +253,13 @@ namespace VIS.Models
             LineNo = Util.GetValueOfInt(DB.ExecuteScalar("SELECT MAX(Line) FROM C_OrderLine WHERE C_Order_ID=" + Record_ID));
             MOrder PO = new MOrder(ctx, Record_ID, null);
             TotalCount = ReqLines.Count;
+            // VAI147 27 Nov 2026 - main product line saved in this run; accessory lines (type C) are linked to it
+            int mainLineId = 0;
             for (int i = 0; i < ReqLines.Count; i++)
             {
                 LineNo += 10;
                 POLine = new MOrderLine(PO);
+                SetMainOrderLine(POLine, ReqLines[i], mainLineId);
                 POLine.SetM_Product_ID(ReqLines[i].Product_ID);
                 POLine.SetM_AttributeSetInstance_ID(ReqLines[i].AttributeSetInstance_ID);
                 POLine.SetC_UOM_ID(ReqLines[i].UOM_ID);
@@ -271,6 +276,11 @@ namespace VIS.Models
                 if (POLine.Save())
                 {
                     SavedCount++;
+                    if (ReqLines[i].IsMain)
+                    {
+                        mainLineId = POLine.GetC_OrderLine_ID();
+                        result.MainOrderLine_ID = mainLineId;
+                    }
                 }
                 else
                 {
@@ -279,6 +289,26 @@ namespace VIS.Models
             }
             SetResultMessage(ctx, result, SavedCount, TotalCount);
             return result;
+        }
+
+        /// <summary>
+        /// VAI147 27 Nov 2026 - Sets Main order line on an accessory line (type C): the line given by the pop-up
+        /// (main line saved in an earlier run), otherwise the main line saved in this run
+        /// </summary>
+        /// <param name="line">New order line</param>
+        /// <param name="req">Requested line</param>
+        /// <param name="mainLineId">Main line saved in this run, 0 when none</param>
+        private void SetMainOrderLine(MOrderLine line, RelatedProductData req, int mainLineId)
+        {
+            if (req.IsMain || !"C".Equals(req.RelatedProductType) || line.Get_ColumnIndex("VAS_MainOrderLine_ID") < 0)
+            {
+                return;
+            }
+            int linkTo = req.MainOrderLine_ID > 0 ? req.MainOrderLine_ID : mainLineId;
+            if (linkTo > 0)
+            {
+                line.Set_Value("VAS_MainOrderLine_ID", linkTo);
+            }
         }
 
         /// <summary>
@@ -399,6 +429,8 @@ namespace VIS.Models
         public int Total { get; set; }
         public string Message { get; set; }
         public List<RelatedLineError> Errors { get; set; } = new List<RelatedLineError>();
+        /// <summary>VAI147 27 Nov 2026 - main product line saved in this run (0 when none), for a retry of failed accessory lines</summary>
+        public int MainOrderLine_ID { get; set; }
     }
 
     /// <summary>
@@ -432,5 +464,9 @@ namespace VIS.Models
         public decimal QtyEntered { get; set; }
         public decimal PriceStd { get; set; }
         public decimal PriceList { get; set; }
+        /// <summary>VAI147 27 Nov 2026 - the main product of the pop-up</summary>
+        public bool IsMain { get; set; }
+        /// <summary>VAI147 27 Nov 2026 - main line of an accessory when the main line was saved in an earlier run</summary>
+        public int MainOrderLine_ID { get; set; }
     }
 }

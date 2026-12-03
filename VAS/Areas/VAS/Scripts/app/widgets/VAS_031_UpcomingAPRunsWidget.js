@@ -117,6 +117,31 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
+        /* Key shown by getResponseMessage (empty when the server sent plain text). */
+        function getResponseMessageKey(response, fallbackKey) {
+            if (!response) { return fallbackKey; }
+            var key = response.errorKey || response.messageKey;
+            if (key) { return key; }
+            return (response.error || response.errorText || response.message) ? '' : fallbackKey;
+        }
+
+        /* Key shown by getAjaxErrorMessage. */
+        function getAjaxErrorMessageKey(xhr, fallbackKey) {
+            if (!xhr) { return fallbackKey; }
+            var response = normalizeResponse(xhr.responseText);
+            if (!response) { return fallbackKey; }
+            return getResponseMessageKey(response, fallbackKey);
+        }
+
+        /* Key shown by getInvoiceLabel. */
+        function getInvoiceLabelKey(count) {
+            return Number(count) === 1 ? 'VAS_031_MessageInvoice' : 'VAS_031_MessageInvoices';
+        }
+
         function escapeHtml(value) {
             return String(
                 value == null
@@ -558,11 +583,13 @@
 
         function showState(
             show,
-            message
+            message,
+            messageKey
         ) {
             if ($state) {
                 $state
                     .text(message || '')
+                    .attr('data-msgkey', messageKey || null)
                     .toggleClass(
                         'is-visible',
                         !!show
@@ -593,7 +620,8 @@
                 lbl(
                     'VAS_031_MessageNoData',
                     'No Data'
-                )
+                ),
+                'VAS_031_MessageNoData'
             );
         }
 
@@ -923,11 +951,17 @@
             return html;
         }
 
+        /* fieldHtml with the label's message key (for data-msgkey). */
+        function fieldHtmlK(labelKey, label, controlHtml, prefilled, extraAttributes) {
+            return fieldHtml(label, controlHtml, prefilled, extraAttributes, labelKey);
+        }
+
         function fieldHtml(
             label,
             controlHtml,
             prefilled,
-            extraAttributes
+            extraAttributes,
+            labelKey
         ) {
             return (
                 '<div class="vas-upcoming-ap-runs-field' +
@@ -944,13 +978,13 @@
                 ) +
                 '>' +
 
-                '<div class="vas-upcoming-ap-runs-field-label">' +
+                '<div class="vas-upcoming-ap-runs-field-label"' + mk(labelKey) + '>' +
 
                 escapeHtml(label) +
 
                 (
                     prefilled
-                        ? '<span>' +
+                        ? '<span' + mk('VAS_031_MessagePrefilled') + '>' +
                         escapeHtml(
                             lbl(
                                 'VAS_031_MessagePrefilled',
@@ -1100,13 +1134,15 @@
                 '<div class="vas-upcoming-ap-runs-run-title">'
             )
                 .text(titleText)
-                .attr('title', titleText);
+                .attr('title', titleText)
+                .attr('data-msgkey', run.paymentMethodName ? null : 'VAS_031_MessageNotSpecified');
 
             $meta = $(
                 '<div class="vas-upcoming-ap-runs-meta">'
             )
                 .text(metaText)
-                .attr('title', metaText);
+                .attr('title', metaText)
+                .attr('data-msgkey', getInvoiceLabelKey(paymentCount));
 
             $amount = $(
                 '<span class="vas-upcoming-ap-runs-amount">'
@@ -1117,7 +1153,7 @@
             $payButton = $(
                 '<button ' +
                 'type="button" ' +
-                'class="vas-upcoming-ap-runs-pay-btn">' +
+                'class="vas-upcoming-ap-runs-pay-btn"' + mk('VAS_031_MessagePay') + '>' +
 
                 escapeHtml(
                     lbl(
@@ -1420,7 +1456,7 @@
                         ' ' +
                         count
                         : ''
-                );
+                ).attr('data-msgkey', count > 0 ? msgKeys('VAS_031_MessageShowing', 'VAS_Of') : null);
             }
 
             /* A single page still says where you are: blanking the indicator
@@ -1436,7 +1472,7 @@
                 ) +
                 ' ' +
                 Math.max(1, totalPages)
-            );
+            ).attr('data-msgkey', 'VAS_Of');
 
             $pagerPrev.prop(
                 'disabled',
@@ -1598,7 +1634,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load data'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         return;
@@ -1620,7 +1657,8 @@
                                 'VAS_ErrorLoading',
                                 'Could not load data'
                             )
-                        )
+                        ),
+                        getAjaxErrorMessageKey(xhr, 'VAS_ErrorLoading')
                     );
                 },
 
@@ -1673,11 +1711,11 @@
                             'VAS_031_MessageSavePayment',
                             'Save payment'
                         )
-                );
+                ).attr('data-msgkey', saving ? 'VAS_031_MessageSaving' : 'VAS_031_MessageSavePayment');
             }
         }
 
-        function showPayError(message) {
+        function showPayError(message, messageKey) {
             if (!$payDialogNotice) {
                 return;
             }
@@ -1692,7 +1730,8 @@
                         'VAS_ErrorLoading',
                         'Could not load data'
                     )
-                );
+                )
+                .attr('data-msgkey', (message ? messageKey : 'VAS_ErrorLoading') || null);
         }
 
         function ensurePopupLookups(
@@ -1753,7 +1792,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load lookup data.'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         callback(false);
@@ -1775,7 +1815,8 @@
                                 'VAS_ErrorLoading',
                                 'Could not load lookup data.'
                             )
-                        )
+                        ),
+                        getAjaxErrorMessageKey(xhr, 'VAS_ErrorLoading')
                     );
 
                     callback(false);
@@ -1831,7 +1872,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load lookup data.'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         callback(false);
@@ -1883,7 +1925,8 @@
                                 'VAS_ErrorLoading',
                                 'Could not load lookup data.'
                             )
-                        )
+                        ),
+                        getAjaxErrorMessageKey(xhr, 'VAS_ErrorLoading')
                     );
 
                     callback(false);
@@ -2747,7 +2790,8 @@
                     lbl(
                         'NoCurrencyConversion',
                         'No currency conversion found.'
-                    )
+                    ),
+                    'NoCurrencyConversion'
                 );
 
                 getPayField('discountAmt').val('');
@@ -2794,7 +2838,8 @@
                     lbl(
                         'NoCurrencyConversion',
                         'No currency conversion found.'
-                    )
+                    ),
+                    'NoCurrencyConversion'
                 );
                 return;
             }
@@ -2860,7 +2905,8 @@
                     lbl(
                         'NoCurrencyConversion',
                         'No currency conversion found.'
-                    )
+                    ),
+                    'NoCurrencyConversion'
                 );
                 return;
             }
@@ -2931,7 +2977,8 @@
                     lbl(
                         'NoCurrencyConversion',
                         'No currency conversion found.'
-                    )
+                    ),
+                    'NoCurrencyConversion'
                 );
                 return;
             }
@@ -3142,7 +3189,7 @@
                  Description                             (full width, editable)
             */
             html =
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageOrganization',
                     lbl(
                         'VAS_031_MessageOrganization',
                         'Organization'
@@ -3158,7 +3205,7 @@
                     true
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageDocumentType',
                     lbl(
                         'VAS_031_MessageDocumentType',
                         'Document Type'
@@ -3174,7 +3221,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageBankAccount',
                     lbl(
                         'VAS_031_MessageBankAccount',
                         'Bank Account'
@@ -3190,7 +3237,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageVendor',
                     lbl(
                         'VAS_031_MessageVendor',
                         'Vendor'
@@ -3206,7 +3253,7 @@
                     true
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageInvoice',
                     lbl(
                         'VAS_031_MessageInvoice',
                         'Invoice'
@@ -3227,7 +3274,7 @@
                     true
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageTransactionDate',
                     lbl(
                         'VAS_031_MessageTransactionDate',
                         'Transaction Date'
@@ -3250,7 +3297,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_PaymentCurrency',
                     lbl(
                         'VAS_PaymentCurrency',
                         'Currency'
@@ -3266,7 +3313,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageCurrencyType',
                     lbl(
                         'VAS_031_MessageCurrencyType',
                         'Currency Type'
@@ -3282,7 +3329,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessagePaymentMethod',
                     lbl(
                         'VAS_031_MessagePaymentMethod',
                         'Payment Method'
@@ -3298,7 +3345,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessagePaymentAmount',
                     lbl(
                         'VAS_031_MessagePaymentAmount',
                         'Payment Amount'
@@ -3322,7 +3369,7 @@
                     true
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('DiscountAmt',
                     lbl(
                         'DiscountAmt',
                         'Discount'
@@ -3345,7 +3392,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('WriteOffAmt',
                     lbl(
                         'WriteOffAmt',
                         'Write Off Amount'
@@ -3368,7 +3415,7 @@
                     false
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageCheckNo',
                     lbl(
                         'VAS_031_MessageCheckNo',
                         'Check No.'
@@ -3386,7 +3433,7 @@
                     'data-check-field="true" style="display:none;"'
                 ) +
 
-                fieldHtml(
+                fieldHtmlK('VAS_031_MessageCheckDate',
                     lbl(
                         'VAS_031_MessageCheckDate',
                         'Check Date'
@@ -3409,7 +3456,7 @@
                 /* Description is user-editable: it is posted as paymentDescription
                    and written to C_Payment.Description on save, so it is neither
                    read-only nor flagged as prefilled. */
-                fieldHtml(
+                fieldHtmlK('Description',
                     lbl(
                         'Description',
                         'Description'
@@ -3626,7 +3673,8 @@
                             'Review and save.'
                         )
                     )
-                );
+                )
+                .attr('data-msgkey', msgKeys('VAS_031_MessagePrefilledForInvoice', 'VAS_031_MessageReviewAndSave'));
         }
         function loadRunInvoiceDetails(run) {
             var cBPartnerId = Number(
@@ -3642,7 +3690,8 @@
                     lbl(
                         'VAS_031_BusinessPartnerRequired',
                         'Business partner is required.'
-                    )
+                    ),
+                    'VAS_031_BusinessPartnerRequired'
                 );
 
                 setPayDialogBusy(
@@ -3708,7 +3757,8 @@
                                     'VAS_ErrorLoading',
                                     'Could not load invoice details.'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_ErrorLoading')
                         );
 
                         return;
@@ -3723,7 +3773,8 @@
                             lbl(
                                 'VAS_031_MessageNoData',
                                 'No Data'
-                            )
+                            ),
+                            'VAS_031_MessageNoData'
                         );
 
                         return;
@@ -3742,7 +3793,8 @@
                                 'VAS_ErrorLoading',
                                 'Could not load invoice details.'
                             )
-                        )
+                        ),
+                        getAjaxErrorMessageKey(xhr, 'VAS_ErrorLoading')
                     );
                 },
 
@@ -3772,7 +3824,7 @@
                     'VAS_031_MessageCreatePayment',
                     'Create Payment'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_031_MessageCreatePayment');
 
             $payDialogSub.text(
                 lbl(
@@ -3787,7 +3839,7 @@
                         'Not Specified'
                     )
                 )
-            );
+            ).attr('data-msgkey', msgKeys('VAS_031_PrefilledFromUpcoming', run.paymentMethodName ? '' : 'VAS_031_MessageNotSpecified'));
 
             $payDialogNotice
                 .removeClass(
@@ -3798,7 +3850,8 @@
                         'VAS_031_MessageLoadingDetails',
                         'Loading invoice details'
                     )
-                );
+                )
+                .attr('data-msgkey', 'VAS_031_MessageLoadingDetails');
 
             $invoiceList.empty();
             $payDialogGrid.empty();
@@ -3864,7 +3917,8 @@
                 .removeClass(
                     'vas-upcoming-ap-runs-pay-error'
                 )
-                .text('');
+                .text('')
+                .removeAttr('data-msgkey');
 
             $('body').removeClass(
                 'vas-upcoming-ap-runs-body-lock'
@@ -3938,7 +3992,8 @@
                     lbl(
                         'VAS_031_MessageInvoiceRequired',
                         'Select an invoice.'
-                    )
+                    ),
+                    'VAS_031_MessageInvoiceRequired'
                 );
 
                 return null;
@@ -4056,7 +4111,8 @@
                     lbl(
                         'VAS_031_SourceInvoiceRequired',
                         'Source invoice is required.'
-                    )
+                    ),
+                    'VAS_031_SourceInvoiceRequired'
                 );
 
                 return null;
@@ -4067,7 +4123,8 @@
                     lbl(
                         'VAS_031_InvoicePayScheduleRequired',
                         'Invoice payment schedule is required.'
-                    )
+                    ),
+                    'VAS_031_InvoicePayScheduleRequired'
                 );
 
                 return null;
@@ -4078,7 +4135,8 @@
                     lbl(
                         'VAS_031_OrganizationRequired',
                         'Organization is required.'
-                    )
+                    ),
+                    'VAS_031_OrganizationRequired'
                 );
 
                 return null;
@@ -4089,7 +4147,8 @@
                     lbl(
                         'VAS_031_MessageBankAccountRequired',
                         'Bank account is required.'
-                    )
+                    ),
+                    'VAS_031_MessageBankAccountRequired'
                 );
 
                 return null;
@@ -4100,7 +4159,8 @@
                     lbl(
                         'VAS_031_MessageVendorRequired',
                         'Vendor is required.'
-                    )
+                    ),
+                    'VAS_031_MessageVendorRequired'
                 );
 
                 return null;
@@ -4111,7 +4171,8 @@
                     lbl(
                         'VAS_031_MessageCurrencyRequired',
                         'Currency is required.'
-                    )
+                    ),
+                    'VAS_031_MessageCurrencyRequired'
                 );
 
                 return null;
@@ -4122,7 +4183,8 @@
                     lbl(
                         'VAS_031_ConversionTypeRequired',
                         'Currency type is required.'
-                    )
+                    ),
+                    'VAS_031_ConversionTypeRequired'
                 );
 
                 return null;
@@ -4133,7 +4195,8 @@
                     lbl(
                         'VAS_031_DocumentTypeRequired',
                         'Document type is required.'
-                    )
+                    ),
+                    'VAS_031_DocumentTypeRequired'
                 );
 
                 return null;
@@ -4144,7 +4207,8 @@
                     lbl(
                         'VAS_031_PaymentMethodRequired',
                         'Payment method is required.'
-                    )
+                    ),
+                    'VAS_031_PaymentMethodRequired'
                 );
 
                 return null;
@@ -4162,7 +4226,8 @@
                         lbl(
                             'VAS_031_MessageCheckNoRequired',
                             'Check number is required.'
-                        )
+                        ),
+                        'VAS_031_MessageCheckNoRequired'
                     );
 
                     return null;
@@ -4173,7 +4238,8 @@
                         lbl(
                             'VAS_031_MessageCheckDateRequired',
                             'Check date is required.'
-                        )
+                        ),
+                        'VAS_031_MessageCheckDateRequired'
                     );
 
                     return null;
@@ -4189,7 +4255,8 @@
                     lbl(
                         'VAS_031_TransactionDateRequired',
                         'Transaction date is required.'
-                    )
+                    ),
+                    'VAS_031_TransactionDateRequired'
                 );
 
                 return null;
@@ -4200,7 +4267,8 @@
                     lbl(
                         'VAS_031_MessageDiscountInvalid',
                         'Discount amount must be a number.'
-                    )
+                    ),
+                    'VAS_031_MessageDiscountInvalid'
                 );
 
                 return null;
@@ -4219,7 +4287,8 @@
                     lbl(
                         'VAS_031_PaymentAmountRequired',
                         'Payment amount must not be zero.'
-                    )
+                    ),
+                    'VAS_031_PaymentAmountRequired'
                 );
 
                 return null;
@@ -4245,7 +4314,8 @@
                     lbl(
                         'VAS_031_PaymentExceedsOpenAmount',
                         'Payment amount and discount exceed invoice open amount.'
-                    )
+                    ),
+                    'VAS_031_PaymentExceedsOpenAmount'
                 );
 
                 return null;
@@ -4305,7 +4375,8 @@
                                     'VAS_031_CouldNotSaveAPPayment',
                                     'Could not save AP payment.'
                                 )
-                            )
+                            ),
+                            getResponseMessageKey(data, 'VAS_031_CouldNotSaveAPPayment')
                         );
 
                         return;
@@ -4362,7 +4433,8 @@
                                 'VAS_031_CouldNotSaveAPPayment',
                                 'Could not save AP payment.'
                             )
-                        )
+                        ),
+                        getAjaxErrorMessageKey(xhr, 'VAS_031_CouldNotSaveAPPayment')
                     );
                 },
 
@@ -4406,7 +4478,7 @@
 
                 '<button ' +
                 'type="button" ' +
-                'class="vas-upcoming-ap-runs-pay-close" ' +
+                'class="vas-upcoming-ap-runs-pay-close"' + mk('VAS_Close') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(
@@ -4424,7 +4496,7 @@
 
                 '<section class="vas-upcoming-ap-runs-invoice-panel">' +
 
-                '<div class="vas-upcoming-ap-runs-invoice-list-title">' +
+                '<div class="vas-upcoming-ap-runs-invoice-list-title"' + mk('VAS_031_MessageInvoices') + '>' +
 
                 escapeHtml(
                     lbl(
@@ -4451,7 +4523,7 @@
 
                 '<button ' +
                 'type="button" ' +
-                'class="vas-upcoming-ap-runs-pay-cancel">' +
+                'class="vas-upcoming-ap-runs-pay-cancel"' + mk('VAS_031_Cancel') + '>' +
 
                 escapeHtml(
                     lbl(
@@ -4466,7 +4538,7 @@
                 'type="button" ' +
                 'class="vas-upcoming-ap-runs-pay-save">' +
 
-                '<span class="vas-upcoming-ap-runs-pay-save-label">' +
+                '<span class="vas-upcoming-ap-runs-pay-save-label"' + mk('VAS_031_MessageSavePayment') + '>' +
 
                 escapeHtml(
                     lbl(
@@ -4614,7 +4686,7 @@
                     'VAS_031_MessageUpcomingRuns',
                     'Upcoming Runs'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_031_MessageUpcomingRuns');
 
             $sub = $(
                 '<div class="vas-upcoming-ap-runs-sub">'
@@ -4623,7 +4695,7 @@
                     'VAS_031_MessageNext7Days',
                     'Next 7 days'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_031_MessageNext7Days');
 
             $iconBox.append($icon);
 
@@ -4672,7 +4744,7 @@
             $pagerPrev = $(
                 '<button ' +
                 'type="button" ' +
-                'class="vas-upcoming-ap-runs-page-btn" ' +
+                'class="vas-upcoming-ap-runs-page-btn"' + mk('VAS_Previous') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(
@@ -4704,7 +4776,7 @@
             $pagerNext = $(
                 '<button ' +
                 'type="button" ' +
-                'class="vas-upcoming-ap-runs-page-btn" ' +
+                'class="vas-upcoming-ap-runs-page-btn"' + mk('VAS_Next') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(

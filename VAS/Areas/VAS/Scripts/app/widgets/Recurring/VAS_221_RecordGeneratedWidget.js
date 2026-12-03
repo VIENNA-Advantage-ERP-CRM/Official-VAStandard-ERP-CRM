@@ -155,6 +155,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoints return a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -254,9 +258,26 @@
                 : label("VAS_221_PeriodComparison", "Current period vs preceding period");
         }
 
+        /* The message key periodSubtitle() translates for the same flag. */
+        function periodSubtitleKey(isCalendarFallback) {
+            return isCalendarFallback ? "VAS_221_CalendarFallback" : "VAS_221_PeriodComparison";
+        }
+
         function typeLabel(code) {
             var entry = TYPE_MAP[code];
             return entry ? label(entry.key, entry.text) : label("VAS_221_Other", "Other");
+        }
+
+        /* The message key typeLabel() translates for the same code. */
+        function typeKey(code) {
+            var entry = TYPE_MAP[code];
+            return entry ? entry.key : "VAS_221_Other";
+        }
+
+        /* The message key partnerLabel() shows for the row ("" when it shows data or a dash). */
+        function partnerKey(row) {
+            if (row.BPartnerName || !GL_TYPES[row.DocumentType]) { return ""; }
+            return "VAS_221_Internal";
         }
 
         /* GL runs carry no business partner - they are labelled as internal and
@@ -303,12 +324,12 @@
                card so it inherits no native button chrome; role and tabindex keep the
                drill-down reachable by keyboard and announced as actionable. */
             $card = $(
-                '<div class="vas-221-card vas-widget-bg" role="button" tabindex="0" aria-disabled="false" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-221-card vas-widget-bg"' + mk("VAS_221_RecordsGenerated") + ' role="button" tabindex="0" aria-disabled="false" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-221-top">' +
                 '<span class="vas-221-icon">' + ICON_GENERATED + '</span>' +
                 '<span class="vas-221-titles">' +
-                '<span class="vas-221-label">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-221-subtitle">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-221-label"' + mk("VAS_221_RecordsGenerated") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-221-subtitle"' + mk(periodSubtitleKey(false)) + '>' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-221-value">—</div>' +
@@ -407,21 +428,24 @@
             $valueEl.text(total).attr('title', total);
 
             var subtitle = periodSubtitle(data.IsCalendarFallback);
-            $subtitleEl.text(subtitle).attr('title', subtitle);
+            $subtitleEl.text(subtitle).attr('title', subtitle).attr('data-msgkey', periodSubtitleKey(data.IsCalendarFallback));
 
             var currentName = periodLabel(data.CurrentPeriodName, data.CurrentDateFrom);
             var trendText = currentName;
             var trendClass = '';
+            var trendKey;
 
             if (data.ChangePercent === null || typeof data.ChangePercent === 'undefined') {
                 /* No earlier period, or it generated nothing - growth from zero is
                    not a percentage, so the comparison is reported as unavailable
                    rather than shown as an invented figure. */
                 trendText += ' · ' + label("VAS_221_NoPriorPeriod", "no prior period");
+                trendKey = "VAS_221_NoPriorPeriod";
             } else {
                 var previousName = periodLabel(data.PreviousPeriodName, data.PreviousDateFrom);
                 trendText += ' · ' + formatPercent(data.ChangePercent)
                     + ' ' + label("VAS_221_Vs", "vs") + ' ' + previousName;
+                trendKey = "VAS_221_Vs";
                 trendClass = data.ChangePercent > 0 ? 'vas-221-pos'
                     : (data.ChangePercent < 0 ? 'vas-221-neg' : '');
             }
@@ -430,12 +454,13 @@
                 .removeClass('vas-221-pos vas-221-neg')
                 .addClass(trendClass)
                 .text(trendText)
-                .attr('title', trendText);
+                .attr('title', trendText)
+                .attr('data-msgkey', trendKey);
 
             var linkText = label("VAS_221_ViewList", "View list");
-            $linkEl.text(linkText + ' ›').attr('title', linkText);
+            $linkEl.text(linkText + ' ›').attr('title', linkText).attr('data-msgkey', "VAS_221_ViewList");
 
-            $errorEl.text('').removeAttr('title');
+            $errorEl.text('').removeAttr('title').removeAttr('data-msgkey');
             $card.removeClass('vas-221-card-error');
             setCardDisabled(false);
 
@@ -452,11 +477,11 @@
             closeModal();
 
             $valueEl.text('—').removeAttr('title');
-            $trendEl.removeClass('vas-221-pos vas-221-neg').text('').removeAttr('title');
-            $linkEl.text('').removeAttr('title');
+            $trendEl.removeClass('vas-221-pos vas-221-neg').text('').removeAttr('title').removeAttr('data-msgkey');
+            $linkEl.text('').removeAttr('title').removeAttr('data-msgkey');
 
             var msg = label("VAS_221_CouldntLoad", "Couldn't load");
-            $errorEl.text(msg).attr('title', msg);
+            $errorEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_221_CouldntLoad");
 
             /* Nothing to drill into while the load is broken. */
             $card.addClass('vas-221-card-error');
@@ -481,17 +506,17 @@
             var closeText = label("VAS_221_Close", "Close");
 
             $modal = $(
-                '<div class="vas-221-mask" role="dialog" aria-modal="true" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-221-mask"' + mk("VAS_221_RecordsGenerated") + ' role="dialog" aria-modal="true" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-221-modal">' +
                 '<div class="vas-221-modal-head">' +
                 /* Same glyph and well as the card header, so the dialog reads as this
                    widget's own surface rather than a generic list. */
                 '<span class="vas-221-modal-ico">' + ICON_GENERATED + '</span>' +
                 '<div class="vas-221-htxt">' +
-                '<h2 class="vas-221-mtitle">' + escapeHtml(title) + '</h2>' +
-                '<div class="vas-221-msub">' + escapeHtml(subtitle) + '</div>' +
+                '<h2 class="vas-221-mtitle"' + mk("VAS_221_RecordsGenerated") + '>' + escapeHtml(title) + '</h2>' +
+                '<div class="vas-221-msub"' + mk(periodSubtitleKey(cachedKpi.IsCalendarFallback)) + '>' + escapeHtml(subtitle) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-221-xbtn" data-close="1" aria-label="' + escapeHtml(closeText) + '">' +
+                '<button type="button" class="vas-221-xbtn" data-close="1"' + mk("VAS_221_Close") + ' aria-label="' + escapeHtml(closeText) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
                 '<path d="M18 6 6 18M6 6l12 12"/>' +
                 '</svg>' +
@@ -566,15 +591,15 @@
 
             $modal.find('.vas-221-banner').html(
                 statHtml(label("VAS_221_ThisPeriod", "This period") + ' (' + currentName + ')',
-                    formatCount(cachedKpi.CurrentCount), '') +
-                statHtml(previousLabel, previousValue, '') +
-                statHtml(label("VAS_221_Change", "Change"), changeValue, changeClass)
+                    formatCount(cachedKpi.CurrentCount), '', "VAS_221_ThisPeriod") +
+                statHtml(previousLabel, previousValue, '', "VAS_221_PreviousPeriod") +
+                statHtml(label("VAS_221_Change", "Change"), changeValue, changeClass, "VAS_221_Change")
             );
         }
 
-        function statHtml(labelText, valueText, valueClass) {
+        function statHtml(labelText, valueText, valueClass, labelKey) {
             return '<div class="vas-221-stat">' +
-                '<span class="vas-221-stat-l" title="' + escapeHtml(labelText) + '">' + escapeHtml(labelText) + '</span>' +
+                '<span class="vas-221-stat-l"' + mk(labelKey) + ' title="' + escapeHtml(labelText) + '">' + escapeHtml(labelText) + '</span>' +
                 '<span class="vas-221-stat-v' + valueClass + '" title="' + escapeHtml(valueText) + '">' + escapeHtml(valueText) + '</span>' +
                 '</div>';
         }
@@ -594,7 +619,7 @@
                widget loading. The label survives as the accessible name so the state
                is still announced. */
             $modal.find('.vas-221-tbl-wrap').html(
-                '<div class="vas-221-state vas-221-state-busy" role="status" aria-live="polite" ' +
+                '<div class="vas-221-state vas-221-state-busy"' + mk("VAS_221_Loading") + ' role="status" aria-live="polite" ' +
                 'aria-label="' + escapeHtml(label("VAS_221_Loading", "Loading")) + '">' +
                 '<div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div>' +
                 '</div>'
@@ -631,8 +656,8 @@
             if (!$modal) { return; }
 
             var msg = label("VAS_221_CouldntLoad", "Couldn't load");
-            $modal.find('.vas-221-tbl-wrap').html('<div class="vas-221-state">' + escapeHtml(msg) + '</div>');
-            $modal.find('.vas-221-foot-note').text(msg).attr('title', msg);
+            $modal.find('.vas-221-tbl-wrap').html('<div class="vas-221-state"' + mk("VAS_221_CouldntLoad") + '>' + escapeHtml(msg) + '</div>');
+            $modal.find('.vas-221-foot-note').text(msg).attr('title', msg).attr('data-msgkey', "VAS_221_CouldntLoad");
             $modal.find('.vas-221-pager').empty();
         }
 
@@ -656,12 +681,12 @@
                header carries no currency of its own. */
             var headHtml =
                 '<div class="vas-221-trow vas-221-gen-grid vas-221-thead">' +
-                headCell(label("VAS_221_Generated", "Generated"), false) +
-                headCell(label("VAS_221_DocumentNo", "Document no"), false) +
-                headCell(label("VAS_221_Type", "Type"), false) +
-                headCell(label("VAS_221_BusinessPartner", "Business partner"), false) +
-                headCell(label("VAS_221_Currency", "Currency"), false) +
-                headCell(label("VAS_221_Amount", "Amount"), true) +
+                headCell(label("VAS_221_Generated", "Generated"), false, "VAS_221_Generated") +
+                headCell(label("VAS_221_DocumentNo", "Document no"), false, "VAS_221_DocumentNo") +
+                headCell(label("VAS_221_Type", "Type"), false, "VAS_221_Type") +
+                headCell(label("VAS_221_BusinessPartner", "Business partner"), false, "VAS_221_BusinessPartner") +
+                headCell(label("VAS_221_Currency", "Currency"), false, "VAS_221_Currency") +
+                headCell(label("VAS_221_Amount", "Amount"), true, "VAS_221_Amount") +
                 '</div>';
 
             var bodyHtml = '';
@@ -692,15 +717,15 @@
                     '<div class="vas-221-trow vas-221-gen-grid vas-221-tbody-row">' +
                     '<span class="vas-221-cell vas-221-c-num" title="' + escapeHtml(dateText) + '">' + escapeHtml(dateText) + '</span>' +
                     '<span class="vas-221-cell vas-221-c-prim" title="' + escapeHtml(docNoTitle) + '">' + escapeHtml(docNoText) + '</span>' +
-                    '<span class="vas-221-cell vas-221-c-std" title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
-                    '<span class="vas-221-cell vas-221-c-std" title="' + escapeHtml(partnerText) + '">' + escapeHtml(partnerText) + '</span>' +
+                    '<span class="vas-221-cell vas-221-c-std"' + mk(typeKey(row.DocumentType)) + ' title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
+                    '<span class="vas-221-cell vas-221-c-std"' + mk(partnerKey(row)) + ' title="' + escapeHtml(partnerText) + '">' + escapeHtml(partnerText) + '</span>' +
                     '<span class="vas-221-cell vas-221-c-cur" title="' + escapeHtml(currencyTitle) + '">' + escapeHtml(currencyText) + '</span>' +
                     '<span class="vas-221-cell vas-221-c-val" title="' + escapeHtml(amountTitle) + '">' + escapeHtml(amountText) + '</span>' +
                     '</div>';
             }
 
             if (rows.length === 0) {
-                bodyHtml = '<div class="vas-221-state">' +
+                bodyHtml = '<div class="vas-221-state"' + mk("VAS_221_NoRecordsFound") + '>' +
                     escapeHtml(label("VAS_221_NoRecordsFound", "No records found")) + '</div>';
             }
 
@@ -724,17 +749,18 @@
                     + ' ' + label("VAS_221_Of", "of") + ' ' + formatCount(totalRows);
             }
 
-            $modal.find('.vas-221-foot-note').text(footNote).attr('title', footNote);
+            var $footNote = $modal.find('.vas-221-foot-note').text(footNote).attr('title', footNote);
+            if (footNote) { $footNote.attr('data-msgkey', msgKeys("VAS_221_Showing", "VAS_221_Of")); } else { $footNote.removeAttr('data-msgkey'); }
 
             var pagerHtml = '';
             if (totalPages > 1) {
                 pagerHtml =
-                    '<button type="button" class="vas-221-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') +
+                    '<button type="button" class="vas-221-pbtn" data-page="prev"' + mk("VAS_221_Previous") + (currentPage === 0 ? ' disabled' : '') +
                     ' aria-label="' + escapeHtml(label("VAS_221_Previous", "Previous")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-221-ptxt">' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_221_Of", "of")) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-221-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') +
+                    '<span class="vas-221-ptxt"' + mk("VAS_221_Of") + '>' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_221_Of", "of")) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-221-pbtn" data-page="next"' + mk("VAS_221_Next") + (currentPage >= totalPages - 1 ? ' disabled' : '') +
                     ' aria-label="' + escapeHtml(label("VAS_221_Next", "Next")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                     '</button>';
@@ -751,8 +777,8 @@
             });
         }
 
-        function headCell(text, isRight) {
-            return '<span class="vas-221-cell' + (isRight ? ' vas-221-c-right' : '') + '" title="' +
+        function headCell(text, isRight, msgKey) {
+            return '<span class="vas-221-cell' + (isRight ? ' vas-221-c-right' : '') + '"' + mk(msgKey) + ' title="' +
                 escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
         }
 

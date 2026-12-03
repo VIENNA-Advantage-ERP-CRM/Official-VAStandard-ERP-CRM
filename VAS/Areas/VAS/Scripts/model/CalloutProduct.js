@@ -131,6 +131,41 @@
         ctx = windowNo = mTab = mField = value = oldValue = null;
         return "";
     };
+
+    /**
+     *  VAI147: Related Product - keeps the Stocked flag of the related product, which decides
+     *  whether "Stock item for production" is shown for an accessory
+     *  @param ctx context
+     *  @param windowNo current Window No
+     *  @param mTab Grid Tab
+     *  @param mField Grid Field
+     *  @param value New Value
+     *  @return null or error message
+     */
+    CalloutProduct.prototype.RelatedProductStocked = function (ctx, windowNo, mTab, mField, value, oldValue) {
+        if (this.isCalloutActive() || mTab.getField("VAS_IsStocked") == null) {
+            return "";
+        }
+        this.setCalloutActive(true);
+        try {
+            var isStocked = false;
+            var M_Product_ID = Util.getValueOfInt(value);
+            if (M_Product_ID > 0) {
+                var prod = VIS.dataContext.getJSONRecord("MProduct/GetProduct", M_Product_ID.toString());
+                isStocked = prod != null && prod["IsStocked"] == "Y";
+            }
+            mTab.setValue("VAS_IsStocked", isStocked);
+            if (isStocked && mTab.getField("VAS_ProductionItem_ID") != null) {
+                mTab.setValue("VAS_ProductionItem_ID", null);
+            }
+        }
+        catch (err) {
+            this.log.severe(err.toString());
+        }
+        this.setCalloutActive(false);
+        ctx = windowNo = mTab = mField = value = oldValue = null;
+        return "";
+    };
     VIS.Model.CalloutProduct = CalloutProduct;
 
 

@@ -121,6 +121,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -353,13 +357,20 @@
             return days + ' ' + unit;
         }
 
+        /* Message keys behind formatDueIn's text, in the same branches. */
+        function dueInKeys(days) {
+            if (days == null) { return ""; }
+            if (days === 0) { return "VIS_Today"; }
+            return msgKeys(Math.abs(days) === 1 ? "VIS_Day" : "VIS_Days", days < 0 ? "VIS_Overdue" : "");
+        }
+
         function renderRows(rows) {
             if (!$dialogTbody) { return; }
             $dialogTbody.empty();
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-etw-dialog-empty" colspan="8">' +
+                    '<tr><td class="vas-etw-dialog-empty" colspan="8"' + mk("VIS_NoInvoicesDuePeriod") + '>' +
                     lbl("VIS_NoInvoicesDuePeriod", "No invoices due in this period") +
                     '</td></tr>'
                 );
@@ -410,8 +421,8 @@
                     '<td class="vas-etw-td-duedate" title="' + escapeHtml(dueDateText) + '">' + escapeHtml(dueDateText) + '</td>' +
                     '<td class="vas-etw-td-currency" title="' + escapeHtml(invoiceCurrency) + '">' + escapeHtml(invoiceCurrency) + '</td>' +
                     '<td class="vas-etw-td-amount" title="' + escapeHtml(amountTitle) + '">' + amountHtml + '</td>' +
-                    '<td class="vas-etw-td-duein" title="' + escapeHtml(dueInText) + '">' +
-                    (dueInText ? '<span class="' + dueInClass + '">' + escapeHtml(dueInText) + '</span>' : '') +
+                    '<td class="vas-etw-td-duein"' + mk(dueInKeys(dueDays)) + ' title="' + escapeHtml(dueInText) + '">' +
+                    (dueInText ? '<span class="' + dueInClass + '"' + mk(dueInKeys(dueDays)) + '>' + escapeHtml(dueInText) + '</span>' : '') +
                     '</td>' +
                     '</tr>'
                 );
@@ -431,15 +442,15 @@
                         lbl("VIS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VIS_Of", "of") + ' ' + totalRecords + ' ' + invLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VIS_Showing", "VIS_Of", totalRecords === 1 ? "VIS_Invoice" : "VIS_Invoices"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VIS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VIS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VIS_Of" : null);
             }
 
             if ($pagerPrev) {
@@ -488,10 +499,10 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-etw-dialog-title-group">' +
-                '<div class="vas-etw-dialog-title">' + lbl("VIS_ExpectedThisWeek", "Expected this week") + '</div>' +
-                '<div class="vas-etw-dialog-subtitle">' + lbl("VIS_InvoicesDueWithinNext7Days", "Invoices due within the next 7 days") + '</div>' +
+                '<div class="vas-etw-dialog-title"' + mk("VIS_ExpectedThisWeek") + '>' + lbl("VIS_ExpectedThisWeek", "Expected this week") + '</div>' +
+                '<div class="vas-etw-dialog-subtitle"' + mk("VIS_InvoicesDueWithinNext7Days") + '>' + lbl("VIS_InvoicesDueWithinNext7Days", "Invoices due within the next 7 days") + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-etw-dialog-close" aria-label="' + escapeHtml(lbl("VIS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-etw-dialog-close"' + mk("VIS_Close") + ' aria-label="' + escapeHtml(lbl("VIS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -501,14 +512,14 @@
                 '<table class="vas-etw-dialog-table">' +
                 '<thead>' +
                 '<tr>' +
-                '<th class="vas-etw-th-doc" title="' + escapeHtml(lbl("VIS_DocumentNo", "Document No")) + '">' + lbl("VIS_DocumentNo", "Document No") + '</th>' +
-                '<th class="vas-etw-th-doctype" title="' + escapeHtml(lbl("VIS_DocumentType", "Document Type")) + '">' + lbl("VIS_DocumentType", "Document Type") + '</th>' +
-                '<th class="vas-etw-th-invdate" title="' + escapeHtml(lbl("VIS_DocumentDate", "Document Date")) + '">' + lbl("VIS_DocumentDate", "Document Date") + '</th>' +
-                '<th class="vas-etw-th-customer" title="' + escapeHtml(lbl("VIS_Customer", "Customer")) + '">' + lbl("VIS_Customer", "Customer") + '</th>' +
-                '<th class="vas-etw-th-duedate" title="' + escapeHtml(lbl("VIS_DueDate", "Due date")) + '">' + lbl("VIS_DueDate", "Due date") + '</th>' +
-                '<th class="vas-etw-th-currency" title="' + escapeHtml(lbl("VIS_InvoiceCurrency", "Invoice Currency")) + '">' + lbl("VIS_InvoiceCurrency", "Invoice Currency") + '</th>' +
-                '<th class="vas-etw-th-amount" title="' + escapeHtml(lbl("VIS_DueAmount", "Due amount")) + '">' + lbl("VIS_DueAmount", "Due amount") + '</th>' +
-                '<th class="vas-etw-th-duein" title="' + escapeHtml(lbl("VIS_DueIn", "Due in")) + '">' + lbl("VIS_DueIn", "Due in") + '</th>' +
+                '<th class="vas-etw-th-doc"' + mk("VIS_DocumentNo") + ' title="' + escapeHtml(lbl("VIS_DocumentNo", "Document No")) + '">' + lbl("VIS_DocumentNo", "Document No") + '</th>' +
+                '<th class="vas-etw-th-doctype"' + mk("VIS_DocumentType") + ' title="' + escapeHtml(lbl("VIS_DocumentType", "Document Type")) + '">' + lbl("VIS_DocumentType", "Document Type") + '</th>' +
+                '<th class="vas-etw-th-invdate"' + mk("VIS_DocumentDate") + ' title="' + escapeHtml(lbl("VIS_DocumentDate", "Document Date")) + '">' + lbl("VIS_DocumentDate", "Document Date") + '</th>' +
+                '<th class="vas-etw-th-customer"' + mk("VIS_Customer") + ' title="' + escapeHtml(lbl("VIS_Customer", "Customer")) + '">' + lbl("VIS_Customer", "Customer") + '</th>' +
+                '<th class="vas-etw-th-duedate"' + mk("VIS_DueDate") + ' title="' + escapeHtml(lbl("VIS_DueDate", "Due date")) + '">' + lbl("VIS_DueDate", "Due date") + '</th>' +
+                '<th class="vas-etw-th-currency"' + mk("VIS_InvoiceCurrency") + ' title="' + escapeHtml(lbl("VIS_InvoiceCurrency", "Invoice Currency")) + '">' + lbl("VIS_InvoiceCurrency", "Invoice Currency") + '</th>' +
+                '<th class="vas-etw-th-amount"' + mk("VIS_DueAmount") + ' title="' + escapeHtml(lbl("VIS_DueAmount", "Due amount")) + '">' + lbl("VIS_DueAmount", "Due amount") + '</th>' +
+                '<th class="vas-etw-th-duein"' + mk("VIS_DueIn") + ' title="' + escapeHtml(lbl("VIS_DueIn", "Due in")) + '">' + lbl("VIS_DueIn", "Due in") + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody class="vas-etw-dialog-tbody"></tbody>' +
@@ -518,11 +529,11 @@
                 '<div class="vas-etw-dialog-footer">' +
                 '<span class="vas-etw-pager-helper"></span>' +
                 '<div class="vas-etw-pager">' +
-                '<button type="button" class="vas-etw-pager-btn vas-etw-pager-prev" aria-label="' + escapeHtml(lbl("VIS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-etw-pager-btn vas-etw-pager-prev"' + mk("VIS_Previous") + ' aria-label="' + escapeHtml(lbl("VIS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-etw-pager-text"></span>' +
-                '<button type="button" class="vas-etw-pager-btn vas-etw-pager-next" aria-label="' + escapeHtml(lbl("VIS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-etw-pager-btn vas-etw-pager-next"' + mk("VIS_Next") + ' aria-label="' + escapeHtml(lbl("VIS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -576,15 +587,15 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-etw-label-group">' +
-                '<span class="vas-etw-label">' + lbl("VIS_ExpectedThisWeek", "Expected this week") + '</span>' +
-                '<span class="vas-etw-subtitle">' + lbl("VAS_006_ReceivablesDueThisWeek", "Receivables due this week") + '</span>' +
+                '<span class="vas-etw-label"' + mk("VIS_ExpectedThisWeek") + '>' + lbl("VIS_ExpectedThisWeek", "Expected this week") + '</span>' +
+                '<span class="vas-etw-subtitle"' + mk("VAS_006_ReceivablesDueThisWeek") + '>' + lbl("VAS_006_ReceivablesDueThisWeek", "Receivables due this week") + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
 
                 '<div class="vas-etw-metric">—</div>' +
 
-                '<span class="vas-etw-detail-text">' +
+                '<span class="vas-etw-detail-text"' + mk("VIS_InvoiceDueIn7Days") + '>' +
                 lbl("VIS_InvoiceDueIn7Days", "Invoice due in 7 days") +
                 '</span>' +
 

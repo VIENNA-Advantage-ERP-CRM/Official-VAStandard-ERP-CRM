@@ -92,6 +92,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadData();
@@ -216,7 +220,7 @@
 
             if (!hasData()) {
                 bands = null;
-                $chartEl.html('<div class="vas-ovr-empty">' + escapeHtml(lbl("VIS_NoDataFound", "No Data Found")) + '</div>');
+                $chartEl.html('<div class="vas-ovr-empty"' + mk("VIS_NoDataFound") + '>' + escapeHtml(lbl("VIS_NoDataFound", "No Data Found")) + '</div>');
                 return;
             }
 
@@ -344,10 +348,10 @@
             if ($tooltip) {
                 $tooltip.html(
                     '<span class="vas-ovr-tt-date">' + escapeHtml(formatMonth(c.month)) + '</span>' +
-                    '<span class="vas-ovr-tt-row"><span class="vas-ovr-tt-key vas-ovr-tt-key-out">' +
+                    '<span class="vas-ovr-tt-row"><span class="vas-ovr-tt-key vas-ovr-tt-key-out"' + mk("VAS_015_OutstandingReceivable") + '>' +
                     escapeHtml(lbl("VAS_015_OutstandingReceivable", "Outstanding receivable")) + '</span>' +
                     '<span class="vas-ovr-tt-amt">' + escapeHtml(formatExactAmount(c.outstanding)) + '</span></span>' +
-                    '<span class="vas-ovr-tt-row"><span class="vas-ovr-tt-key vas-ovr-tt-key-rec">' +
+                    '<span class="vas-ovr-tt-row"><span class="vas-ovr-tt-key vas-ovr-tt-key-rec"' + mk("VAS_015_ReceivedInPeriod") + '>' +
                     escapeHtml(lbl("VAS_015_ReceivedInPeriod", "Received in period")) + '</span>' +
                     '<span class="vas-ovr-tt-amt">' + escapeHtml(formatExactAmount(c.received)) + '</span></span>'
                 );
@@ -399,11 +403,11 @@
             $legendEl.html(
                 '<span class="vas-ovr-legend-item">' +
                 '<span class="vas-ovr-swatch vas-ovr-swatch-bar"></span>' +
-                '<span class="vas-ovr-legend-label">' + escapeHtml(lbl("VAS_015_OutstandingReceivable", "Outstanding receivable")) + '</span>' +
+                '<span class="vas-ovr-legend-label"' + mk("VAS_015_OutstandingReceivable") + '>' + escapeHtml(lbl("VAS_015_OutstandingReceivable", "Outstanding receivable")) + '</span>' +
                 '</span>' +
                 '<span class="vas-ovr-legend-item">' +
                 '<span class="vas-ovr-swatch vas-ovr-swatch-line"></span>' +
-                '<span class="vas-ovr-legend-label">' + escapeHtml(lbl("VAS_015_ReceivedInPeriod", "Received in period")) + '</span>' +
+                '<span class="vas-ovr-legend-label"' + mk("VAS_015_ReceivedInPeriod") + '>' + escapeHtml(lbl("VAS_015_ReceivedInPeriod", "Received in period")) + '</span>' +
                 '</span>'
             );
         }
@@ -425,8 +429,8 @@
                 '<div class="vas-ovr-head-left">' +
                 '<div class="vas-ovr-icon">' + barLineIconSvg() + '</div>' +
                 '<div class="vas-ovr-title-group">' +
-                '<div class="vas-ovr-title">' + escapeHtml(lbl("VAS_015_OutstandingVsReceived", "Outstanding vs Received")) + '</div>' +
-                '<div class="vas-ovr-subtitle">' + escapeHtml(lbl("VAS_015_Subtitle", "Receivable balance against collections · 6 months")) + '</div>' +
+                '<div class="vas-ovr-title"' + mk("VAS_015_OutstandingVsReceived") + '>' + escapeHtml(lbl("VAS_015_OutstandingVsReceived", "Outstanding vs Received")) + '</div>' +
+                '<div class="vas-ovr-subtitle"' + mk("VAS_015_Subtitle") + '>' + escapeHtml(lbl("VAS_015_Subtitle", "Receivable balance against collections · 6 months")) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +

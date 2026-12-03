@@ -98,12 +98,12 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-cgj-card" aria-label="' + escapeAttr(title) + '">' +
+                '<button type="button" class="vas-cgj-card" data-msgkey="VAS_119_CreateGLJournal" aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-cgj-icon">' + iconSvg + '</span>' +
                 '<span class="vas-cgj-title"></span>' +
                 '</button>'
             );
-            $btn.find(".vas-cgj-title").text(title);
+            $btn.find(".vas-cgj-title").text(title).attr("data-msgkey", "VAS_119_CreateGLJournal");
 
             $btn.on("click", onTileClick);
             $root.append($btn);

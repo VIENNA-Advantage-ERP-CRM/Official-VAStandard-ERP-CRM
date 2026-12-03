@@ -120,6 +120,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -251,7 +255,8 @@
                 lbl("VAS_012_Across", "across") + ' ' +
                 lastCustomerCount + ' ' + custLabel;
 
-            $detailEl.text(text);
+            $detailEl.text(text).attr("data-msgkey", msgKeys(lastReceiptCount === 1 ? "VAS_Receipt" : "VAS_Receipts", "VAS_012_Across",
+                lastCustomerCount === 1 ? "VAS_012_Customer" : "VAS_012_Customers"));
         }
 
         function renderMetric(data) {
@@ -311,7 +316,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-tdr-dialog-empty" colspan="6">' +
+                    '<tr><td class="vas-tdr-dialog-empty" colspan="6"' + mk("VAS_012_NoReceiptsToday") + '>' +
                     escapeHtml(lbl("VAS_012_NoReceiptsToday", "No receipts today")) +
                     '</td></tr>'
                 );
@@ -375,15 +380,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_Receipt" : "VAS_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VAS_Of" : null);
             }
             if ($pagerPrev) { $pagerPrev.prop("disabled", rowsLoading || pageNo <= 1); }
             if ($pagerNext) { $pagerNext.prop("disabled", rowsLoading || totalPages <= 1 || pageNo >= totalPages); }
@@ -421,10 +426,10 @@
                 '<div class="vas-tdr-dialog-header">' +
                 '<div class="vas-tdr-dialog-icon">' + clockIconSvg() + '</div>' +
                 '<div class="vas-tdr-dialog-title-group">' +
-                '<div class="vas-tdr-dialog-title">' + escapeHtml(lbl("VAS_012_TodayReceipts", "Today's receipts")) + '</div>' +
-                '<div class="vas-tdr-dialog-subtitle">' + escapeHtml(lbl("VAS_012_Subtitle", "Receipts recorded today")) + '</div>' +
+                '<div class="vas-tdr-dialog-title"' + mk("VAS_012_TodayReceipts") + '>' + escapeHtml(lbl("VAS_012_TodayReceipts", "Today's receipts")) + '</div>' +
+                '<div class="vas-tdr-dialog-subtitle"' + mk("VAS_012_Subtitle") + '>' + escapeHtml(lbl("VAS_012_Subtitle", "Receipts recorded today")) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-tdr-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-tdr-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -433,12 +438,12 @@
                 '<div class="vas-tdr-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="vas-tdr-dialog-table">' +
                 '<thead><tr>' +
-                '<th class="vas-tdr-th-date" title="' + escapeHtml(lbl("VAS_Date", "Date")) + '">' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
-                '<th class="vas-tdr-th-doc" title="' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '</th>' +
-                '<th class="vas-tdr-th-customer" title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
-                '<th class="vas-tdr-th-bank" title="' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '</th>' +
-                '<th class="vas-tdr-th-currency" title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
-                '<th class="vas-tdr-th-amount" title="' + escapeHtml(lbl("VAS_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_Amount", "Amount")) + '</th>' +
+                '<th class="vas-tdr-th-date"' + mk("VAS_Date") + ' title="' + escapeHtml(lbl("VAS_Date", "Date")) + '">' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
+                '<th class="vas-tdr-th-doc"' + mk("VAS_ReceiptNo") + ' title="' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '</th>' +
+                '<th class="vas-tdr-th-customer"' + mk("VAS_Customer") + ' title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
+                '<th class="vas-tdr-th-bank"' + mk("VAS_BankAccount") + ' title="' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '</th>' +
+                '<th class="vas-tdr-th-currency"' + mk("VAS_PaymentCurrency") + ' title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
+                '<th class="vas-tdr-th-amount"' + mk("VAS_Amount") + ' title="' + escapeHtml(lbl("VAS_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_Amount", "Amount")) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="vas-tdr-dialog-tbody"></tbody>' +
                 '</table>' +
@@ -447,11 +452,11 @@
                 '<div class="vas-tdr-dialog-footer">' +
                 '<span class="vas-tdr-pager-helper"></span>' +
                 '<div class="vas-tdr-pager">' +
-                '<button type="button" class="vas-tdr-pager-btn vas-tdr-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-tdr-pager-btn vas-tdr-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-tdr-pager-text"></span>' +
-                '<button type="button" class="vas-tdr-pager-btn vas-tdr-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-tdr-pager-btn vas-tdr-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -496,8 +501,8 @@
                 '<div class="vas-tdr-head-left">' +
                 '<div class="vas-tdr-icon">' + clockIconSvg() + '</div>' +
                 '<div class="vas-tdr-label-group">' +
-                '<span class="vas-tdr-label">' + escapeHtml(lbl("VAS_012_TodayReceipts", "Today's receipts")) + '</span>' +
-                '<span class="vas-tdr-subtitle">' + escapeHtml(lbl("VAS_012_ReceiptsRecordedToday", "Receipts Recorded Today")) + '</span>' +
+                '<span class="vas-tdr-label"' + mk("VAS_012_TodayReceipts") + '>' + escapeHtml(lbl("VAS_012_TodayReceipts", "Today's receipts")) + '</span>' +
+                '<span class="vas-tdr-subtitle"' + mk("VAS_012_ReceiptsRecordedToday") + '>' + escapeHtml(lbl("VAS_012_ReceiptsRecordedToday", "Receipts Recorded Today")) + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +

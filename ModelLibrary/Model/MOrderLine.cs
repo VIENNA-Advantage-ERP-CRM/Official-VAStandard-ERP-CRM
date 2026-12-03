@@ -16,6 +16,7 @@ using VAdvantage.Process;
 using VAdvantage.Common;
 using VAdvantage.Utility;
 using System.Data;
+using System.Data.SqlClient;
 using System.Windows.Forms;
 using VAdvantage.SqlExec;
 using VAdvantage.DataBase;
@@ -4053,6 +4054,12 @@ namespace VAdvantage.Model
                 MCharge.SetChargeHSNCode(this, null, GetC_Charge_ID(), "", true);
             }
 
+            // VAI147 27 Nov 2026 - sales order accessories: check the link to the main order line
+            if (!ValidateMainOrderLine(newRecord))
+            {
+                return false;
+            }
+
             MOrder Ord = GetParent();
             MDocType docType = MDocType.Get(GetCtx(), Ord.GetC_DocTypeTarget_ID());
 
@@ -4991,8 +4998,97 @@ namespace VAdvantage.Model
                 log.SaveError("DeleteError", Msg.GetMsg(GetCtx(), "CannotDeleteTrx"));
                 return false;
             }
+            // VAI147 27 Nov 2026 - a main line with accessory lines is deleted only after its accessory lines
+            if (Get_ColumnIndex("VAS_MainOrderLine_ID") >= 0)
+            {
+                string accessoryLines = GetAccessoryLineNos();
+                if (!string.IsNullOrEmpty(accessoryLines))
+                {
+                    log.SaveError("VAS_MainLineHasAccessories", accessoryLines);
+                    return false;
+                }
+            }
+
             // VIS0060: UnLink all the Requisition Lines linked with this order line.
             DB.ExecuteQuery("UPDATE M_RequisitionLine SET C_OrderLine_ID = NULL WHERE C_OrderLine_ID = " + Get_ID(), null, Get_Trx());
+            return true;
+        }
+
+        /// <summary>
+        /// VAI147 27 Nov 2026 - Line numbers of the accessory lines linked to this line, comma separated
+        /// </summary>
+        /// <returns>Line numbers, empty when none</returns>
+        private string GetAccessoryLineNos()
+        {
+            // Same order only: C_Order_ID keeps the query on the order's lines
+            // VAI147 01 Dec 2026 - ORDER is reserved in Oracle, so the bind name is @orderId (":order" gives ORA-01745)
+            DataSet ds = DB.ExecuteDataset("SELECT Line FROM C_OrderLine WHERE C_Order_ID=@orderId AND VAS_MainOrderLine_ID=@line ORDER BY Line",
+                new SqlParameter[] { new SqlParameter("@orderId", GetC_Order_ID()), new SqlParameter("@line", Get_ID()) }, Get_Trx());
+            if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
+            {
+                return "";
+            }
+            StringBuilder lines = new StringBuilder();
+            foreach (DataRow dr in ds.Tables[0].Rows)
+            {
+                if (lines.Length > 0)
+                {
+                    lines.Append(", ");
+                }
+                lines.Append(Util.GetValueOfInt(dr["Line"]));
+            }
+            return lines.ToString();
+        }
+
+        /// <summary>
+        /// VAI147 27 Nov 2026 - Sales order accessories: Main order line must be another, non-accessory line of the
+        /// same order (S5), and the line's product must be an accessory (related type C) of the main line's product (S6)
+        /// </summary>
+        /// <param name="newRecord">New record</param>
+        /// <returns>true when valid</returns>
+        private bool ValidateMainOrderLine(bool newRecord)
+        {
+            if (Get_ColumnIndex("VAS_MainOrderLine_ID") < 0)
+            {
+                return true;
+            }
+            int mainLineId = Util.GetValueOfInt(Get_Value("VAS_MainOrderLine_ID"));
+            if (mainLineId == 0 || (!newRecord && !Is_ValueChanged("VAS_MainOrderLine_ID") && !Is_ValueChanged("M_Product_ID")))
+            {
+                return true;
+            }
+
+            // S5: another line of the same order, not an accessory line itself
+            DataSet ds = DB.ExecuteDataset("SELECT C_Order_ID, M_Product_ID, VAS_MainOrderLine_ID FROM C_OrderLine WHERE C_OrderLine_ID=@line",
+                new SqlParameter[] { new SqlParameter("@line", mainLineId) }, Get_Trx());
+            if (mainLineId == Get_ID() || ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0
+                || Util.GetValueOfInt(ds.Tables[0].Rows[0]["C_Order_ID"]) != GetC_Order_ID())
+            {
+                log.SaveError("VAS_MainLineNotOnOrder", "");
+                return false;
+            }
+            if (Util.GetValueOfInt(ds.Tables[0].Rows[0]["VAS_MainOrderLine_ID"]) > 0)
+            {
+                log.SaveError("VAS_MainLineIsAccessory", "");
+                return false;
+            }
+            // A line that has accessories is a main line and cannot become an accessory
+            if (!newRecord && !string.IsNullOrEmpty(GetAccessoryLineNos()))
+            {
+                log.SaveError("VAS_LineHasAccessories", "");
+                return false;
+            }
+
+            // S6: the product is an active accessory of the main line's product
+            int count = Util.GetValueOfInt(DB.ExecuteScalar(@"SELECT COUNT(1) FROM M_RelatedProduct WHERE M_Product_ID=@main
+                AND RelatedProduct_ID=@accessory AND RelatedProductType='C' AND IsActive='Y'",
+                new SqlParameter[] { new SqlParameter("@main", Util.GetValueOfInt(ds.Tables[0].Rows[0]["M_Product_ID"])),
+                    new SqlParameter("@accessory", GetM_Product_ID()) }, Get_Trx()));
+            if (count == 0)
+            {
+                log.SaveError("VAS_NotAccessoryOfMain", "");
+                return false;
+            }
             return true;
         }
 

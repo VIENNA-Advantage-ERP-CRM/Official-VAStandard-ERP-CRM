@@ -77,6 +77,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadData();
@@ -140,7 +144,7 @@
             if (!rows || rows.length === 0) {
                 $listEl.removeClass('vas-tcr-list--fill');
                 $listEl.html(
-                    '<div class="vas-tcr-empty">' +
+                    '<div class="vas-tcr-empty"' + mk("VAS_013_NoCollections") + '>' +
                     escapeHtml(lbl("VAS_013_NoCollections", "No collections in this period")) +
                     '</div>'
                 );
@@ -225,8 +229,8 @@
                 '<div class="vas-tcr-head">' +
                 '<div class="vas-tcr-icon">' + barChartIconSvg() + '</div>' +
                 '<div class="vas-tcr-title-group">' +
-                '<div class="vas-tcr-title">' + escapeHtml(lbl("VAS_013_TopCustomerReceipts", "Top customers by collections")) + '</div>' +
-                '<div class="vas-tcr-subtitle">' + escapeHtml(lbl("VAS_013_Subtitle", "This month")) + '</div>' +
+                '<div class="vas-tcr-title"' + mk("VAS_013_TopCustomerReceipts") + '>' + escapeHtml(lbl("VAS_013_TopCustomerReceipts", "Top customers by collections")) + '</div>' +
+                '<div class="vas-tcr-subtitle"' + mk("VAS_013_Subtitle") + '>' + escapeHtml(lbl("VAS_013_Subtitle", "This month")) + '</div>' +
                 '</div>' +
                 '</div>' +
 

@@ -56,6 +56,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             setupAdaptivePagination();
@@ -74,7 +78,7 @@
                 '</svg>'
             );
             var $headText = $('<div class="vas-payment-methods-head-text">');
-            var $title = $('<div class="vas-payment-methods-title">').text(lbl('VAS_033_MessagePaymentMethods', 'Payment methods'));
+            var $title = $('<div class="vas-payment-methods-title">').text(lbl('VAS_033_MessagePaymentMethods', 'Payment methods')).attr('data-msgkey', 'VAS_033_MessagePaymentMethods');
 
             /* The figures only cover the current accounting period, so the
                header carries that period as a subtitle -- otherwise a monthly
@@ -82,13 +86,13 @@
             $subtitle = $('<div class="vas-payment-methods-subtitle">');
 
             $pager = $('<div class="vas-payment-methods-pager">');
-            $pagerPrev = $('<button type="button" class="vas-payment-methods-page-btn" aria-label="' + lbl('VAS_Previous', 'Previous') + '">' +
+            $pagerPrev = $('<button type="button" class="vas-payment-methods-page-btn"' + mk('VAS_Previous') + ' aria-label="' + lbl('VAS_Previous', 'Previous') + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                 '<polyline points="15 18 9 12 15 6"></polyline>' +
                 '</svg>' +
                 '</button>');
             $pagerText = $('<span class="vas-payment-methods-page-text">');
-            $pagerNext = $('<button type="button" class="vas-payment-methods-page-btn" aria-label="' + lbl('VAS_Next', 'Next') + '">' +
+            $pagerNext = $('<button type="button" class="vas-payment-methods-page-btn"' + mk('VAS_Next') + ' aria-label="' + lbl('VAS_Next', 'Next') + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                 '<polyline points="9 18 15 12 9 6"></polyline>' +
                 '</svg>' +
@@ -157,13 +161,13 @@
                             data = JSON.parse(response);
                         }
                         catch (e) {
-                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                             return;
                         }
                     }
 
                     if (!data || data.error) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                         return;
                     }
 
@@ -171,7 +175,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                     }
                 },
                 complete: function () {
@@ -224,9 +228,11 @@
             );
 
             var label = periodName;
+            var labelKey = '';
 
             if (!label && data && String(data.periodFilter).toUpperCase() === 'YTD') {
                 label = lbl('VAS_033_MessageYearToDate', 'Year to date');
+                labelKey = 'VAS_033_MessageYearToDate';
             }
 
             if (!label) {
@@ -235,13 +241,14 @@
 
             if (!label) {
                 label = lbl('VAS_033_MessageThisPeriod', 'This period');
+                labelKey = 'VAS_033_MessageThisPeriod';
             }
 
             var tooltip = rangeText && rangeText !== label
                 ? label + ' | ' + rangeText
                 : label;
 
-            $subtitle.text(label).attr('title', tooltip);
+            $subtitle.text(label).attr('title', tooltip).attr('data-msgkey', labelKey || null);
         }
 
         /*
@@ -471,7 +478,7 @@
                           startIndex + '–' + endIndex + ' ' +
                           lbl('VAS_Of', 'of') + ' ' + count
                         : ''
-                );
+                ).attr('data-msgkey', count > 0 ? msgKeys('VAS_Showing', 'VAS_Of') : null);
             }
 
             /* A single page still says where you are: blanking the indicator
@@ -479,7 +486,7 @@
                that failed to load rather than one with nowhere to go. The
                arrows below already carry that by being disabled. */
             if ($pagerText) {
-                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages));
+                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages)).attr('data-msgkey', 'VAS_Of');
             }
 
             if ($pagerPrev) {
@@ -493,6 +500,7 @@
 
         function createMethodRow(method) {
             var methodName = method.paymentMethodName || lbl('VAS_033_MessageNotSpecified', 'Not Specified');
+            var methodNameKey = method.paymentMethodName ? null : 'VAS_033_MessageNotSpecified';
             var percentage = Number(method.percentage || 0);
             var amountText = formatWidgetCompactAmount(
                 method.paymentAmount,
@@ -511,7 +519,7 @@
 
             var $row = $('<div class="vas-payment-methods-row">');
             var $top = $('<div class="vas-payment-methods-row-top">');
-            var $name = $('<span class="vas-payment-methods-name">').text(methodName);
+            var $name = $('<span class="vas-payment-methods-name">').text(methodName).attr('data-msgkey', methodNameKey);
             var $metrics = $('<span class="vas-payment-methods-metrics">');
             var percentText = formatPercentage(percentage);
             var $percent = $('<span class="vas-payment-methods-percent">').text(percentText);
@@ -525,9 +533,9 @@
                 'aria-valuemin': 0,
                 'aria-valuemax': 100,
                 'aria-valuenow': percentage
-            });
+            }).attr('data-msgkey', methodNameKey);
             var $fill = $('<div class="vas-payment-methods-fill">').addClass(getMethodClass(methodName));
-            var $tooltip = $('<div class="vas-payment-methods-tooltip">').text(tooltipText);
+            var $tooltip = $('<div class="vas-payment-methods-tooltip">').text(tooltipText).attr('data-msgkey', methodNameKey);
 
             $fill.css('width', percentage + '%');
 
@@ -655,9 +663,9 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state) {
-                $state.text(message || '').toggleClass('is-visible', !!show);
+                $state.text(message || '').attr('data-msgkey', messageKey || null).toggleClass('is-visible', !!show);
             }
 
             if ($foot) {
@@ -674,7 +682,7 @@
         }
 
         function setNoData() {
-            showState(true, lbl('VAS_033_MessageNoData', 'No Data'));
+            showState(true, lbl('VAS_033_MessageNoData', 'No Data'), 'VAS_033_MessageNoData');
         }
 
         this.refreshWidget = function () {

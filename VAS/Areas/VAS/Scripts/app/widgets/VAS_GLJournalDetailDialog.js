@@ -269,6 +269,26 @@
         return fallback || lbl("VIS_Error", "Error loading data.");
     }
 
+    /* data-msgkey: key behind getAjaxErrorMessage(xhr, fallback); fallbackKey is the
+       fallback's key (null when the fallback is plain text). None for plain server text. */
+    function getAjaxErrorKey(xhr, fallbackKey) {
+        var response = normalizeResponse(xhr && xhr.responseText);
+
+        if (response) {
+            if (response.errorKey || response.messageKey) {
+                return response.errorKey || response.messageKey;
+            }
+
+            return response.errorText || response.error || response.message ? null : fallbackKey;
+        }
+
+        if (xhr && xhr.status) {
+            return "VAS_041_RequestFailedHttp";
+        }
+
+        return fallbackKey;
+    }
+
     function initials(name) {
         var parts = String(name || "").trim().split(/\s+/);
 
@@ -355,7 +375,7 @@
 
     function buildDetailLineRows(lines, precision) {
         if (!lines.length) {
-            return "<tr><td colspan=\"7\">" +
+            return "<tr><td colspan=\"7\" data-msgkey=\"VAS_041_NoJournalLines\">" +
                 esc(lbl("VAS_041_NoJournalLines", "No journal lines.")) +
                 "</td></tr>";
         }
@@ -416,7 +436,7 @@
             lineCount
                 ? (linePageNo + " " + lbl("VIS_Of", "of") + " " + lineTotalPages)
                 : ""
-        );
+        ).attr("data-msgkey", lineCount ? "VIS_Of" : null);
 
         $pager.find(".VAS-glje-line-prev").prop(
             "disabled",
@@ -456,7 +476,7 @@
             '<div class="VAS-glje-dialog-sub">&mdash;</div>' +
             "</div>" +
 
-            '<button type="button" class="VAS-glje-dialog-close" aria-label="' +
+            '<button type="button" class="VAS-glje-dialog-close" data-msgkey="VAS_Close" aria-label="' +
             esc(lbl("VAS_Close", "Close")) + '">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
             'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -478,19 +498,19 @@
 
             '<div class="VAS-glje-dialog-footer">' +
 
-            '<button type="button" class="VAS-glje-export VAS-glje-download">' +
+            '<button type="button" class="VAS-glje-export VAS-glje-download" data-msgkey="VAS_DownloadPDF">' +
             esc(lbl("VAS_DownloadPDF", "Download PDF")) +
             "</button>" +
 
             '<div class="VAS-glje-dialog-actions">' +
 
             '<button type="button" ' +
-            'class="VAS-glje-close-primary VAS-glje-action-post">' +
+            'class="VAS-glje-close-primary VAS-glje-action-post" data-msgkey="VAS_041_PostJournal">' +
             esc(lbl("VAS_041_PostJournal", "Post journal")) +
             "</button>" +
 
             '<button type="button" ' +
-            'class="VAS-glje-close-primary VAS-glje-detail-close">' +
+            'class="VAS-glje-close-primary VAS-glje-detail-close" data-msgkey="VAS_Close">' +
             esc(lbl("VAS_Close", "Close")) +
             "</button>" +
 
@@ -634,7 +654,7 @@
         journalId = parseInt(journalId, 10);
 
         if (isNaN(journalId) || journalId <= 0) {
-            renderDetailError(lbl("VAS_041_InvalidJournalID", "Invalid journal ID."));
+            renderDetailError(lbl("VAS_041_InvalidJournalID", "Invalid journal ID."), "VAS_041_InvalidJournalID");
             return;
         }
 
@@ -673,7 +693,8 @@
                 else {
                     renderDetailError(
                         (data && (data.errorText || data.error || data.message)) ||
-                        lbl("VAS_041_JournalDetailsNotFound", "Journal details not found.")
+                        lbl("VAS_041_JournalDetailsNotFound", "Journal details not found."),
+                        (data && (data.errorText || data.error || data.message)) ? null : "VAS_041_JournalDetailsNotFound"
                     );
                 }
             },
@@ -687,7 +708,8 @@
                         xhr,
                         errorThrown ||
                         lbl("VIS_Error", "Error loading journal details.")
-                    )
+                    ),
+                    getAjaxErrorKey(xhr, errorThrown ? null : "VIS_Error")
                 );
             },
             complete: function () {
@@ -753,7 +775,7 @@
             (journal.DocumentNo || "") +
             " · " +
             (journal.AccountingBook || lbl("VAS_041_Primary", "Primary"))
-        );
+        ).attr("data-msgkey", journal.AccountingBook ? null : "VAS_041_Primary");
 
         var fullDescription = String(journal.Description || "");
 
@@ -784,17 +806,17 @@
             '<div class="VAS-glje-detail-summary">' +
 
             "<div>" +
-            "<span>" + esc(lbl("VAS_041_JournalNo", "Journal No.")) + "</span>" +
+            '<span data-msgkey="VAS_041_JournalNo">' + esc(lbl("VAS_041_JournalNo", "Journal No.")) + "</span>" +
             "<strong>" + esc(journal.DocumentNo) + "</strong>" +
             "</div>" +
 
             "<div>" +
-            "<span>" + esc(lbl("VAS_Date", "Date")) + "</span>" +
+            '<span data-msgkey="VAS_Date">' + esc(lbl("VAS_Date", "Date")) + "</span>" +
             "<strong>" + esc(journal.DateAcct) + "</strong>" +
             "</div>" +
 
             "<div>" +
-            "<span>" + esc(lbl("Status", "Status")) + "</span>" +
+            '<span data-msgkey="Status">' + esc(lbl("Status", "Status")) + "</span>" +
             "<strong>" +
             '<span class="VAS-glje-pill ' + pillClass + '">' +
             "<span></span>" +
@@ -804,17 +826,17 @@
             "</div>" +
 
             "<div>" +
-            "<span>" + esc(lbl("VAS_041_AccountingBook", "Accounting Book")) + "</span>" +
-            "<strong>" + esc(accountingBook) + "</strong>" +
+            '<span data-msgkey="VAS_041_AccountingBook">' + esc(lbl("VAS_041_AccountingBook", "Accounting Book")) + "</span>" +
+            "<strong" + (journal.AccountingBook ? "" : ' data-msgkey="VAS_041_Primary"') + ">" + esc(accountingBook) + "</strong>" +
             "</div>" +
 
             "<div>" +
-            "<span>" + esc(lbl("VAS_PaymentCurrency", "Currency")) + "</span>" +
+            '<span data-msgkey="VAS_PaymentCurrency">' + esc(lbl("VAS_PaymentCurrency", "Currency")) + "</span>" +
             "<strong>" + esc(currencyText) + "</strong>" +
             "</div>" +
 
             "<div>" +
-            "<span>" + esc(lbl("Description", "Description")) + "</span>" +
+            '<span data-msgkey="Description">' + esc(lbl("Description", "Description")) + "</span>" +
             "<strong>" + esc(journal.Description) + "</strong>" +
             "</div>" +
 
@@ -824,13 +846,13 @@
             '<table class="VAS-glje-detail-lines">' +
             "<thead>" +
             "<tr>" +
-            "<th>" + esc(lbl("Account", "Account")) + "</th>" +
-            "<th>" + esc(lbl("VAS_041_Debit", "Debit")) + "</th>" +
-            "<th>" + esc(lbl("VAS_041_Credit", "Credit")) + "</th>" +
-            "<th>" + esc(lbl("VAS_CostCenter", "Cost Center")) + "</th>" +
-            "<th>" + esc(lbl("C_BPartner_ID", "Business Partner")) + "</th>" +
-            "<th>" + esc(lbl("M_Product_ID", "Product")) + "</th>" +
-            "<th>" + esc(lbl("C_Project_ID", "Project")) + "</th>" +
+            '<th data-msgkey="Account">' + esc(lbl("Account", "Account")) + "</th>" +
+            '<th data-msgkey="VAS_041_Debit">' + esc(lbl("VAS_041_Debit", "Debit")) + "</th>" +
+            '<th data-msgkey="VAS_041_Credit">' + esc(lbl("VAS_041_Credit", "Credit")) + "</th>" +
+            '<th data-msgkey="VAS_CostCenter">' + esc(lbl("VAS_CostCenter", "Cost Center")) + "</th>" +
+            '<th data-msgkey="C_BPartner_ID">' + esc(lbl("C_BPartner_ID", "Business Partner")) + "</th>" +
+            '<th data-msgkey="M_Product_ID">' + esc(lbl("M_Product_ID", "Product")) + "</th>" +
+            '<th data-msgkey="C_Project_ID">' + esc(lbl("C_Project_ID", "Project")) + "</th>" +
             "</tr>" +
             "</thead>" +
             "<tbody>";
@@ -847,7 +869,7 @@
             '<div class="VAS-glje-detail-total-wrap">' +
             '<table class="VAS-glje-detail-lines VAS-glje-detail-total-table">' +
             "<tbody><tr>" +
-            "<td>" + esc(lbl("Total", "Total")) + "</td>" +
+            '<td data-msgkey="Total">' + esc(lbl("Total", "Total")) + "</td>" +
             '<td class="VAS-glje-amt" title="' + esc(totalDebit) + '">' + esc(totalDebit) + "</td>" +
             '<td class="VAS-glje-amt" title="' + esc(totalCredit) + '">' + esc(totalCredit) + "</td>" +
             "<td></td><td></td><td></td><td></td>" +
@@ -867,9 +889,9 @@
 
             '<button type="button" class="VAS-glje-page-btn VAS-glje-line-prev" ' +
             (linePageNo <= 1 || lineTotalPages <= 1 ? "disabled " : "") +
-            'aria-label="' + esc(lbl("VIS_Previous", "Previous")) + '">&#8249;</button>' +
+            'data-msgkey="VIS_Previous" aria-label="' + esc(lbl("VIS_Previous", "Previous")) + '">&#8249;</button>' +
 
-            '<span class="VAS-glje-page-count">' +
+            '<span class="VAS-glje-page-count"' + (detailLineCount ? ' data-msgkey="VIS_Of"' : "") + '>' +
             esc(
                 detailLineCount
                     ? (linePageNo + " " + lbl("VIS_Of", "of") + " " + lineTotalPages)
@@ -879,7 +901,7 @@
 
             '<button type="button" class="VAS-glje-page-btn VAS-glje-line-next" ' +
             (linePageNo >= lineTotalPages || lineTotalPages <= 1 ? "disabled " : "") +
-            'aria-label="' + esc(lbl("VIS_Next", "Next")) + '">&#8250;</button>' +
+            'data-msgkey="VIS_Next" aria-label="' + esc(lbl("VIS_Next", "Next")) + '">&#8250;</button>' +
 
             "</div>" +
 
@@ -887,8 +909,8 @@
             '<span class="VAS-glje-avatar">' +
             esc(initials(journal.CreatedByName)) +
             "</span>" +
-            "<div>" +
-            "<span>" + esc(lbl("VAS_041_CreatedBy", "Created By")) + "</span>" +
+            "<div" + (journal.CreatedDate ? ' data-msgkey="VAS_041_Drafted"' : "") + ">" +
+            '<span data-msgkey="VAS_041_CreatedBy">' + esc(lbl("VAS_041_CreatedBy", "Created By")) + "</span>" +
             "<strong>" + esc(journal.CreatedByName || "-") + "</strong>" +
             (
                 journal.CreatedDate
@@ -905,15 +927,17 @@
         updateActionButtons();
     }
 
-    function renderDetailError(message) {
+    function renderDetailError(message, msgKey) {
         detailLoaded = false;
         linePageNo = 1;
         lineTotalPages = 1;
         selectedJournalStatus = "";
         selectedJournalPosted = false;
 
+        var errKey = message ? msgKey : "VIS_Error";
+
         $body.html(
-            '<div class="VAS-glje-dialog-empty">' +
+            '<div class="VAS-glje-dialog-empty"' + (errKey ? ' data-msgkey="' + esc(errKey) + '"' : "") + '>' +
             esc(message || lbl("VIS_Error", "Error loading journal details.")) +
             "</div>"
         );
@@ -967,7 +991,7 @@
                 busy && actionType === "post"
                     ? lbl("VAS_041_Posting", "Posting...")
                     : lbl("VAS_041_PostJournal", "Post journal")
-            );
+            ).attr("data-msgkey", busy && actionType === "post" ? "VAS_041_Posting" : "VAS_041_PostJournal");
         }
 
         updateActionButtons();

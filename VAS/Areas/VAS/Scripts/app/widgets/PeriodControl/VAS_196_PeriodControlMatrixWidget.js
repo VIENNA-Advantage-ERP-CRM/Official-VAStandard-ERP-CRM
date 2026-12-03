@@ -235,6 +235,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function parseResponse(res) {
             var data = res;
             if (typeof data === 'string') { data = JSON.parse(data); }
@@ -272,7 +276,7 @@
             var processLabel = label('VAS_196_OpenClosePeriod', 'Open / Close Period');
 
             $card = $(
-                '<div class="vas-196-card vas-widget-bg" role="group" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-196-card vas-widget-bg"' + mk('VAS_196_PeriodControlMatrix') + ' role="group" aria-label="' + escapeHtml(title) + '">' +
                     '<div class="vas-196-header">' +
                         '<span class="vas-196-icon">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
@@ -284,26 +288,26 @@
                             '</svg>' +
                         '</span>' +
                         '<div class="vas-196-head-text">' +
-                            '<div class="vas-196-title" title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
-                            '<div class="vas-196-subtitle" title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
+                            '<div class="vas-196-title"' + mk('VAS_196_PeriodControlMatrix') + ' title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
+                            '<div class="vas-196-subtitle"' + mk('VAS_196_ByDocBaseType') + ' title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
                         '</div>' +
                         /* Header link, top right: opens the period process dialog. A
                            link and not a button - it is a route into the standard
                            process, not one of the matrix's own row actions. */
-                        '<button type="button" class="vas-196-headlink" aria-haspopup="dialog"' +
+                        '<button type="button" class="vas-196-headlink"' + mk('VAS_196_OpenClosePeriod') + ' aria-haspopup="dialog"' +
                             ' title="' + escapeHtml(processLabel) + '">' + escapeHtml(processLabel) + '</button>' +
                     '</div>' +
                     '<div class="vas-196-body">' +
                         '<div class="vas-196-filters">' +
-                            '<select class="vas-196-sel vas-196-sel-cal" aria-label="' +
+                            '<select class="vas-196-sel vas-196-sel-cal"' + mk('VAS_196_Calendar') + ' aria-label="' +
                                 escapeHtml(label('VAS_196_Calendar', 'Calendar')) + '"></select>' +
-                            '<select class="vas-196-sel vas-196-sel-year" aria-label="' +
+                            '<select class="vas-196-sel vas-196-sel-year"' + mk('VAS_196_Year') + ' aria-label="' +
                                 escapeHtml(label('VAS_196_Year', 'Year')) + '"></select>' +
-                            '<select class="vas-196-sel vas-196-sel-period" aria-label="' +
+                            '<select class="vas-196-sel vas-196-sel-period"' + mk('VAS_196_Period') + ' aria-label="' +
                                 escapeHtml(label('VAS_196_Period', 'Period')) + '"></select>' +
                             /* Funnel: opens the filter dialog. Keeping the lookups in a
                                dialog leaves the whole card height to the matrix. */
-                            '<button type="button" class="vas-196-filter-btn" aria-haspopup="dialog"' +
+                            '<button type="button" class="vas-196-filter-btn"' + mk('VAS_196_Filter') + ' aria-haspopup="dialog"' +
                                 ' aria-label="' + escapeHtml(filterLabel) + '"' +
                                 ' title="' + escapeHtml(filterLabel) + '">' +
                                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
@@ -403,7 +407,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); return; }
 
                     fillOptions($selCal, data.Calendars);
                     fillOptions($selYear, data.Years);
@@ -423,7 +427,7 @@
                         setRows([]);
                     }
                 },
-                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -438,7 +442,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); return; }
 
                     fillOptions($selYear, data);
                     _yearId = preselectId > 0 ? preselectId : (data.length > 0 ? data[0].Id : 0);
@@ -447,7 +451,7 @@
                         loadPeriods(_yearId, 0);
                     }
                 },
-                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -462,7 +466,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); return; }
 
                     fillOptions($selPeriod, data);
                     _periodId = preselectId > 0 ? preselectId : (data.length > 0 ? data[0].Id : 0);
@@ -474,7 +478,7 @@
                         setRows([]);
                     }
                 },
-                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -489,13 +493,13 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); return; }
                     /* A late response for a period the user has already moved away
                        from must not overwrite the current matrix. */
                     if (periodId !== _periodId) { return; }
                     setRows(data);
                 },
-                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_196_CouldntLoad', "Couldn't load"), true, 'VAS_196_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -587,7 +591,7 @@
            filter fields, DisplayType.MultiKey for the process parameters - a MultiKey
            control returns its selection as a comma-separated id list and carries a
            second button, which is why both are appended when present. */
-        function buildLookupField(columnName, validation, labelText, displayType, mandatory) {
+        function buildLookupField(columnName, validation, labelText, displayType, mandatory, labelKey) {
             if (!VIS.MLookupFactory || !VIS.Controls || !VIS.Controls.VTextBoxButton) { return null; }
 
             var type = displayType || VIS.DisplayType.Search;
@@ -620,6 +624,7 @@
 
             var $field = $('<div class="vas-196-frow">');
             var $caption = $('<div class="vas-196-flabel">').text(text);
+            if (labelKey && !(VIS.translatedTexts && VIS.translatedTexts[columnName])) { $caption.attr('data-msgkey', labelKey); }
             if (mandatory) { $caption.append('<span class="vas-196-freq">*</span>'); }
             var $row = $('<div class="vas-196-fctrlrow">');
 
@@ -654,7 +659,7 @@
            VAS_TimeSheetInvoice) uses TableDir + VComboBox for exactly this reason,
            and a bounded list of organizations / base types reads better as a
            dropdown than as a type-ahead anyway. */
-        function buildComboField(columnName, validation, labelText, mandatory) {
+        function buildComboField(columnName, validation, labelText, mandatory, labelKey) {
             if (!VIS.MLookupFactory || !VIS.Controls || !VIS.Controls.VComboBox) { return null; }
 
             var ctrl;
@@ -678,6 +683,7 @@
 
             var $field = $('<div class="vas-196-frow">');
             var $caption = $('<div class="vas-196-flabel">').text(text);
+            if (labelKey && !(VIS.translatedTexts && VIS.translatedTexts[columnName])) { $caption.attr('data-msgkey', labelKey); }
             if (mandatory) { $caption.append('<span class="vas-196-freq">*</span>'); }
 
             var $row = $('<div class="vas-196-fctrlrow">')
@@ -694,7 +700,7 @@
            an in-card popover would be cut off) and positioned against the funnel on
            every open, which is what makes it read as attached to the icon. */
         function buildFilterPopup() {
-            $filterPopup = $('<div class="vas-196-fpop vas-196-hidden" role="dialog" aria-label="' +
+            $filterPopup = $('<div class="vas-196-fpop vas-196-hidden"' + mk('VAS_196_Filter') + ' role="dialog" aria-label="' +
                 escapeHtml(label('VAS_196_Filter', 'Filter')) + '">');
             $filterPopup.append('<span class="vas-196-fpop-arrow"></span>');
 
@@ -706,22 +712,22 @@
             var org = buildComboField('AD_Org_ID',
                 "AD_Org.IsActive='Y' AND (AD_Org.IsSummary='N' OR AD_Org.AD_Org_ID=0)" +
                 " AND AD_Org.IsCostCenter='N' AND AD_Org.IsProfitCenter='N'",
-                label('VAS_196_Organization', 'Organization'));
+                label('VAS_196_Organization', 'Organization'), false, 'VAS_196_Organization');
             $orgField = org ? org.field : $();
             vOrgCtrl = org ? org.ctrl : null;
 
             /* Document base type - the same table the matrix rows are resolved from,
                so the selected C_DocBaseType_ID matches a row id for id. */
             var doc = buildComboField('C_DocBaseType_ID', "C_DocBaseType.IsActive='Y'",
-                label('VAS_196_DocBaseType', 'Document Base Type'));
+                label('VAS_196_DocBaseType', 'Document Base Type'), false, 'VAS_196_DocBaseType');
             vDocTypeCtrl = doc ? doc.ctrl : null;
 
             /* Borderless action column - text buttons, no surface of their own. */
             var $foot = $('<div class="vas-196-fpop-foot">');
             var $clear = $('<button type="button" class="vas-196-linkbtn">')
-                .text(label('VIS_Clear', 'Clear'));
+                .text(label('VIS_Clear', 'Clear')).attr('data-msgkey', 'VIS_Clear');
             var $apply = $('<button type="button" class="vas-196-linkbtn vas-196-linkbtn-primary">')
-                .text(label('VIS_Apply', 'Apply'));
+                .text(label('VIS_Apply', 'Apply')).attr('data-msgkey', 'VIS_Apply');
 
             /* Clear resets the fields only - it neither applies nor closes, so the
                user can pick a different combination straight away. */
@@ -865,7 +871,7 @@
         function buildProcessPopup() {
             var procLabel = label('VAS_196_OpenClosePeriod', 'Open / Close Period');
 
-            $processPopup = $('<div class="vas-196-fpop vas-196-ppop vas-196-hidden" role="dialog"' +
+            $processPopup = $('<div class="vas-196-fpop vas-196-ppop vas-196-hidden"' + mk('VAS_196_OpenClosePeriod') + ' role="dialog"' +
                 ' aria-label="' + escapeHtml(procLabel) + '">');
             $processPopup.append('<span class="vas-196-fpop-arrow"></span>');
 
@@ -878,11 +884,11 @@
             var orgLabel = label('VAS_196_Organization', 'Organization');
 
             var org = buildLookupField('AD_Org_ID', orgValidation, orgLabel,
-                VIS.DisplayType.MultiKey, true)
+                VIS.DisplayType.MultiKey, true, 'VAS_196_Organization')
                 /* Falls back to a single-select dropdown where the MultiKey lookup
                    cannot be built - one organization per run instead of several,
                    which the process handles just as well, rather than no field. */
-                || buildComboField('AD_Org_ID', orgValidation, orgLabel, true);
+                || buildComboField('AD_Org_ID', orgValidation, orgLabel, true, 'VAS_196_Organization');
             vProcOrgCtrl = org ? org.ctrl : null;
 
             /* Document base type - optional; empty means every base type of the
@@ -891,8 +897,8 @@
             var docLabel = label('VAS_196_DocBaseType', 'Document Base Type');
 
             var doc = buildLookupField('C_DocBaseType_ID', docValidation, docLabel,
-                VIS.DisplayType.MultiKey, false)
-                || buildComboField('C_DocBaseType_ID', docValidation, docLabel, false);
+                VIS.DisplayType.MultiKey, false, 'VAS_196_DocBaseType')
+                || buildComboField('C_DocBaseType_ID', docValidation, docLabel, false, 'VAS_196_DocBaseType');
             vProcDocCtrl = doc ? doc.ctrl : null;
 
             /* Period Action - the process's own list parameter. Plain select: the
@@ -900,22 +906,23 @@
                look up. */
             var $actionField = $('<div class="vas-196-frow">');
             var $actionCaption = $('<div class="vas-196-flabel">')
-                .text(label('VAS_196_PeriodAction', 'Period Action'))
+                .text(label('VAS_196_PeriodAction', 'Period Action')).attr('data-msgkey', 'VAS_196_PeriodAction')
                 .append('<span class="vas-196-freq">*</span>');
             $procAction = $('<select class="vas-196-fsel">');
             for (var i = 0; i < PERIOD_ACTIONS.length; i++) {
                 $procAction.append($('<option>')
                     .attr('value', PERIOD_ACTIONS[i].code)
-                    .text(label(PERIOD_ACTIONS[i].key, PERIOD_ACTIONS[i].text)));
+                    .text(label(PERIOD_ACTIONS[i].key, PERIOD_ACTIONS[i].text))
+                    .attr('data-msgkey', PERIOD_ACTIONS[i].key));
             }
             $actionField.append($actionCaption)
                 .append($('<div class="vas-196-fctrlrow">').append($procAction));
 
             var $foot = $('<div class="vas-196-fpop-foot">');
             var $cancel = $('<button type="button" class="vas-196-linkbtn">')
-                .text(label('Cancel', 'Cancel'));
+                .text(label('Cancel', 'Cancel')).attr('data-msgkey', 'Cancel');
             var $ok = $('<button type="button" class="vas-196-linkbtn vas-196-linkbtn-primary">')
-                .text(label('OK', 'OK'));
+                .text(label('OK', 'OK')).attr('data-msgkey', 'OK');
 
             $ok.on('click', function () { runPeriodProcess(); });
             $cancel.on('click', function () { closeProcessPopup(); });
@@ -1117,9 +1124,9 @@
             paintList();
         }
 
-        function renderState(text, isError) {
+        function renderState(text, isError, msgKey) {
             if (!$list) { return; }
-            $list.html('<div class="vas-196-state' + (isError ? ' vas-196-state-error' : '') + '">' +
+            $list.html('<div class="vas-196-state' + (isError ? ' vas-196-state-error' : '') + '"' + mk(msgKey) + '>' +
                 escapeHtml(text) + '</div>');
             $pager.empty();
         }
@@ -1128,14 +1135,14 @@
             if (!$list) { return; }
 
             if (!_rows || _rows.length === 0) {
-                renderState(label('VAS_196_NoControls', 'No period controls configured for this period.'), false);
+                renderState(label('VAS_196_NoControls', 'No period controls configured for this period.'), false, 'VAS_196_NoControls');
                 return;
             }
 
             /* Distinct from the state above: the period does have controls, the
                filter just excluded them all - say which of the two it is. */
             if (!_view || _view.length === 0) {
-                renderState(label('VAS_196_NoMatches', 'No period controls match the filter.'), false);
+                renderState(label('VAS_196_NoMatches', 'No period controls match the filter.'), false, 'VAS_196_NoMatches');
                 return;
             }
 
@@ -1190,12 +1197,12 @@
             var action;
             if (row.CanToggle && status.actionKey) {
                 action = '<button type="button" class="vas-196-btn vas-196-btn-' + status.actionTone +
-                    '" data-id="' + row.C_PeriodControl_ID + '">' +
+                    '" data-id="' + row.C_PeriodControl_ID + '"' + mk(status.actionKey) + '>' +
                     escapeHtml(label(status.actionKey, status.actionText)) + '</button>';
             } else {
                 /* Permanently closed: read-only, no click handler, tooltip explains why. */
                 var hint = label('VAS_196_PermClosedHint', 'This period is permanently closed and cannot be reopened.');
-                action = '<button type="button" class="vas-196-btn vas-196-btn-disabled" disabled title="' +
+                action = '<button type="button" class="vas-196-btn vas-196-btn-disabled"' + mk('VAS_196_Open', 'VAS_196_PermClosedHint') + ' disabled title="' +
                     escapeHtml(hint) + '">' +
                     escapeHtml(label('VAS_196_Open', 'Open')) + '</button>';
             }
@@ -1206,7 +1213,7 @@
                 '<span class="vas-196-cell-name" data-docbasetype="' + escapeHtml(code) +
                     '" title="' + escapeHtml(cellTitle) + '">' +
                     orgPrefix + escapeHtml(name) + '</span>' +
-                '<span class="vas-196-pill vas-196-pill-' + status.tone + '" title="' + escapeHtml(statusText) + '">' +
+                '<span class="vas-196-pill vas-196-pill-' + status.tone + '"' + mk(status.key) + ' title="' + escapeHtml(statusText) + '">' +
                     escapeHtml(statusText) + '</span>' +
                 action +
             '</div>';
@@ -1222,14 +1229,14 @@
             var showing = label('VAS_196_Showing', 'Showing') + ' ' + from + '–' + to + ' ' + ofTxt + ' ' + total;
 
             return '<div class="vas-196-pager-row">' +
-                '<span class="vas-196-pager-info" title="' + escapeHtml(showing) + '">' + escapeHtml(showing) + '</span>' +
+                '<span class="vas-196-pager-info"' + mk('VAS_196_Showing', 'VAS_196_Of') + ' title="' + escapeHtml(showing) + '">' + escapeHtml(showing) + '</span>' +
                 '<div class="vas-196-pager-nav">' +
-                    '<button type="button" class="vas-196-pgbtn vas-196-pg-prev" aria-label="' +
+                    '<button type="button" class="vas-196-pgbtn vas-196-pg-prev"' + mk('VAS_196_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_196_Prev', 'Previous')) + '"' + prevDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-196-pager-label">' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-196-pgbtn vas-196-pg-next" aria-label="' +
+                    '<span class="vas-196-pager-label"' + mk('VAS_196_Of') + '>' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-196-pgbtn vas-196-pg-next"' + mk('VAS_196_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_196_Next', 'Next')) + '"' + nextDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                     '</button>' +

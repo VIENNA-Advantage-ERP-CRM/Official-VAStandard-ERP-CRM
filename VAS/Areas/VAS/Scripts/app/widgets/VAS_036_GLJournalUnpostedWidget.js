@@ -406,7 +406,7 @@
                     icon +
                     "</div>" +
 
-                    '<div class="w-title">' +
+                    '<div class="w-title" data-msgkey="VAS_036_GLJUnposted">' +
                     esc(
                         lbl(
                             "VAS_036_GLJUnposted",
@@ -423,7 +423,7 @@
                     '">&mdash;</div>' +
 
                     '<div class="kpi-why">' +
-                    '<span class="kpi-why-text" ' +
+                    '<span class="kpi-why-text" data-msgkey="VAS_036_DraftsWaiting" ' +
                     'id="VAS-glju-why-' +
                     id +
                     '">' +
@@ -499,7 +499,7 @@
 
                         '<div class="VAS-glju-dialog-title-wrap">' +
 
-                        '<div class="VAS-glju-dialog-title">' +
+                        '<div class="VAS-glju-dialog-title" data-msgkey="VAS_036_UnpostedJournals">' +
                         esc(
                             lbl(
                                 "VAS_036_UnpostedJournals",
@@ -508,7 +508,7 @@
                         ) +
                         "</div>" +
 
-                        '<div class="VAS-glju-dialog-sub">' +
+                        '<div class="VAS-glju-dialog-sub" data-msgkey="VAS_036_UnpostedSub">' +
                         esc(
                             lbl(
                                 "VAS_036_UnpostedSub",
@@ -524,7 +524,7 @@
                            primary chrome. It always exports the FULL result set. */
                         '<a href="#" class="VAS-glju-export" role="button">' +
                         '<i class="vis vis-doc-excel" aria-hidden="true"></i>' +
-                        "<span>" +
+                        '<span data-msgkey="VAS_036_Export">' +
                         esc(
                             lbl(
                                 "VAS_036_Export",
@@ -755,6 +755,9 @@
                                     "VIS_Error",
                                     "Error loading data."
                                 )
+                        ).attr(
+                            "data-msgkey",
+                            data && (data.errorText || data.error) ? null : "VIS_Error"
                         );
                     },
 
@@ -770,7 +773,7 @@
 
                         $whyText.text(
                             getAjaxErrorMessage(xhr)
-                        );
+                        ).attr("data-msgkey", getAjaxErrorKey(xhr));
                     },
 
                     complete: function () {
@@ -1067,7 +1070,8 @@
                         }
 
                         renderDialogError(
-                            getAjaxErrorMessage(xhr)
+                            getAjaxErrorMessage(xhr),
+                            getAjaxErrorKey(xhr)
                         );
                     },
 
@@ -1128,7 +1132,7 @@
 
                 if (!rows.length) {
                     $dialogBody.html(
-                        '<div class="VAS-glju-dialog-empty">' +
+                        '<div class="VAS-glju-dialog-empty" data-msgkey="VIS_NoData">' +
                         esc(
                             lbl(
                                 "VIS_NoData",
@@ -1147,13 +1151,13 @@
                     '<table class="VAS-glju-dialog-table">' +
                     "<thead><tr>" +
 
-                    "<th>" + esc(lbl("VAS_036_JournalNo", "Journal No.")) + "</th>" +
-                    "<th>" + esc(lbl("VAS_036_AccountingSchema", "Accounting Schema")) + "</th>" +
-                    "<th>" + esc(lbl("VAS_Date", "Date")) + "</th>" +
-                    "<th>" + esc(lbl("Description", "Description")) + "</th>" +
-                    "<th>" + esc(lbl("Status", "Status")) + "</th>" +
-                    "<th>" + esc(lbl("VAS_036_TotalDebit", "Total Debit")) + "</th>" +
-                    "<th>" + esc(lbl("VAS_036_TotalCredit", "Total Credit")) + "</th>" +
+                    '<th data-msgkey="VAS_036_JournalNo">' + esc(lbl("VAS_036_JournalNo", "Journal No.")) + "</th>" +
+                    '<th data-msgkey="VAS_036_AccountingSchema">' + esc(lbl("VAS_036_AccountingSchema", "Accounting Schema")) + "</th>" +
+                    '<th data-msgkey="VAS_Date">' + esc(lbl("VAS_Date", "Date")) + "</th>" +
+                    '<th data-msgkey="Description">' + esc(lbl("Description", "Description")) + "</th>" +
+                    '<th data-msgkey="Status">' + esc(lbl("Status", "Status")) + "</th>" +
+                    '<th data-msgkey="VAS_036_TotalDebit">' + esc(lbl("VAS_036_TotalDebit", "Total Debit")) + "</th>" +
+                    '<th data-msgkey="VAS_036_TotalCredit">' + esc(lbl("VAS_036_TotalCredit", "Total Credit")) + "</th>" +
 
                     "</tr></thead><tbody>";
 
@@ -1199,7 +1203,7 @@
                         '<td class="VAS-glju-doc">' +
                         '<span class="VAS-glju-doc-zoom" data-journal-id="' +
                         esc(row.GL_Journal_ID) +
-                        '" role="link" tabindex="0" title="' +
+                        '" role="link" tabindex="0" data-msgkey="VAS_036_OpenRecord" title="' +
                         esc(lbl("VAS_036_OpenRecord", "Open record")) +
                         '">' +
                         esc(row.DocumentNo) +
@@ -1259,18 +1263,18 @@
 
             function renderDialogPager() {
                 return '<div class="VAS-glju-line-pager VAS-glju-dialog-pager">' +
-                    '<span class="VAS-glju-page-text">' +
+                    '<span class="VAS-glju-page-text"' + (dialogTotalCount > 0 ? ' data-msgkey="VAS_Showing, VIS_Of"' : '') + '>' +
                     esc(formatRangeText(dialogPageNo, dialogPageSize, dialogTotalCount)) +
                     '</span>' +
                     '<button type="button" class="VAS-glju-page-btn VAS-glju-dialog-page VAS-glju-dialog-prev" ' +
                     (dialogPageNo <= 1 || dialogTotalPages <= 1 ? "disabled " : "") +
-                    'aria-label="' + esc(lbl("VIS_Previous", "Previous")) + '">&#8249;</button>' +
-                    '<span class="VAS-glju-page-count">' +
+                    'data-msgkey="VIS_Previous" aria-label="' + esc(lbl("VIS_Previous", "Previous")) + '">&#8249;</button>' +
+                    '<span class="VAS-glju-page-count" data-msgkey="VIS_Of">' +
                     esc(dialogPageNo + " " + lbl("VIS_Of", "of") + " " + dialogTotalPages) +
                     '</span>' +
                     '<button type="button" class="VAS-glju-page-btn VAS-glju-dialog-page VAS-glju-dialog-next" ' +
                     (dialogPageNo >= dialogTotalPages || dialogTotalPages <= 1 ? "disabled " : "") +
-                    'aria-label="' + esc(lbl("VIS_Next", "Next")) + '">&#8250;</button>' +
+                    'data-msgkey="VIS_Next" aria-label="' + esc(lbl("VIS_Next", "Next")) + '">&#8250;</button>' +
                     '</div>';
             }
 
@@ -1314,11 +1318,28 @@
                     );
             }
 
-            function renderDialogError(message) {
+            /* data-msgkey: key behind getAjaxErrorMessage(xhr) (none for plain server text). */
+            function getAjaxErrorKey(xhr) {
+                var response =
+                    normalizeResponse(
+                        xhr &&
+                        xhr.responseText
+                    );
+
+                if (response) {
+                    return response.errorKey ||
+                        (response.errorText || response.error || response.message ? null : "VIS_Error");
+                }
+
+                return xhr && xhr.status ? "VAS_036_RequestFailedHttp" : "VIS_Error";
+            }
+
+            function renderDialogError(message, msgKey) {
                 dialogLoaded = false;
+                var errKey = message ? msgKey : "VIS_Error";
 
                 $dialogBody.html(
-                    '<div class="VAS-glju-dialog-empty">' +
+                    '<div class="VAS-glju-dialog-empty"' + (errKey ? ' data-msgkey="' + esc(errKey) + '"' : "") + '>' +
                     esc(
                         message ||
                         lbl(
@@ -1388,7 +1409,8 @@
                         }
 
                         renderDialogError(
-                            getAjaxErrorMessage(xhr)
+                            getAjaxErrorMessage(xhr),
+                            getAjaxErrorKey(xhr)
                         );
                     },
 

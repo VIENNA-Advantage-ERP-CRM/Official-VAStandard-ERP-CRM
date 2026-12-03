@@ -20,6 +20,7 @@ using VAdvantage.DataBase;
 using VAdvantage.SqlExec;
 using VAdvantage.Utility;
 using System.Data;
+using System.Data.SqlClient;
 using VAdvantage.Logging;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -955,6 +956,18 @@ namespace VAdvantage.Model
                     }
                 }
 
+            }
+
+            // VAI147: related product rows keep the Stocked flag of this product (decides whether the stock item for production is shown)
+            if (!newRecord && Is_ValueChanged("IsStocked")
+                && new MRelatedProduct(GetCtx(), 0, null).Get_ColumnIndex("VAS_IsStocked") >= 0)
+            {
+                SqlParameter[] param = new SqlParameter[]
+                {
+                    new SqlParameter("@stocked", IsStocked() ? "Y" : "N"),
+                    new SqlParameter("@product", GetM_Product_ID())
+                };
+                DB.ExecuteQuery("UPDATE M_RelatedProduct SET VAS_IsStocked=@stocked WHERE RelatedProduct_ID=@product", param, Get_Trx());
             }
             return success;
         }

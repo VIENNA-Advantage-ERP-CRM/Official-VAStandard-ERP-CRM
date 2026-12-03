@@ -66,6 +66,15 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        /* HTML-escape text from the server (payment method name) before it goes into markup. */
+        function escapeHtml(s) {
+            return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        }
+
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
             $busy[0].style.visibility = show ? 'visible' : 'hidden';
@@ -115,14 +124,14 @@
         function setNoData() {
             if ($listBody) {
                 $listBody.html(
-                    '<div class="vas-cpm-nodata">' +
+                    '<div class="vas-cpm-nodata"' + mk("VAS_034_NoData") + '>' +
                     lbl("VAS_034_NoData", "No Data Found") +
                     '</div>'
                 );
             }
 
             if ($whyText) {
-                $whyText.text("").attr("title", "");
+                $whyText.text("").attr("title", "").removeAttr("data-msgkey");
             }
         }
 
@@ -176,7 +185,7 @@
                 var $row = $(
                     '<div class="vas-cpm-row">' +
                     '<div class="vas-cpm-row-head">' +
-                    '<span class="vas-cpm-method">' + methodName + '</span>' +
+                    '<span class="vas-cpm-method">' + escapeHtml(methodName) + '</span>' +
                     '<span class="vas-cpm-percent">' + formattedPercent + '</span>' +
                     '</div>' +
                     '<div class="vas-cpm-track">' +
@@ -194,7 +203,7 @@
                 var whyStr = topMethodName
                     ? (topMethodName + " dominates — instant settle, near-zero fees")
                     : lbl("VIS_CustomerPaidWhy", "Payment methods distribution");
-                $whyText.text(whyStr).attr("title", whyStr);
+                $whyText.text(whyStr).attr("title", whyStr).attr("data-msgkey", topMethodName ? null : "VIS_CustomerPaidWhy");
             }
         }
 
@@ -211,10 +220,10 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-cpm-title-group">' +
-                '<div class="vas-cpm-title">' +
+                '<div class="vas-cpm-title"' + mk("VIS_HowCustomersPaid") + '>' +
                 lbl("VIS_HowCustomersPaid", "How customers paid") +
                 '</div>' +
-                '<div class="vas-cpm-subtitle">' +
+                '<div class="vas-cpm-subtitle"' + mk("VIS_ARReceipts") + '>' +
                 lbl("VIS_ARReceipts", "AR receipts") +
                 '</div>' +
                 '</div>' +

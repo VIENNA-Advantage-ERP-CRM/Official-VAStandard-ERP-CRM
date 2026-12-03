@@ -166,6 +166,7 @@
             }
 
             /* Meta: "vs 7-day avg · N receipts" */
+            var rcptKey = todayCount === 1 ? "VAS_010_Receipt" : "VAS_010_Receipts";
             var rcptLabel = todayCount === 1
                 ? lbl("VAS_010_Receipt",  "receipt")
                 : lbl("VAS_010_Receipts", "receipts");
@@ -173,13 +174,13 @@
                 + ' · ' + todayCount + ' ' + rcptLabel;
 
             if ($deltaEl) { $deltaEl.html(deltaHtml); }
-            if ($metaEl)  { $metaEl.text(metaText); }
+            if ($metaEl)  { $metaEl.text(metaText).attr("data-msgkey", "VAS_010_Vs7DayAvg, " + rcptKey); }
         }
 
         function setNoData() {
             if ($valueEl) { $valueEl.html("&mdash;"); }
             if ($deltaEl) { $deltaEl.html(""); }
-            if ($metaEl)  { $metaEl.text(""); }
+            if ($metaEl)  { $metaEl.text("").attr("data-msgkey", null); }
         }
 
         function createWidget() {
@@ -187,10 +188,10 @@
                 '<div class="vas-cashgl-card">' +
 
                 '<div class="vas-cashgl-row">' +
-                '<span class="vas-cashgl-label">'
+                '<span class="vas-cashgl-label" data-msgkey="VAS_010_CashIn">'
                     + escapeHtml(lbl("VAS_010_CashIn", "Cash in")) +
                 '</span>' +
-                '<span class="vas-cashgl-date">'
+                '<span class="vas-cashgl-date" data-msgkey="VAS_010_Today">'
                     + escapeHtml(lbl("VAS_010_Today", "Today")) +
                 '</span>' +
                 '</div>' +

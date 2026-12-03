@@ -27,6 +27,10 @@
         return VIS.Msg.getMsg(key);
     }
 
+    /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+    function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+    function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"' : ""; }
+
     /* Keep --dash-inline-size on :root equal to the dashboard container's current
        pixel width so the em-anchor clamps resolve against the dashboard's visible
        width, not the viewport. One document-level ResizeObserver serves every widget;
@@ -138,7 +142,7 @@
             _currentMode = 'monthly';
 
             var html = '<div class="vas-mpswdg-header">'
-                +   '<div class="vas-mpswdg-title">'
+                +   '<div class="vas-mpswdg-title"' + mk('VAS_017_MonthlyPurchaseSpend') + '>'
                 +     '<svg class="vas-mpswdg-title-icon" viewBox="0 0 24 24" fill="none"'
                 +         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                 +       '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>'
@@ -148,10 +152,10 @@
                 +   '</div>'
                 +   '<div class="vas-mpswdg-header-right">'
                 +     '<div class="vas-mpswdg-tabs">'
-                +       '<button class="vas-mpswdg-tab vas-mpswdg-tab-active" data-mode="monthly">'
+                +       '<button class="vas-mpswdg-tab vas-mpswdg-tab-active" data-mode="monthly"' + mk('VAS_017_Monthly') + '>'
                 +         msg('VAS_017_Monthly', 'Monthly')
                 +       '</button>'
-                +       '<button class="vas-mpswdg-tab" data-mode="quarterly">'
+                +       '<button class="vas-mpswdg-tab" data-mode="quarterly"' + mk('VAS_017_Quarterly') + '>'
                 +         msg('VAS_017_Quarterly', 'Quarterly')
                 +       '</button>'
                 +     '</div>'
@@ -162,11 +166,11 @@
                 + '</div>'
                 + '<div class="vas-mpswdg-footer">'
                 +   '<div class="vas-mpswdg-legend">'
-                +     '<span class="vas-mpswdg-legend-item">'
+                +     '<span class="vas-mpswdg-legend-item"' + mk('VAS_017_ThisYear') + '>'
                 +       '<span class="vas-mpswdg-leg-line vas-mpswdg-leg-solid"></span>'
                 +       msg('VAS_017_ThisYear', 'This year')
                 +     '</span>'
-                +     '<span class="vas-mpswdg-legend-item">'
+                +     '<span class="vas-mpswdg-legend-item"' + mk('VAS_017_LastYear') + '>'
                 +       '<span class="vas-mpswdg-leg-line vas-mpswdg-leg-dashed"></span>'
                 +       msg('VAS_017_LastYear', 'Last year')
                 +     '</span>'

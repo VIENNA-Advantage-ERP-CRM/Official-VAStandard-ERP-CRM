@@ -93,7 +93,7 @@
                 '<span class="vas-dssrch-spin"></span>'
             );
             $input = $('<input type="text" class="vas-dssrch-input" autocomplete="off" spellcheck="false">')
-                .attr('placeholder', placeholder);
+                .attr('placeholder', placeholder).attr('data-msgkey', PLACEHOLDER_K);
             $bar.append($input);
 
             var $clear = $('<button type="button" class="vas-dssrch-clear" tabindex="-1">&#215;</button>');
@@ -226,18 +226,18 @@
 
         /* ---- Rendering ---- */
         function renderHint() {
-            $panel.html(stateHtml(searchSvg(), msg('VAS_070_DocSearch_TypeToSearch', 'Type at least 2 characters to search'), false));
+            $panel.html(stateHtml(searchSvg(), msg('VAS_070_DocSearch_TypeToSearch', 'Type at least 2 characters to search'), false, 'VAS_070_DocSearch_TypeToSearch'));
             openPanel();
         }
 
         function renderError() {
-            $panel.html(stateHtml(alertSvg(), msg('VAS_070_DocSearch_Error', 'Search failed. Please try again'), true));
+            $panel.html(stateHtml(alertSvg(), msg('VAS_070_DocSearch_Error', 'Search failed. Please try again'), true, 'VAS_070_DocSearch_Error'));
             openPanel();
         }
 
         function renderResults(items) {
             if (!items || items.length === 0) {
-                $panel.html(stateHtml(searchSvg(), msg('VAS_070_DocSearch_NoResults', 'No matching documents'), false));
+                $panel.html(stateHtml(searchSvg(), msg('VAS_070_DocSearch_NoResults', 'No matching documents'), false, 'VAS_070_DocSearch_NoResults'));
                 openPanel();
                 return;
             }
@@ -277,7 +277,7 @@
 
         function updateCount() {
             var text = loadedCount + (hasMore ? '+' : '') + ' ' + msg('VAS_070_DocSearch_Results', 'results');
-            $panel.find('.vas-dssrch-count').text(text);
+            $panel.find('.vas-dssrch-count').text(text).attr('data-msgkey', 'VAS_070_DocSearch_Results');
         }
 
         function showMoreSpinner(on) {
@@ -289,7 +289,7 @@
             var sub = buildSubline(item);
             return (
                 '<div class="vas-dssrch-row' + (hasZoom ? '' : ' vas-dssrch-nozoom') + '" data-id="' + VIS.Utility.Util.getValueOfInt(item.RecordId) + '">' +
-                    '<span class="vas-dssrch-chip vas-dssrch-chip-' + CHIP_CLASS + '">' + dsEsc(label) + '</span>' +
+                    '<span class="vas-dssrch-chip vas-dssrch-chip-' + CHIP_CLASS + '" data-msgkey="' + dsEsc(KIND_K) + '">' + dsEsc(label) + '</span>' +
                     '<div class="vas-dssrch-main">' +
                         '<div class="vas-dssrch-docline">' +
                             '<span class="vas-dssrch-docno">' + dsEsc(item.DocumentNo || '') + '</span>' +
@@ -319,7 +319,7 @@
         /* Posted / Unposted pill (green when posted, muted otherwise). */
         function postedPill(posted) {
             var isPosted = (posted === true) || String(posted).toUpperCase() === 'Y' || String(posted) === 'true';
-            return '<span class="vas-dssrch-status vas-dssrch-status-' + (isPosted ? 'ok' : 'muted') + '">' +
+            return '<span class="vas-dssrch-status vas-dssrch-status-' + (isPosted ? 'ok' : 'muted') + '" data-msgkey="' + (isPosted ? 'VAS_070_Posted' : 'VAS_070_Unposted') + '">' +
                 dsEsc(isPosted ? msg('VAS_070_Posted', 'Posted') : msg('VAS_070_Unposted', 'Unposted')) + '</span>';
         }
 
@@ -406,22 +406,22 @@
         function statusPill(code) {
             if (!code) { return ''; }
             var m = statusMeta(code);
-            return '<span class="vas-dssrch-status vas-dssrch-status-' + m.tone + '">' + dsEsc(m.label) + '</span>';
+            return '<span class="vas-dssrch-status vas-dssrch-status-' + m.tone + '"' + (m.key ? ' data-msgkey="' + m.key + '"' : '') + '>' + dsEsc(m.label) + '</span>';
         }
 
         function statusMeta(code) {
             switch (String(code).toUpperCase()) {
-                case 'CO': return { label: msg('VAS_070_StatusCompleted'),      tone: 'ok' };
-                case 'CL': return { label: msg('VAS_070_StatusClosed'),         tone: 'ok' };
-                case 'AP': return { label: msg('VAS_070_StatusApproved'),       tone: 'info' };
-                case 'DR': return { label: msg('VAS_070_StatusDraft'),          tone: 'muted' };
-                case 'IP': return { label: msg('VAS_070_StatusInProcess'),      tone: 'warn' };
-                case 'WC': return { label: msg('VAS_070_StatusWaitingConfirm'), tone: 'warn' };
-                case 'WP': return { label: msg('VAS_070_StatusWaitingPayment'), tone: 'warn' };
-                case 'NA': return { label: msg('VAS_070_StatusNotApproved'),    tone: 'err' };
-                case 'IN': return { label: msg('VAS_070_StatusInvalid'),        tone: 'err' };
-                case 'VO': return { label: msg('VAS_070_StatusVoided'),         tone: 'err' };
-                case 'RE': return { label: msg('VAS_070_StatusReversed'),       tone: 'err' };
+                case 'CO': return { label: msg('VAS_070_StatusCompleted'),      key: 'VAS_070_StatusCompleted',      tone: 'ok' };
+                case 'CL': return { label: msg('VAS_070_StatusClosed'),         key: 'VAS_070_StatusClosed',         tone: 'ok' };
+                case 'AP': return { label: msg('VAS_070_StatusApproved'),       key: 'VAS_070_StatusApproved',       tone: 'info' };
+                case 'DR': return { label: msg('VAS_070_StatusDraft'),          key: 'VAS_070_StatusDraft',          tone: 'muted' };
+                case 'IP': return { label: msg('VAS_070_StatusInProcess'),      key: 'VAS_070_StatusInProcess',      tone: 'warn' };
+                case 'WC': return { label: msg('VAS_070_StatusWaitingConfirm'), key: 'VAS_070_StatusWaitingConfirm', tone: 'warn' };
+                case 'WP': return { label: msg('VAS_070_StatusWaitingPayment'), key: 'VAS_070_StatusWaitingPayment', tone: 'warn' };
+                case 'NA': return { label: msg('VAS_070_StatusNotApproved'),    key: 'VAS_070_StatusNotApproved',    tone: 'err' };
+                case 'IN': return { label: msg('VAS_070_StatusInvalid'),        key: 'VAS_070_StatusInvalid',        tone: 'err' };
+                case 'VO': return { label: msg('VAS_070_StatusVoided'),         key: 'VAS_070_StatusVoided',         tone: 'err' };
+                case 'RE': return { label: msg('VAS_070_StatusReversed'),       key: 'VAS_070_StatusReversed',       tone: 'err' };
                 default:   return { label: code,              tone: 'muted' };
             }
         }
@@ -439,8 +439,8 @@
         function alertSvg() {
             return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
         }
-        function stateHtml(svg, text, isError) {
-            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '">' + svg + dsEsc(text) + '</div>';
+        function stateHtml(svg, text, isError, msgKey) {
+            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '"' + (msgKey ? ' data-msgkey="' + dsEsc(msgKey) + '"' : '') + '>' + svg + dsEsc(text) + '</div>';
         }
 
         function createBusyIndicator() {
