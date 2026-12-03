@@ -111,6 +111,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -256,7 +260,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-unr-dialog-empty" colspan="6">' +
+                    '<tr><td class="vas-unr-dialog-empty" colspan="6"' + mk("VAS_011_NoUnreconciledReceipts") + '>' +
                     escapeHtml(lbl("VAS_011_NoUnreconciledReceipts", "No unreconciled receipts")) +
                     '</td></tr>'
                 );
@@ -326,15 +330,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_011_Receipt" : "VAS_011_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VAS_Of" : null);
             }
             if ($pagerPrev) { $pagerPrev.prop("disabled", rowsLoading || pageNo <= 1); }
             if ($pagerNext) { $pagerNext.prop("disabled", rowsLoading || totalPages <= 1 || pageNo >= totalPages); }
@@ -373,10 +377,10 @@
                 '<div class="vas-unr-dialog-header">' +
                 '<div class="vas-unr-dialog-icon">' + reconcileIconSvg() + '</div>' +
                 '<div class="vas-unr-dialog-title-group">' +
-                '<div class="vas-unr-dialog-title">' + escapeHtml(lbl("VAS_011_UnreconciledReceipts", "Unreconciled receipts")) + '</div>' +
-                '<div class="vas-unr-dialog-subtitle">' + escapeHtml(lbl("VAS_011_UnreconciledSubtitle", "Created this month, not yet reconciled with the bank statement")) + '</div>' +
+                '<div class="vas-unr-dialog-title"' + mk("VAS_011_UnreconciledReceipts") + '>' + escapeHtml(lbl("VAS_011_UnreconciledReceipts", "Unreconciled receipts")) + '</div>' +
+                '<div class="vas-unr-dialog-subtitle"' + mk("VAS_011_UnreconciledSubtitle") + '>' + escapeHtml(lbl("VAS_011_UnreconciledSubtitle", "Created this month, not yet reconciled with the bank statement")) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-unr-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-unr-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -385,12 +389,12 @@
                 '<div class="vas-unr-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="vas-unr-dialog-table">' +
                 '<thead><tr>' +
-                '<th class="vas-unr-th-date" title="' + escapeHtml(lbl("VAS_011_Date", "Date")) + '">' + escapeHtml(lbl("VAS_011_Date", "Date")) + '</th>' +
-                '<th class="vas-unr-th-doc" title="' + escapeHtml(lbl("VAS_011_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_011_ReceiptNo", "Receipt No.")) + '</th>' +
-                '<th class="vas-unr-th-customer" title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
-                '<th class="vas-unr-th-bank" title="' + escapeHtml(lbl("VAS_011_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_011_BankAccount", "Bank account")) + '</th>' +
-                '<th class="vas-unr-th-currency" title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
-                '<th class="vas-unr-th-amount" title="' + escapeHtml(lbl("VAS_011_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_011_Amount", "Amount")) + '</th>' +
+                '<th class="vas-unr-th-date"' + mk("VAS_011_Date") + ' title="' + escapeHtml(lbl("VAS_011_Date", "Date")) + '">' + escapeHtml(lbl("VAS_011_Date", "Date")) + '</th>' +
+                '<th class="vas-unr-th-doc"' + mk("VAS_011_ReceiptNo") + ' title="' + escapeHtml(lbl("VAS_011_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_011_ReceiptNo", "Receipt No.")) + '</th>' +
+                '<th class="vas-unr-th-customer"' + mk("VAS_Customer") + ' title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
+                '<th class="vas-unr-th-bank"' + mk("VAS_011_BankAccount") + ' title="' + escapeHtml(lbl("VAS_011_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_011_BankAccount", "Bank account")) + '</th>' +
+                '<th class="vas-unr-th-currency"' + mk("VAS_PaymentCurrency") + ' title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
+                '<th class="vas-unr-th-amount"' + mk("VAS_011_Amount") + ' title="' + escapeHtml(lbl("VAS_011_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_011_Amount", "Amount")) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="vas-unr-dialog-tbody"></tbody>' +
                 '</table>' +
@@ -399,11 +403,11 @@
                 '<div class="vas-unr-dialog-footer">' +
                 '<span class="vas-unr-pager-helper"></span>' +
                 '<div class="vas-unr-pager">' +
-                '<button type="button" class="vas-unr-pager-btn vas-unr-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-unr-pager-btn vas-unr-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-unr-pager-text"></span>' +
-                '<button type="button" class="vas-unr-pager-btn vas-unr-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-unr-pager-btn vas-unr-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -448,15 +452,15 @@
                 '<div class="vas-unr-head-left">' +
                 '<div class="vas-unr-icon">' + reconcileIconSvg() + '</div>' +
                 '<div class="vas-unr-label-group">' +
-                '<span class="vas-unr-label">' + escapeHtml(lbl("VAS_011_UnreconciledReceipts", "Unreconciled receipts")) + '</span>' +
-                '<span class="vas-unr-subtitle">' + escapeHtml(lbl("VAS_011_AllTimeNotReconciled", "All-time receipts not yet reconciled")) + '</span>' +
+                '<span class="vas-unr-label"' + mk("VAS_011_UnreconciledReceipts") + '>' + escapeHtml(lbl("VAS_011_UnreconciledReceipts", "Unreconciled receipts")) + '</span>' +
+                '<span class="vas-unr-subtitle"' + mk("VAS_011_AllTimeNotReconciled") + '>' + escapeHtml(lbl("VAS_011_AllTimeNotReconciled", "All-time receipts not yet reconciled")) + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
 
                 '<div class="vas-unr-metric">—</div>' +
 
-                '<span class="vas-unr-detail-text">' + escapeHtml(lbl("VAS_011_NotYetMatched", "Not yet matched to statement")) + '</span>' +
+                '<span class="vas-unr-detail-text"' + mk("VAS_011_NotYetMatched") + '>' + escapeHtml(lbl("VAS_011_NotYetMatched", "Not yet matched to statement")) + '</span>' +
 
                 '</div>'
             );

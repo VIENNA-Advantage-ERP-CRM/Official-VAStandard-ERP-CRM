@@ -124,19 +124,23 @@
             });
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* Document-status chip colours (codes, not the attention buckets). */
         var STATUS = {
-            DR: { label: lbl('VAS_063_StatusDraft', 'Draft'), bg: '#EDEDED', color: '#505050' },
-            IP: { label: lbl('VAS_063_StatusInProgress', 'In Progress'), bg: '#FFF3CD', color: '#9A6500' },
-            CO: { label: lbl('VAS_063_StatusCompleted', 'Completed'), bg: '#CCEFDD', color: '#0C5D38' },
-            CL: { label: lbl('VAS_063_StatusClosed', 'Closed'), bg: '#DFF1FF', color: '#0E5DA8' },
-            AP: { label: lbl('VAS_063_StatusApproved', 'Approved'), bg: '#CCEFDD', color: '#0C5D38' },
-            NA: { label: lbl('VAS_063_StatusNotApproved', 'Not Approved'), bg: '#FFE8E8', color: '#C0392B' },
-            WP: { label: lbl('VAS_063_StatusWaitingPayment', 'Waiting Payment'), bg: '#FFF3CD', color: '#9A6500' },
-            WC: { label: lbl('VAS_063_StatusWaitingConfirm', 'Waiting Confirm'), bg: '#FFF3CD', color: '#9A6500' },
-            RE: { label: lbl('VAS_063_StatusReversed', 'Reversed'), bg: '#FFE8E8', color: '#C0392B' },
-            VO: { label: lbl('VAS_063_StatusVoided', 'Voided'), bg: '#FFE8E8', color: '#C0392B' },
-            IN: { label: lbl('VAS_063_StatusInvalid', 'Invalid'), bg: '#FFE8E8', color: '#C0392B' }
+            DR: { label: lbl('VAS_063_StatusDraft', 'Draft'), key: 'VAS_063_StatusDraft', bg: '#EDEDED', color: '#505050' },
+            IP: { label: lbl('VAS_063_StatusInProgress', 'In Progress'), key: 'VAS_063_StatusInProgress', bg: '#FFF3CD', color: '#9A6500' },
+            CO: { label: lbl('VAS_063_StatusCompleted', 'Completed'), key: 'VAS_063_StatusCompleted', bg: '#CCEFDD', color: '#0C5D38' },
+            CL: { label: lbl('VAS_063_StatusClosed', 'Closed'), key: 'VAS_063_StatusClosed', bg: '#DFF1FF', color: '#0E5DA8' },
+            AP: { label: lbl('VAS_063_StatusApproved', 'Approved'), key: 'VAS_063_StatusApproved', bg: '#CCEFDD', color: '#0C5D38' },
+            NA: { label: lbl('VAS_063_StatusNotApproved', 'Not Approved'), key: 'VAS_063_StatusNotApproved', bg: '#FFE8E8', color: '#C0392B' },
+            WP: { label: lbl('VAS_063_StatusWaitingPayment', 'Waiting Payment'), key: 'VAS_063_StatusWaitingPayment', bg: '#FFF3CD', color: '#9A6500' },
+            WC: { label: lbl('VAS_063_StatusWaitingConfirm', 'Waiting Confirm'), key: 'VAS_063_StatusWaitingConfirm', bg: '#FFF3CD', color: '#9A6500' },
+            RE: { label: lbl('VAS_063_StatusReversed', 'Reversed'), key: 'VAS_063_StatusReversed', bg: '#FFE8E8', color: '#C0392B' },
+            VO: { label: lbl('VAS_063_StatusVoided', 'Voided'), key: 'VAS_063_StatusVoided', bg: '#FFE8E8', color: '#C0392B' },
+            IN: { label: lbl('VAS_063_StatusInvalid', 'Invalid'), key: 'VAS_063_StatusInvalid', bg: '#FFE8E8', color: '#C0392B' }
         };
 
         /* Avatar palette (cycles per row), matching the search-widget design. */
@@ -184,6 +188,11 @@
             var cfg = STATUS[code];
             return cfg ? cfg.label : (code || '—');
         }
+        /* Message key behind statusLabel (none for an unknown code shown raw). */
+        function statusKey(code) {
+            var cfg = STATUS[code];
+            return cfg ? cfg.key : '';
+        }
         /* Saturated status colour for the meta dot (the chip backgrounds are too pale for a dot). */
         function statusColor(code) {
             var cfg = STATUS[code];
@@ -219,14 +228,14 @@
 
             $input = $(
                 '<input type="text" class="vas-sics-field" autocomplete="off" ' +
-                'role="combobox" aria-autocomplete="list" aria-expanded="false" ' +
+                'role="combobox" aria-autocomplete="list" aria-expanded="false"' + mk('VAS_063_InvoiceSearchPlaceholder') + ' ' +
                 'placeholder="' + escapeHtml(lbl('VAS_063_InvoiceSearchPlaceholder', 'Find invoices by Customer, Document No., Document Type, Amount or Document Status…')) + '">'
             );
 
-            $clear = $('<button type="button" class="vas-sics-clear" aria-label="' + escapeHtml(lbl('VAS_063_Clear', 'Clear')) + '">' + clearSvg + '</button>');
+            $clear = $('<button type="button" class="vas-sics-clear"' + mk('VAS_063_Clear') + ' aria-label="' + escapeHtml(lbl('VAS_063_Clear', 'Clear')) + '">' + clearSvg + '</button>');
 
             /* The dot badge lights up while any range is applied, so the narrowing is never invisible. */
-            $filterBtn = $('<button type="button" class="vas-sics-filter" aria-haspopup="dialog" aria-expanded="false" ' +
+            $filterBtn = $('<button type="button" class="vas-sics-filter" aria-haspopup="dialog" aria-expanded="false"' + mk('VAS_063_Filters') + ' ' +
                 'title="' + escapeHtml(lbl('VAS_063_Filters', 'Filters')) + '" ' +
                 'aria-label="' + escapeHtml(lbl('VAS_063_Filters', 'Filters')) + '">' +
                 filterSvg + '<span class="vas-sics-filter-dot"></span></button>');
@@ -357,26 +366,34 @@
             return parts.join(' · ');
         }
 
-        function dateRangeHtml(title, fromId, toId) {
+        /* Message keys behind filterSummary's text, in the same order. */
+        function filterSummaryKeys() {
+            return msgKeys((filterState.invFrom || filterState.invTo) ? 'VAS_063_InvoiceDate' : '',
+                (filterState.dueFrom || filterState.dueTo) ? 'VAS_063_DueDate' : '',
+                (filterState.amtFrom !== '' || filterState.amtTo !== '') ? 'VAS_063_Amount' : '',
+                filterState.currencyId ? 'VAS_063_Currency' : '');
+        }
+
+        function dateRangeHtml(title, fromId, toId, titleKey) {
             return '<div class="vas-sics-frow">' +
-                '<div class="vas-sics-flabel">' + escapeHtml(title) + '</div>' +
+                '<div class="vas-sics-flabel"' + mk(titleKey) + '>' + escapeHtml(title) + '</div>' +
                 '<div class="vas-sics-fpair">' +
-                '<label><span>' + escapeHtml(lbl('VAS_063_From', 'From')) + '</span>' +
+                '<label><span' + mk('VAS_063_From') + '>' + escapeHtml(lbl('VAS_063_From', 'From')) + '</span>' +
                 '<input type="date" max="9999-12-31" id="' + fromId + '"></label>' +
-                '<label><span>' + escapeHtml(lbl('VAS_063_To', 'To')) + '</span>' +
+                '<label><span' + mk('VAS_063_To') + '>' + escapeHtml(lbl('VAS_063_To', 'To')) + '</span>' +
                 '<input type="date" max="9999-12-31" id="' + toId + '"></label>' +
                 '</div></div>';
         }
 
         /* Amount / currency rows carry EMPTY slots; the framework controls are injected into them
            after the popover is in the DOM (a framework control must be built, then appended). */
-        function slotRangeHtml(title, fromSlotId, toSlotId) {
+        function slotRangeHtml(title, fromSlotId, toSlotId, titleKey) {
             return '<div class="vas-sics-frow">' +
-                '<div class="vas-sics-flabel">' + escapeHtml(title) + '</div>' +
+                '<div class="vas-sics-flabel"' + mk(titleKey) + '>' + escapeHtml(title) + '</div>' +
                 '<div class="vas-sics-fpair">' +
-                '<label><span>' + escapeHtml(lbl('VAS_063_From', 'From')) + '</span>' +
+                '<label><span' + mk('VAS_063_From') + '>' + escapeHtml(lbl('VAS_063_From', 'From')) + '</span>' +
                 '<span class="vas-sics-fslot" id="' + fromSlotId + '"></span></label>' +
-                '<label><span>' + escapeHtml(lbl('VAS_063_To', 'To')) + '</span>' +
+                '<label><span' + mk('VAS_063_To') + '>' + escapeHtml(lbl('VAS_063_To', 'To')) + '</span>' +
                 '<span class="vas-sics-fslot" id="' + toSlotId + '"></span></label>' +
                 '</div></div>';
         }
@@ -440,19 +457,19 @@
             /* Ids are suffixed with the widget instance so two copies of the widget on one
                dashboard never share an input id. */
             var uid = 'vasSics' + ($self.AD_UserHomeWidgetID || $self.windowNo || '0');
-            $filters = $('<div class="vas-sics-filters" role="dialog" aria-label="' +
+            $filters = $('<div class="vas-sics-filters" role="dialog"' + mk('VAS_063_Filters') + ' aria-label="' +
                 escapeHtml(lbl('VAS_063_Filters', 'Filters')) + '">');
             $filters.html(
-                dateRangeHtml(lbl('VAS_063_InvoiceDate', 'Invoice Date'), uid + 'InvFrom', uid + 'InvTo') +
-                dateRangeHtml(lbl('VAS_063_DueDate', 'Due Date'), uid + 'DueFrom', uid + 'DueTo') +
-                slotRangeHtml(lbl('VAS_063_Amount', 'Amount'), uid + 'AmtFromSlot', uid + 'AmtToSlot') +
+                dateRangeHtml(lbl('VAS_063_InvoiceDate', 'Invoice Date'), uid + 'InvFrom', uid + 'InvTo', 'VAS_063_InvoiceDate') +
+                dateRangeHtml(lbl('VAS_063_DueDate', 'Due Date'), uid + 'DueFrom', uid + 'DueTo', 'VAS_063_DueDate') +
+                slotRangeHtml(lbl('VAS_063_Amount', 'Amount'), uid + 'AmtFromSlot', uid + 'AmtToSlot', 'VAS_063_Amount') +
                 '<div class="vas-sics-frow">' +
-                '<div class="vas-sics-flabel">' + escapeHtml(lbl('VAS_063_Currency', 'Currency')) + '</div>' +
+                '<div class="vas-sics-flabel"' + mk('VAS_063_Currency') + '>' + escapeHtml(lbl('VAS_063_Currency', 'Currency')) + '</div>' +
                 '<div class="vas-sics-fcur" id="' + uid + 'CurSlot"></div></div>' +
                 '<p class="vas-sics-ferror" role="alert"></p>' +
                 '<div class="vas-sics-factions">' +
-                '<button type="button" class="vas-sics-fbtn" data-act="clear">' + escapeHtml(lbl('VAS_063_ClearAll', 'Clear all')) + '</button>' +
-                '<button type="button" class="vas-sics-fbtn vas-sics-fbtn--primary" data-act="apply">' + escapeHtml(lbl('VAS_063_Apply', 'Apply')) + '</button>' +
+                '<button type="button" class="vas-sics-fbtn" data-act="clear"' + mk('VAS_063_ClearAll') + '>' + escapeHtml(lbl('VAS_063_ClearAll', 'Clear all')) + '</button>' +
+                '<button type="button" class="vas-sics-fbtn vas-sics-fbtn--primary" data-act="apply"' + mk('VAS_063_Apply') + '>' + escapeHtml(lbl('VAS_063_Apply', 'Apply')) + '</button>' +
                 '</div>');
             $('body').append($filters);
 
@@ -549,7 +566,7 @@
             if (currencyCtrl) {
                 try { currencyCtrl.setValue(filterState.currencyId || null); } catch (e) { if (window.console) { console.log(e); } }
             }
-            $filters.find('.vas-sics-ferror').text('');
+            $filters.find('.vas-sics-ferror').text('').removeAttr('data-msgkey');
             $filters.addClass('is-open');
             positionFilters();
             $filterBtn.attr('aria-expanded', 'true');
@@ -589,11 +606,11 @@
             if ((next.invFrom && next.invTo && next.invFrom > next.invTo) ||
                 (next.dueFrom && next.dueTo && next.dueFrom > next.dueTo)) {
                 /* ISO strings compare lexicographically, so a plain > is a correct date compare. */
-                $filters.find('.vas-sics-ferror').text(lbl('VAS_063_InvalidRange', '"From" date must be on or before "To"'));
+                $filters.find('.vas-sics-ferror').text(lbl('VAS_063_InvalidRange', '"From" date must be on or before "To"')).attr('data-msgkey', 'VAS_063_InvalidRange');
                 return;
             }
             if (next.amtFrom !== '' && next.amtTo !== '' && next.amtFrom > next.amtTo) {
-                $filters.find('.vas-sics-ferror').text(lbl('VAS_063_InvalidAmountRange', '"From" amount must be less than or equal to "To"'));
+                $filters.find('.vas-sics-ferror').text(lbl('VAS_063_InvalidAmountRange', '"From" amount must be less than or equal to "To"')).attr('data-msgkey', 'VAS_063_InvalidAmountRange');
                 return;
             }
             if (!next.currencyId) { next.currencyName = ''; }
@@ -677,7 +694,7 @@
             if (!q && !hasFilters()) { closeSuggest(); return; }
 
             ensureSuggest();
-            $suggest.html('<div class="vas-sics-state">' + escapeHtml(lbl('VAS_063_Searching', 'Searching…')) + '</div>');
+            $suggest.html('<div class="vas-sics-state"' + mk('VAS_063_Searching') + '>' + escapeHtml(lbl('VAS_063_Searching', 'Searching…')) + '</div>');
             openSuggest();
 
             curQuery = q;
@@ -735,8 +752,9 @@
             var count = matches.length + (hasMore ? '+' : '');
             /* What was searched: the term, the applied ranges, or both. */
             var subject = q ? '"' + escapeHtml(q) + '"' : escapeHtml(filterSummary());
-            var extra = (q && hasFilters()) ? ' <span class="vas-sics-metafilter">' + escapeHtml(filterSummary()) + '</span>' : '';
-            return '<div class="vas-sics-meta"><strong>' + count + '</strong> ' + word + ' ' +
+            var extra = (q && hasFilters()) ? ' <span class="vas-sics-metafilter"' + mk(filterSummaryKeys()) + '>' + escapeHtml(filterSummary()) + '</span>' : '';
+            var wordKey = matches.length === 1 ? 'VAS_063_Match' : 'VAS_063_Matches';
+            return '<div class="vas-sics-meta"' + mk(wordKey, 'VAS_063_For', q ? '' : filterSummaryKeys()) + '><strong>' + count + '</strong> ' + word + ' ' +
                 lbl('VAS_063_For', 'for') + ' ' + subject + extra + '</div>';
         }
 
@@ -772,7 +790,7 @@
                     '<div class="vas-sics-avatar" style="background:' + color + ';">' + escapeHtml(initials(r.customerName)) + '</div>' +
                     '<div class="vas-sics-info">' +
                     '<div class="vas-sics-name">' + highlight(r.customerName || '—', q) + '</div>' +
-                    '<div class="vas-sics-rowmeta">' + meta + '</div>' +
+                    '<div class="vas-sics-rowmeta"' + mk(r.orderDocumentNo ? 'VAS_063_SalesOrder' : '', statusKey(r.docStatus)) + '>' + meta + '</div>' +
                     '</div>' +
                     '<div class="vas-sics-side">' + side + '</div>' +
                     '</div>';
@@ -791,8 +809,8 @@
                 /* Name what actually failed to match: the term, or the range when searching by date alone. */
                 var subject = q
                     ? '"<strong>' + escapeHtml(q) + '</strong>"'
-                    : '<strong>' + escapeHtml(filterSummary() || lbl('VAS_063_SelectedRange', 'the selected filters')) + '</strong>';
-                $suggest.html('<div class="vas-sics-empty">' + lbl('VAS_063_NoInvoicesMatch', 'No invoices match') + ' ' + subject + '.</div>');
+                    : '<strong' + mk(filterSummary() ? filterSummaryKeys() : 'VAS_063_SelectedRange') + '>' + escapeHtml(filterSummary() || lbl('VAS_063_SelectedRange', 'the selected filters')) + '</strong>';
+                $suggest.html('<div class="vas-sics-empty"' + mk('VAS_063_NoInvoicesMatch') + '>' + lbl('VAS_063_NoInvoicesMatch', 'No invoices match') + ' ' + subject + '.</div>');
                 openSuggest();
                 return;
             }
@@ -824,7 +842,7 @@
             var $more = $suggest.find('.vas-sics-more');
             if (show) {
                 if ($more.length === 0) {
-                    $suggest.append('<div class="vas-sics-more">' + escapeHtml(lbl('VAS_063_LoadingMore', 'Loading more…')) + '</div>');
+                    $suggest.append('<div class="vas-sics-more"' + mk('VAS_063_LoadingMore') + '>' + escapeHtml(lbl('VAS_063_LoadingMore', 'Loading more…')) + '</div>');
                 }
             } else {
                 $more.remove();

@@ -148,7 +148,7 @@
             /* Header */
             var html =
                 '<div class="vas-piawdg-header">' +
-                    '<div class="vas-piawdg-title">' +
+                    '<div class="vas-piawdg-title"' + mk('VAS_020_PendingInvoices') + '>' +
                         '<svg class="vas-piawdg-title-icon" viewBox="0 0 24 24" fill="none"' +
                             ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                             '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>' +
@@ -158,7 +158,7 @@
                         piEsc(msg('VAS_020_PendingInvoices', 'Pending Invoices')) +
                     '</div>' +
                     (tot > 0
-                        ? '<span class="vas-piawdg-badge">' + tot + ' ' + (msg('VAS_020_Pending', 'pending')) + '</span>'
+                        ? '<span class="vas-piawdg-badge"' + mk('VAS_020_Pending') + '>' + tot + ' ' + (msg('VAS_020_Pending', 'pending')) + '</span>'
                         : '') +
                 '</div>' +
 
@@ -166,22 +166,22 @@
                 '<div class="vas-piawdg-kpi-grid">' +
                     piKpiBox('approval',
                         msg('VAS_020_NeedsAttention', 'Needs Attention'),
-                        data.AwaitingApprovalCount, data.AwaitingApprovalAmt, 'vas-piawdg-kpi-val--aa') +
+                        data.AwaitingApprovalCount, data.AwaitingApprovalAmt, 'vas-piawdg-kpi-val--aa', 'VAS_020_NeedsAttention') +
                     piKpiBox('grn',
                         msg('VAS_020_GRNMismatch', 'GRN Mismatch'),
-                        data.GrnMismatchCount, data.GrnMismatchAmt, 'vas-piawdg-kpi-val--grn') +
+                        data.GrnMismatchCount, data.GrnMismatchAmt, 'vas-piawdg-kpi-val--grn', 'VAS_020_GRNMismatch') +
                     piKpiBox('po',
                         msg('VAS_020_PONotRaised', 'PO Not Raised'),
-                        data.PoNotRaisedCount, data.PoNotRaisedAmt, 'vas-piawdg-kpi-val--pnr') +
+                        data.PoNotRaisedCount, data.PoNotRaisedAmt, 'vas-piawdg-kpi-val--pnr', 'VAS_020_PONotRaised') +
                     piKpiBox('ready',
                         msg('VAS_020_ReadyToPay', 'Ready to Pay'),
-                        data.ReadyToPayCount, data.ReadyToPayAmt, 'vas-piawdg-kpi-val--rtp') +
+                        data.ReadyToPayCount, data.ReadyToPayAmt, 'vas-piawdg-kpi-val--rtp', 'VAS_020_ReadyToPay') +
                 '</div>' +
 
                 '<div class="vas-piawdg-divider"></div>' +
 
                 /* Upcoming due section (server-side paged, footer pager) */
-                '<div class="vas-piawdg-due-header">' +
+                '<div class="vas-piawdg-due-header"' + mk('VAS_020_UpcomingPaymentsDue') + '>' +
                     (msg('VAS_020_UpcomingPaymentsDue', 'Upcoming Payments Due')) +
                 '</div>' +
                 '<div class="vas-piawdg-due-list"></div>' +
@@ -217,7 +217,7 @@
             var totalPages = _duePageSize > 0 ? Math.ceil(_dueTotal / _duePageSize) : 0;
 
             if (!_dueItems || _dueItems.length === 0) {
-                $list.html('<div class="vas-piawdg-due-empty">' + (msg('VAS_020_NoDuePayments', 'No payments due in the next 14 days')) + '</div>');
+                $list.html('<div class="vas-piawdg-due-empty"' + mk('VAS_020_NoDuePayments') + '>' + (msg('VAS_020_NoDuePayments', 'No payments due in the next 14 days')) + '</div>');
                 $container.find('.vas-piawdg-due-pager').empty();
                 return;
             }
@@ -231,7 +231,7 @@
                         '<span class="vas-piawdg-due-dot ' + urgentCls + '"></span>' +
                         '<div class="vas-piawdg-due-info">' +
                             '<div class="vas-piawdg-due-name">' + piEsc(item.VendorName) + '</div>' +
-                            '<div class="vas-piawdg-due-date">' + piEsc(msg('VAS_020_Due')) + ' ' + piEsc(item.DueDateStr) + '</div>' +
+                            '<div class="vas-piawdg-due-date"' + mk('VAS_020_Due') + '>' + piEsc(msg('VAS_020_Due')) + ' ' + piEsc(item.DueDateStr) + '</div>' +
                         '</div>' +
                         '<div class="vas-piawdg-due-amt ' + urgentCls + '">' +
                             piMetric(item.OpenAmt) +
@@ -367,7 +367,7 @@
             // Custom close button (in-place control we fully style, like the other popups).
             var $widget = $catDialog.dialog('widget');
             $widget.find('.ui-dialog-titlebar-close').remove();
-            var $close = $('<button type="button" class="vas-piawdg-dialog-close" aria-label="' + piEsc(msg('VAS_020_Close', 'Close')) + '"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.331804 0.359434C0.544503 0.146971 0.832843 0.0276306 1.13348 0.0276306C1.43411 0.0276306 1.72245 0.146971 1.93515 0.359434L7.93569 6.36131L13.9376 0.359434C14.0415 0.248321 14.1667 0.159252 14.3058 0.0975303C14.4449 0.0358082 14.5949 0.00269401 14.7471 0.000157642C14.8992 -0.00237873 15.0503 0.0257147 15.1913 0.0827665C15.3324 0.139818 15.4605 0.224663 15.5681 0.332249C15.6757 0.439836 15.7605 0.567966 15.8176 0.709016C15.8746 0.850065 15.9027 1.00115 15.9002 1.15328C15.8976 1.30541 15.8645 1.45547 15.8028 1.59454C15.7411 1.73361 15.652 1.85884 15.5409 1.96278L9.53904 7.96332L15.5409 13.9652C15.742 14.1801 15.8516 14.4648 15.8467 14.759C15.8418 15.0533 15.7227 15.3341 15.5146 15.5422C15.3065 15.7504 15.0257 15.8694 14.7314 15.8743C14.4371 15.8792 14.1525 15.7696 13.9376 15.5685L7.93569 9.56667L1.93515 15.5685C1.72023 15.7696 1.43557 15.8792 1.14131 15.8743C0.847042 15.8694 0.566203 15.7504 0.358097 15.5422C0.149991 15.3341 0.0309118 15.0533 0.0260057 14.759C0.0210996 14.4648 0.130751 14.1801 0.331804 13.9652L6.33234 7.96332L0.331804 1.96278C0.119341 1.75008 0 1.46174 0 1.16111C0 0.860474 0.119341 0.572134 0.331804 0.359434Z"></path></svg></button>');
+            var $close = $('<button type="button" class="vas-piawdg-dialog-close"' + mk('VAS_020_Close') + ' aria-label="' + piEsc(msg('VAS_020_Close', 'Close')) + '"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.331804 0.359434C0.544503 0.146971 0.832843 0.0276306 1.13348 0.0276306C1.43411 0.0276306 1.72245 0.146971 1.93515 0.359434L7.93569 6.36131L13.9376 0.359434C14.0415 0.248321 14.1667 0.159252 14.3058 0.0975303C14.4449 0.0358082 14.5949 0.00269401 14.7471 0.000157642C14.8992 -0.00237873 15.0503 0.0257147 15.1913 0.0827665C15.3324 0.139818 15.4605 0.224663 15.5681 0.332249C15.6757 0.439836 15.7605 0.567966 15.8176 0.709016C15.8746 0.850065 15.9027 1.00115 15.9002 1.15328C15.8976 1.30541 15.8645 1.45547 15.8028 1.59454C15.7411 1.73361 15.652 1.85884 15.5409 1.96278L9.53904 7.96332L15.5409 13.9652C15.742 14.1801 15.8516 14.4648 15.8467 14.759C15.8418 15.0533 15.7227 15.3341 15.5146 15.5422C15.3065 15.7504 15.0257 15.8694 14.7314 15.8743C14.4371 15.8792 14.1525 15.7696 13.9376 15.5685L7.93569 9.56667L1.93515 15.5685C1.72023 15.7696 1.43557 15.8792 1.14131 15.8743C0.847042 15.8694 0.566203 15.7504 0.358097 15.5422C0.149991 15.3341 0.0309118 15.0533 0.0260057 14.759C0.0210996 14.4648 0.130751 14.1801 0.331804 13.9652L6.33234 7.96332L0.331804 1.96278C0.119341 1.75008 0 1.46174 0 1.16111C0 0.860474 0.119341 0.572134 0.331804 0.359434Z"></path></svg></button>');
             $close.on('click', function () { if ($catDialog) { $catDialog.dialog('close'); } });
             $widget.find('.ui-dialog-titlebar').append($close);
 
@@ -400,7 +400,7 @@
                 error: function () {
                     _catLoading = false;
                     if ($catDialog) {
-                        $catDialog.html('<div class="vas-piawdg-pop-state vas-piawdg-pop-error">' + piEsc(msg('VAS_020_LoadError', 'Unable to load invoices.')) + '</div>');
+                        $catDialog.html('<div class="vas-piawdg-pop-state vas-piawdg-pop-error"' + mk('VAS_020_LoadError') + '>' + piEsc(msg('VAS_020_LoadError', 'Unable to load invoices.')) + '</div>');
                     }
                 }
             });
@@ -416,7 +416,7 @@
             _catTotalPgs = data.TotalPages || (_catPageSize > 0 ? Math.ceil(_catTotal / _catPageSize) : 0);
 
             if (_catTotal === 0) {
-                $catDialog.html('<div class="vas-piawdg-pop-state">' + piEsc(msg('VAS_020_NoInvoices', 'No data found.')) + '</div>');
+                $catDialog.html('<div class="vas-piawdg-pop-state"' + mk('VAS_020_NoInvoices') + '>' + piEsc(msg('VAS_020_NoInvoices', 'No data found.')) + '</div>');
                 return;
             }
 
@@ -501,13 +501,13 @@
         function buildCatRow(it) {
             var st = piStatusMeta(it.DocStatus);
             return '<div class="vas-piawdg-pop-row">' +
-                '<span class="vas-piawdg-pop-chip">' + piEsc(msg('VAS_020_Kind', 'Invoice')) + '</span>' +
+                '<span class="vas-piawdg-pop-chip"' + mk('VAS_020_Kind') + '>' + piEsc(msg('VAS_020_Kind', 'Invoice')) + '</span>' +
                 '<div class="vas-piawdg-pop-main">' +
                     '<div class="vas-piawdg-pop-docline">' +
-                        '<a href="#" class="vas-piawdg-pop-docno vas-piawdg-pop-docno-link" role="link"' +
+                        '<a href="#" class="vas-piawdg-pop-docno vas-piawdg-pop-docno-link" role="link"' + mk('VAS_020_OpenRecord') +
                             ' data-invid="' + (Number(it.C_Invoice_ID) || 0) + '" data-sotrx="' + (it.IsSOTrx ? '1' : '0') + '"' +
                             ' title="' + piEsc(msg('VAS_020_OpenRecord', 'Open record')) + '">' + piEsc(it.DocumentNo || '') + '</a>' +
-                        '<span class="vas-piawdg-pop-status vas-piawdg-pop-status-' + st.tone + '">' + piEsc(st.label) + '</span>' +
+                        '<span class="vas-piawdg-pop-status vas-piawdg-pop-status-' + st.tone + '"' + mk(st.key) + '>' + piEsc(st.label) + '</span>' +
                     '</div>' +
                     '<div class="vas-piawdg-pop-title">' + piEsc(it.VendorName || '') + '</div>' +
                 '</div>' +
@@ -549,13 +549,13 @@
             var nextDis = pageNo >= totalPages ? ' disabled' : '';
             var showing = msg('VAS_020_Showing', 'Showing') + ' ' + from + '–' + to + ' ' + msg('VAS_020_Of', 'of') + ' ' + total;
             return '<div class="vas-piawdg-pager ' + cls + '-pager-row">' +
-                '<span class="vas-piawdg-pager-info">' + piEsc(showing) + '</span>' +
+                '<span class="vas-piawdg-pager-info"' + mk('VAS_020_Showing', 'VAS_020_Of') + '>' + piEsc(showing) + '</span>' +
                 '<div class="vas-piawdg-pager-nav">' +
-                    '<button type="button" class="vas-piawdg-pgbtn vas-piawdg-pg-prev" aria-label="' + piEsc(msg('VAS_020_Prev', 'Previous')) + '"' + prevDis + '>' +
+                    '<button type="button" class="vas-piawdg-pgbtn vas-piawdg-pg-prev"' + mk('VAS_020_Prev') + ' aria-label="' + piEsc(msg('VAS_020_Prev', 'Previous')) + '"' + prevDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-piawdg-pager-label">' + pageNo + ' ' + msg('VAS_020_Of', 'of') + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-piawdg-pgbtn vas-piawdg-pg-next" aria-label="' + piEsc(msg('VAS_020_Next', 'Next')) + '"' + nextDis + '>' +
+                    '<span class="vas-piawdg-pager-label"' + mk('VAS_020_Of') + '>' + pageNo + ' ' + msg('VAS_020_Of', 'of') + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-piawdg-pgbtn vas-piawdg-pg-next"' + mk('VAS_020_Next') + ' aria-label="' + piEsc(msg('VAS_020_Next', 'Next')) + '"' + nextDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                     '</button>' +
                 '</div>' +
@@ -591,18 +591,24 @@
                 WP: [msg('VAS_020_StatusWaitingPayment'), 'warn'], NA: [msg('VAS_020_StatusNotApproved'), 'err'], IN: [msg('VAS_020_StatusInvalid'), 'err'],
                 VO: [msg('VAS_020_StatusVoided'), 'err'], RE: [msg('VAS_020_StatusReversed'), 'err']
             };
+            var keys = {
+                CO: 'VAS_020_StatusCompleted', CL: 'VAS_020_StatusClosed', AP: 'VAS_020_StatusApproved',
+                DR: 'VAS_020_StatusDraft', IP: 'VAS_020_StatusInProcess', WC: 'VAS_020_StatusWaitingConfirm',
+                WP: 'VAS_020_StatusWaitingPayment', NA: 'VAS_020_StatusNotApproved', IN: 'VAS_020_StatusInvalid',
+                VO: 'VAS_020_StatusVoided', RE: 'VAS_020_StatusReversed'
+            };
             var c = String(code || '').toUpperCase();
             var m = map[c] || [code || '', 'muted'];
-            return { label: m[0], tone: m[1] };
+            return { label: m[0], tone: m[1], key: keys[c] || '' };
         }
 
         /* ---- Build a KPI box (clickable: opens the invoice drill-down popup) ---- */
-        function piKpiBox(cat, label, count, amount, colorClass) {
+        function piKpiBox(cat, label, count, amount, colorClass, labelKey) {
             return (
                 '<div class="vas-piawdg-kpi-box vas-piawdg-kpi-click" data-cat="' + cat + '" data-label="' + piEsc(label) + '" role="button" tabindex="0">' +
-                    '<div class="vas-piawdg-kpi-lbl">' + piEsc(label) + '</div>' +
+                    '<div class="vas-piawdg-kpi-lbl"' + mk(labelKey) + '>' + piEsc(label) + '</div>' +
                     '<div class="vas-piawdg-kpi-val ' + colorClass + '">' + (count || 0) + '</div>' +
-                    '<div class="vas-piawdg-kpi-sub">' + piMetric(amount || 0) + ' ' + (msg('VAS_020_Value', 'value')) + '</div>' +
+                    '<div class="vas-piawdg-kpi-sub"' + mk('VAS_020_Value') + '>' + piMetric(amount || 0) + ' ' + (msg('VAS_020_Value', 'value')) + '</div>' +
                 '</div>'
             );
         }
@@ -615,6 +621,10 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + piEsc(keys) + '"' : ""; }
 
         /* Compact base-currency amount (Indian vs international scale per the
            base-currency ISO); the browser culture places the symbol and the minus

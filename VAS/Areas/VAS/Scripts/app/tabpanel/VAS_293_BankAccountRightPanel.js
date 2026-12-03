@@ -334,6 +334,9 @@
             return (fallback !== null && fallback !== undefined) ? fallback : key;
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+
         function isMissingMsg(text) {
             var t = String(text);
             return t.length > 1 && t.charAt(0) === "[" && t.charAt(t.length - 1) === "]";
@@ -434,6 +437,10 @@
             return flag ? msg("VAS_293_Yes", "Yes") : msg("VAS_293_No", "No");
         }
 
+        function yesNoKey(flag) {
+            return flag ? "VAS_293_Yes" : "VAS_293_No";
+        }
+
         /* Display rule: a missing text reads as an em dash, never as "null",
            "undefined" or a misleading zero. */
         function orDash(text) {
@@ -453,6 +460,13 @@
             if (s === RECON_RECONCILED) return msg("VAS_293_Reconciled", "Reconciled");
             if (s === RECON_REVIEW) return msg("VAS_293_NeedsReview", "Needs review");
             return msg("VAS_293_NoStatement", "No statement");
+        }
+
+        function reconLabelKey() {
+            var s = reconState();
+            if (s === RECON_RECONCILED) return "VAS_293_Reconciled";
+            if (s === RECON_REVIEW) return "VAS_293_NeedsReview";
+            return "VAS_293_NoStatement";
         }
 
         function reconTone() {
@@ -506,7 +520,7 @@
             $root = $('<div class="' + CLS + 'root"></div>');
             $body = $('<div class="' + CLS + 'body"></div>');
             $emptyState = $('<div class="' + CLS + 'empty" style="display:none;"></div>');
-            $emptyState.text(msg("VAS_293_NoData", "No bank account selected"));
+            $emptyState.text(msg("VAS_293_NoData", "No bank account selected")).attr("data-msgkey", "VAS_293_NoData");
             $root.append($body).append($emptyState);
             createBusyIndicator();
             bindEvents();
@@ -784,38 +798,39 @@
             return $('<section class="' + CLS + 'sec"></section>').attr("data-sec", key);
         }
 
-        function sectionHeader(title, summary) {
+        function sectionHeader(title, summary, titleKey, summaryKey) {
             var $h = $('<div class="' + CLS + 'secHead"></div>');
-            $h.append($('<span class="' + CLS + 'secTitle"></span>').text(title).attr("title", title));
+            $h.append($('<span class="' + CLS + 'secTitle"></span>').text(title).attr("title", title).attr("data-msgkey", titleKey || null));
             var $right = $('<span class="' + CLS + 'secRight"></span>');
-            if (summary) $right.append($('<span class="' + CLS + 'secSum"></span>').text(summary).attr("title", summary));
+            if (summary) $right.append($('<span class="' + CLS + 'secSum"></span>').text(summary).attr("title", summary).attr("data-msgkey", summaryKey || null));
             $h.append($right);
             return $h;
         }
 
-        function pill(text, tone) {
-            return $('<span class="' + CLS + 'pill ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text);
+        function pill(text, tone, msgKey) {
+            return $('<span class="' + CLS + 'pill ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text).attr("data-msgkey", msgKey || null);
         }
 
         /* Status badge: a tinted lozenge carrying a leading state dot, drawn from
            currentColor in the stylesheet so dot and text can never disagree. */
-        function badge(text, tone) {
-            return $('<span class="' + CLS + 'badge ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text);
+        function badge(text, tone, msgKey) {
+            return $('<span class="' + CLS + 'badge ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text).attr("data-msgkey", msgKey || null);
         }
 
         /* Metric Grid cell (Detail Card variant). opts:
              wide - span both columns (long single strings: IBAN, address)
              mono - a machine identifier, set monospaced and isolated LTR
-             meta - a qualifier line under the value */
+             meta - a qualifier line under the value
+             labelKey / valueKey - message keys behind label / value (data-msgkey) */
         function metric(label, value, opts) {
             opts = opts || {};
             var $c = $('<div class="' + CLS + 'metric' + (opts.wide ? " " + CLS + "metricWide" : "") + '"></div>');
-            $c.append($('<div class="' + CLS + 'metricLabel"></div>').text(label));
+            $c.append($('<div class="' + CLS + 'metricLabel"></div>').text(label).attr("data-msgkey", opts.labelKey || null));
             /* A machine identifier is one left-to-right token: its digits and its
                separators must not be re-ordered by an Arabic paragraph. */
             var v = orDash(opts.mono ? ltrToken(value) : value);
             var $v = $('<div class="' + CLS + 'metricValue' + (opts.mono ? " " + CLS + "mono" : "") + '"></div>')
-                .text(v).attr("title", v);
+                .text(v).attr("title", v).attr("data-msgkey", (v !== "—" && opts.valueKey) || null);
             $c.append($v);
             if (opts.meta) {
                 $c.append($('<div class="' + CLS + 'metricMeta"></div>').text(opts.meta).attr("title", opts.meta));
@@ -833,13 +848,13 @@
 
         /* Stat Grid card: an independently readable figure with its label and an
            optional qualifier. `wide` spans both columns. */
-        function stat(label, value, meta, wide) {
+        function stat(label, value, meta, wide, labelKey, metaKey) {
             var $c = $('<div class="' + CLS + 'stat' + (wide ? " " + CLS + "statWide" : "") + '"></div>');
-            $c.append($('<div class="' + CLS + 'statLabel"></div>').text(label).attr("title", label));
+            $c.append($('<div class="' + CLS + 'statLabel"></div>').text(label).attr("title", label).attr("data-msgkey", labelKey || null));
             var v = orDash(value);
             $c.append($('<div class="' + CLS + 'statValue"></div>').text(v).attr("title", v));
             if (meta) {
-                $c.append($('<div class="' + CLS + 'statMeta"></div>').text(meta).attr("title", meta));
+                $c.append($('<div class="' + CLS + 'statMeta"></div>').text(meta).attr("title", meta).attr("data-msgkey", metaKey || null));
             }
             return $c;
         }
@@ -847,11 +862,11 @@
         /* Reconciliation row: a muted label on the left, the fact on the right -
            either a plain value or a status pill. Rows are separated by a dashed
            hairline, so the list reads as a specification rather than as a table. */
-        function reconRow(label, value, tone) {
+        function reconRow(label, value, tone, labelKey, valueKey) {
             var $r = $('<div class="' + CLS + 'reconRow"></div>');
-            $r.append($('<span class="' + CLS + 'reconLabel"></span>').text(label).attr("title", label));
+            $r.append($('<span class="' + CLS + 'reconLabel"></span>').text(label).attr("title", label).attr("data-msgkey", labelKey || null));
             if (tone) {
-                $r.append(pill(value, tone));
+                $r.append(pill(value, tone, valueKey));
             } else {
                 var v = orDash(value);
                 $r.append($('<span class="' + CLS + 'reconValue"></span>').text(v).attr("title", v));
@@ -868,7 +883,7 @@
             var $head = $('<header class="' + CLS + 'head"></header>').attr("data-sec", "header");
 
             $head.append($('<div class="' + CLS + 'eyebrow"></div>')
-                .text(msg("VAS_293_Eyebrow", "Bank account")));
+                .text(msg("VAS_293_Eyebrow", "Bank account")).attr("data-msgkey", "VAS_293_Eyebrow"));
 
             var $row = $('<div class="' + CLS + 'headRow"></div>');
             var $id = $('<div class="' + CLS + 'headId"></div>');
@@ -885,7 +900,7 @@
             /* The active state is the one fact that belongs beside the name: an
                inactive account changes how every figure below it should be read. */
             var state = data.IsActive ? msg("VAS_293_Active", "Active") : msg("VAS_293_Inactive", "Inactive");
-            $row.append(badge(state, data.IsActive ? "success" : "risk"));
+            $row.append(badge(state, data.IsActive ? "success" : "risk", data.IsActive ? "VAS_293_Active" : "VAS_293_Inactive"));
             $head.append($row);
 
             return $head;
@@ -897,7 +912,7 @@
             var $sec = section("details");
             /* No section summary: the organisation is a cell of the grid below,
                and the same fact twice in one section is noise. */
-            $sec.append(sectionHeader(msg("VAS_293_BankAccountDetails", "Bank & account details")));
+            $sec.append(sectionHeader(msg("VAS_293_BankAccountDetails", "Bank & account details"), "", "VAS_293_BankAccountDetails"));
 
             var $card = detailCard();
             /* Full account number and IBAN, by explicit request - not masked.
@@ -905,14 +920,15 @@
                line up and a transposed character is visible.
                ADDRESS LAST, by explicit request: the identifiers that name the
                account come first, the bank's postal address closes the card. */
-            $card.grid.append(metric(msg("VAS_293_AccountNo", "Account no."), data.AccountNo, { mono: true }));
-            $card.grid.append(metric(msg("VAS_293_Currency", "Currency"), currencyText()));
-            $card.grid.append(metric(msg("VAS_293_IBAN", "IBAN"), data.IBAN, { wide: true, mono: true }));
-            $card.grid.append(metric(msg("VAS_293_RoutingNo", "Routing no."), data.RoutingNo, { mono: true }));
-            $card.grid.append(metric(msg("VAS_293_SwiftCode", "Swift code"), data.SwiftCode, { mono: true }));
-            $card.grid.append(metric(msg("VAS_293_Organization", "Organization"), data.OrganizationName));
-            $card.grid.append(metric(msg("VAS_293_DefaultAccount", "Default account"), yesNo(data.IsDefault)));
-            $card.grid.append(metric(msg("VAS_293_BankAddress", "Bank address"), data.BankAddress, { wide: true }));
+            $card.grid.append(metric(msg("VAS_293_AccountNo", "Account no."), data.AccountNo, { mono: true, labelKey: "VAS_293_AccountNo" }));
+            $card.grid.append(metric(msg("VAS_293_Currency", "Currency"), currencyText(), { labelKey: "VAS_293_Currency" }));
+            $card.grid.append(metric(msg("VAS_293_IBAN", "IBAN"), data.IBAN, { wide: true, mono: true, labelKey: "VAS_293_IBAN" }));
+            $card.grid.append(metric(msg("VAS_293_RoutingNo", "Routing no."), data.RoutingNo, { mono: true, labelKey: "VAS_293_RoutingNo" }));
+            $card.grid.append(metric(msg("VAS_293_SwiftCode", "Swift code"), data.SwiftCode, { mono: true, labelKey: "VAS_293_SwiftCode" }));
+            $card.grid.append(metric(msg("VAS_293_Organization", "Organization"), data.OrganizationName, { labelKey: "VAS_293_Organization" }));
+            $card.grid.append(metric(msg("VAS_293_DefaultAccount", "Default account"), yesNo(data.IsDefault),
+                { labelKey: "VAS_293_DefaultAccount", valueKey: yesNoKey(data.IsDefault) }));
+            $card.grid.append(metric(msg("VAS_293_BankAddress", "Bank address"), data.BankAddress, { wide: true, labelKey: "VAS_293_BankAddress" }));
             $sec.append($card);
             return $sec;
         }
@@ -930,14 +946,14 @@
             var $sec = section("position");
             /* No section summary: the currency rides beside the figure it
                qualifies, where it is actually read. */
-            $sec.append(sectionHeader(msg("VAS_293_AccountPosition", "Account position")));
+            $sec.append(sectionHeader(msg("VAS_293_AccountPosition", "Account position"), "", "VAS_293_AccountPosition"));
 
             /* Emphasis row: the current balance - the panel's headline figure -
                with the currency code as its qualifier. */
             var $emph = $('<div class="' + CLS + 'balance"></div>');
             var $main = $('<div class="' + CLS + 'balanceMain"></div>');
             $main.append($('<div class="' + CLS + 'balanceLabel"></div>')
-                .text(msg("VAS_293_CurrentBalance", "Current balance")));
+                .text(msg("VAS_293_CurrentBalance", "Current balance")).attr("data-msgkey", "VAS_293_CurrentBalance"));
             var balance = money(data.CurrentBalance);
             var balanceTone = (+data.CurrentBalance || 0) < 0 ? "risk" : "success";
             $main.append($('<div class="' + CLS + 'balanceValue ' + CLS + 'tx-' + balanceTone + '"></div>')
@@ -956,9 +972,10 @@
                column; a blank reads honestly, a zero would not. */
             $stats.append(stat(msg("VAS_293_OpeningBalance", "Opening balance"),
                 data.HasOpenBalance ? money(data.OpenBalance) : "",
-                data.HasOpenBalance ? "" : msg("VAS_293_NotDefined", "Not defined in this environment")));
-            $stats.append(stat(msg("VAS_293_UnmatchedBalance", "Unmatched balance"), money(data.UnMatchedBalance)));
-            $stats.append(stat(msg("VAS_293_CreditLimit", "Credit limit"), money(data.CreditLimit), "", true));
+                data.HasOpenBalance ? "" : msg("VAS_293_NotDefined", "Not defined in this environment"),
+                false, "VAS_293_OpeningBalance", "VAS_293_NotDefined"));
+            $stats.append(stat(msg("VAS_293_UnmatchedBalance", "Unmatched balance"), money(data.UnMatchedBalance), "", false, "VAS_293_UnmatchedBalance"));
+            $stats.append(stat(msg("VAS_293_CreditLimit", "Credit limit"), money(data.CreditLimit), "", true, "VAS_293_CreditLimit"));
             $sec.append($stats);
             return $sec;
         }
@@ -968,18 +985,19 @@
         function renderStatement() {
             var $sec = section("statement");
             $sec.append(sectionHeader(msg("VAS_293_StatementRecon", "Statement & reconciliation"),
-                fmt(msg("VAS_293_AccountLineCount", "{0} account lines"), +data.AccountLineCount || 0)));
+                fmt(msg("VAS_293_AccountLineCount", "{0} account lines"), +data.AccountLineCount || 0),
+                "VAS_293_StatementRecon", "VAS_293_AccountLineCount"));
 
             var $list = $('<div class="' + CLS + 'recon"></div>');
             /* No account line at all: the two statement facts read as em dashes
                rather than as a zero balance on a date that does not exist. */
             $list.append(reconRow(msg("VAS_293_LastStatement", "Last statement"),
-                data.HasLatestLine ? fmtDate(data.LatestStatementDate) : ""));
+                data.HasLatestLine ? fmtDate(data.LatestStatementDate) : "", undefined, "VAS_293_LastStatement"));
             $list.append(reconRow(msg("VAS_293_StatementBalance", "Statement balance"),
-                data.HasLatestLine ? money(data.LatestEndingBalance) : ""));
-            $list.append(reconRow(msg("VAS_293_UnmatchedBalance", "Unmatched balance"), money(data.UnMatchedBalance)));
+                data.HasLatestLine ? money(data.LatestEndingBalance) : "", undefined, "VAS_293_StatementBalance"));
+            $list.append(reconRow(msg("VAS_293_UnmatchedBalance", "Unmatched balance"), money(data.UnMatchedBalance), undefined, "VAS_293_UnmatchedBalance"));
             $list.append(reconRow(msg("VAS_293_ReconciliationStatus", "Reconciliation status"),
-                reconLabel(), reconTone()));
+                reconLabel(), reconTone(), "VAS_293_ReconciliationStatus", reconLabelKey()));
             $sec.append($list);
             return $sec;
         }
@@ -990,13 +1008,14 @@
             var $sec = section("linked");
             var list = visibleConfigs();
             $sec.append(sectionHeader(msg("VAS_293_LinkedConfiguration", "Linked configuration"),
-                list.length ? fmt(msg("VAS_293_ConfiguredCount", "{0} of {1} configured"), configuredCount(list), list.length) : ""));
+                list.length ? fmt(msg("VAS_293_ConfiguredCount", "{0} of {1} configured"), configuredCount(list), list.length) : "",
+                "VAS_293_LinkedConfiguration", list.length ? "VAS_293_ConfiguredCount" : null));
 
             /* A window with no active configuration tab is a real state, and it
                gets its own line - a data section is never left blank. */
             if (!list.length) {
                 $sec.append($('<div class="' + CLS + 'secEmpty"></div>')
-                    .text(msg("VAS_293_NoLinkedTabs", "No linked configuration tabs are active.")));
+                    .text(msg("VAS_293_NoLinkedTabs", "No linked configuration tabs are active.")).attr("data-msgkey", "VAS_293_NoLinkedTabs"));
                 return $sec;
             }
 
@@ -1046,7 +1065,8 @@
                 .attr("data-action", expandable ? "toggle-detail" : "open-tab")
                 .attr("data-tab", cfg.AD_Tab_ID)
                 .attr("data-table", cfg.TableName || "")
-                .attr("title", label);
+                .attr("title", label)
+                .attr("data-msgkey", expandable ? "VAS_293_ShowDetail" : "VAS_293_OpenTab");
 
             if (expandable) {
                 /* The row IS the disclosure control, so it says so: screen readers
@@ -1063,7 +1083,8 @@
                                          : msg("VAS_293_NotConfigured", "Not configured");
             var $tile = $('<span class="' + CLS + 'tile ' + CLS
                           + (cfg.IsConfigured ? "tileOk" : "tileOff") + '"></span>')
-                .attr("title", state).attr("aria-label", state);
+                .attr("title", state).attr("aria-label", state)
+                .attr("data-msgkey", cfg.IsConfigured ? "VAS_293_Configured" : "VAS_293_NotConfigured");
             $tile.append(icon(cfg.IsConfigured ? "check" : "dash"));
             $r.append($tile);
 
@@ -1074,7 +1095,7 @@
             $id.append($('<span class="' + CLS + 'entityName"></span>')
                 .text(cfg.TabName || "").attr("title", cfg.TabName || ""));
             var detail = configDetail(cfg);
-            $id.append($('<span class="' + CLS + 'entityMeta"></span>').text(detail).attr("title", detail));
+            $id.append($('<span class="' + CLS + 'entityMeta"></span>').text(detail).attr("title", detail).attr("data-msgkey", configDetailKey(cfg) || null));
             $r.append($id);
 
             var $trail = $('<span class="' + CLS + 'entityTrail"></span>');
@@ -1127,6 +1148,18 @@
             return cfg.Detail || msg("VAS_293_Configured", "Configured");
         }
 
+        /* The message key(s) behind configDetail(cfg), branch for branch. */
+        function configDetailKey(cfg) {
+            if (!cfg.IsConfigured) return "VAS_293_NotConfigured";
+            if (cfg.TableName === TBL_ACCOUNT_LINE) {
+                return data.HasLatestLine ? "VAS_293_EndingBalanceMeta" : "VAS_293_NoStatement";
+            }
+            if (cfg.TableName === TBL_STATEMENT_LOADER) {
+                return cfg.DetailDate ? "VAS_293_LastRun" : "VAS_293_NeverRun";
+            }
+            return cfg.Detail ? "" : "VAS_293_Configured";
+        }
+
         /* 5a · Inline detail ------------------------------------------------ */
 
         /* Everything that differs between the two expandable rows, in one place:
@@ -1146,6 +1179,7 @@
                        a fixed table needs them, and CSS is where they belong. */
                     cls: CLS + "tblDoc",
                     empty: msg("VAS_293_NoDocDetail", "No Bank Account Document configuration found."),
+                    emptyKey: "VAS_293_NoDocDetail",
                     columns: [
                         {
                             /* The document NAME links to its own record. Priority
@@ -1154,16 +1188,19 @@
                                affords, and a one-or-two digit figure does not earn
                                a sixth. */
                             label: msg("VAS_293_ColDocument", "Document"),
+                            labelKey: "VAS_293_ColDocument",
                             cell: function (row) {
                                 return cellText(row.Name,
                                     row.Priority
                                         ? fmt(msg("VAS_293_PriorityMeta", "Priority {0}"), ltrToken(row.Priority))
                                         : "",
-                                    { tableName: TBL_ACCOUNT_DOC, recordId: row.C_BankAccountDoc_ID });
+                                    { tableName: TBL_ACCOUNT_DOC, recordId: row.C_BankAccountDoc_ID },
+                                    "VAS_293_PriorityMeta");
                             }
                         },
                         {
                             label: msg("VAS_293_ColPaymentMethod", "Payment method"),
+                            labelKey: "VAS_293_ColPaymentMethod",
                             cell: function (row) { return cellText(row.PaymentMethod); }
                         },
                         {
@@ -1175,20 +1212,23 @@
                                each is a single left-to-right token so RTL cannot
                                reverse a range's ends. */
                             label: msg("VAS_293_ColChequeSeries", "Cheque series"),
+                            labelKey: "VAS_293_ColChequeSeries",
                             cell: function (row) {
                                 return cellText(chequeSeries(row), row.CurrentNext
                                     ? fmt(msg("VAS_293_CurrentNoMeta", "Current {0}"), ltrToken(row.CurrentNext))
-                                    : "").addClass(CLS + "mono");
+                                    : "", undefined, "VAS_293_CurrentNoMeta").addClass(CLS + "mono");
                             }
                         },
                         {
                             /* The PROCESS by name - the panel never shows an
                                AD_Process_ID, and the server already translated it. */
                             label: msg("VAS_293_ColProcess", "Process"),
+                            labelKey: "VAS_293_ColProcess",
                             cell: function (row) { return cellText(row.ProcessName); }
                         },
                         {
                             label: msg("VAS_293_ColStatus", "Status"),
+                            labelKey: "VAS_293_ColStatus",
                             cell: function (row) { return statusPill(row.IsActive); }
                         }
                     ]
@@ -1199,6 +1239,7 @@
                 action: "GetStatementClassDetail",
                 cls: CLS + "tblClass",
                 empty: msg("VAS_293_NoClassDetail", "No Statement Class configuration found."),
+                emptyKey: "VAS_293_NoClassDetail",
                 columns: [
                     {
                         /* Two different names: the configuration row's own - which
@@ -1206,6 +1247,7 @@
                            it points at. They answer different questions, so each
                            gets its own column. */
                         label: msg("VAS_293_ColStatementClass", "Statement class"),
+                        labelKey: "VAS_293_ColStatementClass",
                         cell: function (row) {
                             return cellText(row.ClassName, "",
                                 { tableName: TBL_STATEMENT_CLASS,
@@ -1214,10 +1256,12 @@
                     },
                     {
                         label: msg("VAS_293_ColClass", "Class"),
+                        labelKey: "VAS_293_ColClass",
                         cell: function (row) { return cellText(row.MasterClassName); }
                     },
                     {
                         label: msg("VAS_293_ColStatus", "Status"),
+                        labelKey: "VAS_293_ColStatus",
                         cell: function (row) { return statusPill(row.IsActive); }
                     }
                 ]
@@ -1242,7 +1286,7 @@
            `zoom` = {tableName, recordId} turns the value into a link that opens that
            record in its own window. It degrades to plain text whenever the zoom
            cannot be performed - a dead link is worse than no link. */
-        function cellText(value, meta, zoom) {
+        function cellText(value, meta, zoom, metaKey) {
             var v = orDash(value);
             var $c = $('<span class="' + CLS + 'cellText"></span>');
             var linkable = zoom && canZoom(zoom.tableName) && (+zoom.recordId > 0)
@@ -1256,9 +1300,10 @@
             $main.text(v).attr("title", linkable
                 ? (v + " — " + msg("VAS_293_OpenRecord", "Open this record"))
                 : v);
+            if (linkable) $main.attr("data-msgkey", "VAS_293_OpenRecord");
             $c.append($main);
             if (meta) {
-                $c.append($('<span class="' + CLS + 'cellMeta"></span>').text(meta).attr("title", meta));
+                $c.append($('<span class="' + CLS + 'cellMeta"></span>').text(meta).attr("title", meta).attr("data-msgkey", metaKey || null));
             }
             return $c;
         }
@@ -1282,7 +1327,7 @@
 
         function statusPill(isActive) {
             return pill(isActive ? msg("VAS_293_Active", "Active") : msg("VAS_293_Inactive", "Inactive"),
-                        isActive ? "success" : "neutral");
+                        isActive ? "success" : "neutral", isActive ? "VAS_293_Active" : "VAS_293_Inactive");
         }
 
         /* Paints a loaded detail payload into its container: the table, or the
@@ -1299,7 +1344,8 @@
                 var empty = (payload && payload.Ok)
                     ? spec.empty
                     : msg("VAS_293_DetailLoadFailed", "Could not load the configuration details.");
-                $host.append($('<div class="' + CLS + 'detailEmpty"></div>').text(empty));
+                var emptyKey = (payload && payload.Ok) ? spec.emptyKey : "VAS_293_DetailLoadFailed";
+                $host.append($('<div class="' + CLS + 'detailEmpty"></div>').text(empty).attr("data-msgkey", emptyKey || null));
                 return;
             }
 
@@ -1315,7 +1361,7 @@
             var i;
             for (i = 0; i < spec.columns.length; i++) {
                 var col = spec.columns[i];
-                $headRow.append($('<th scope="col"></th>').text(col.label).attr("title", col.label));
+                $headRow.append($('<th scope="col"></th>').text(col.label).attr("title", col.label).attr("data-msgkey", col.labelKey || null));
             }
             $table.append($('<thead></thead>').append($headRow));
 
@@ -1350,7 +1396,8 @@
             }
 
             $btn.attr("aria-expanded", "true").addClass(CLS + "open")
-                .attr("title", msg("VAS_293_HideDetail", "Hide details"));
+                .attr("title", msg("VAS_293_HideDetail", "Hide details"))
+                .attr("data-msgkey", "VAS_293_HideDetail");
             /* The CARD takes the open state too - its border is what groups the
                row with the table below it. Set here rather than with :has(), which
                this application's browser baseline cannot be relied on to support. */
@@ -1389,7 +1436,8 @@
 
         function closeDetail($btn, $host) {
             $btn.attr("aria-expanded", "false").removeClass(CLS + "open")
-                .attr("title", msg("VAS_293_ShowDetail", "Show details"));
+                .attr("title", msg("VAS_293_ShowDetail", "Show details"))
+                .attr("data-msgkey", "VAS_293_ShowDetail");
             $btn.closest("." + CLS + "entityCard").removeClass(CLS + "open");
             $host.attr("hidden", "hidden");
         }
@@ -1419,7 +1467,7 @@
             var recordID = shownRecordId;
 
             $host.empty().append($('<div class="' + CLS + 'detailEmpty"></div>')
-                .text(msg("VAS_293_Loading", "Loading...")));
+                .text(msg("VAS_293_Loading", "Loading...")).attr("data-msgkey", "VAS_293_Loading"));
 
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS/VAS_293_BankAccountRightPanel/" + spec.action,

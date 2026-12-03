@@ -165,14 +165,14 @@
             var html = '<div class="vas-tpwidg-header">'
                 +   '<div class="vas-tpwidg-icon">' + iconSvg + '</div>'
                 +   '<div class="vas-tpwidg-head-text">'
-                +     '<div class="vas-tpwidg-label">' + msg('VAS_025_TotalPurchasesMTD', 'Total Purchases') + '</div>'
-                +     '<div class="vas-tpwidg-subtitle">' + msg('VAS_025_MonthToDate', 'Month to date') + '</div>'
+                +     '<div class="vas-tpwidg-label"' + mk('VAS_025_TotalPurchasesMTD') + '>' + msg('VAS_025_TotalPurchasesMTD', 'Total Purchases') + '</div>'
+                +     '<div class="vas-tpwidg-subtitle"' + mk('VAS_025_MonthToDate') + '>' + msg('VAS_025_MonthToDate', 'Month to date') + '</div>'
                 +   '</div>'
                 + '</div>'
                 + '<div class="vas-tpwidg-value" id="vas_tpwidg_val_' + widgetID + '">'
                 +   formatMetric(data.MtdTotal, data.CurSymbol, data.CurIso, data.StdPrecision)
                 + '</div>'
-                + '<div class="vas-tpwidg-trend-row ' + trendClass + '">'
+                + '<div class="vas-tpwidg-trend-row ' + trendClass + '"' + mk('VAS_025_VsLastMonth') + '>'
                 +   '<svg class="vas-tpwidg-trend-icon" viewBox="0 0 24 24" fill="none"'
                 +       ' stroke="currentColor" stroke-width="2.5"'
                 +       ' stroke-linecap="round" stroke-linejoin="round">'
@@ -180,7 +180,7 @@
                 +   '</svg>'
                 +   trendSign + Math.abs(trendPct).toFixed(1) + '% ' + msg('VAS_025_VsLastMonth', 'vs last month')
                 + '</div>'
-                + '<div class="vas-tpwidg-open" role="button" tabindex="0" aria-label="'
+                + '<div class="vas-tpwidg-open" role="button" tabindex="0"' + mk('VAS_025_OpenDrilldown') + ' aria-label="'
                 +   tpEsc(msg('VAS_025_OpenDrilldown', 'Open material category breakdown'))
                 + '"></div>';
 
@@ -226,7 +226,7 @@
             // Remove jQuery UI's default close button and inject our own fully-controlled one.
             var $tpWidget = $categoryDialog.dialog('widget');
             $tpWidget.find('.ui-dialog-titlebar-close').remove();
-            var $tpClose = $('<button type="button" class="vas-tpwidg-dialog-close" aria-label="' + tpEsc(msg('VAS_025_Close', 'Close')) + '"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.331804 0.359434C0.544503 0.146971 0.832843 0.0276306 1.13348 0.0276306C1.43411 0.0276306 1.72245 0.146971 1.93515 0.359434L7.93569 6.36131L13.9376 0.359434C14.0415 0.248321 14.1667 0.159252 14.3058 0.0975303C14.4449 0.0358082 14.5949 0.00269401 14.7471 0.000157642C14.8992 -0.00237873 15.0503 0.0257147 15.1913 0.0827665C15.3324 0.139818 15.4605 0.224663 15.5681 0.332249C15.6757 0.439836 15.7605 0.567966 15.8176 0.709016C15.8746 0.850065 15.9027 1.00115 15.9002 1.15328C15.8976 1.30541 15.8645 1.45547 15.8028 1.59454C15.7411 1.73361 15.652 1.85884 15.5409 1.96278L9.53904 7.96332L15.5409 13.9652C15.742 14.1801 15.8516 14.4648 15.8467 14.759C15.8418 15.0533 15.7227 15.3341 15.5146 15.5422C15.3065 15.7504 15.0257 15.8694 14.7314 15.8743C14.4371 15.8792 14.1525 15.7696 13.9376 15.5685L7.93569 9.56667L1.93515 15.5685C1.72023 15.7696 1.43557 15.8792 1.14131 15.8743C0.847042 15.8694 0.566203 15.7504 0.358097 15.5422C0.149991 15.3341 0.0309118 15.0533 0.0260057 14.759C0.0210996 14.4648 0.130751 14.1801 0.331804 13.9652L6.33234 7.96332L0.331804 1.96278C0.119341 1.75008 0 1.46174 0 1.16111C0 0.860474 0.119341 0.572134 0.331804 0.359434Z"></path></svg></button>');
+            var $tpClose = $('<button type="button" class="vas-tpwidg-dialog-close"' + mk('VAS_025_Close') + ' aria-label="' + tpEsc(msg('VAS_025_Close', 'Close')) + '"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.331804 0.359434C0.544503 0.146971 0.832843 0.0276306 1.13348 0.0276306C1.43411 0.0276306 1.72245 0.146971 1.93515 0.359434L7.93569 6.36131L13.9376 0.359434C14.0415 0.248321 14.1667 0.159252 14.3058 0.0975303C14.4449 0.0358082 14.5949 0.00269401 14.7471 0.000157642C14.8992 -0.00237873 15.0503 0.0257147 15.1913 0.0827665C15.3324 0.139818 15.4605 0.224663 15.5681 0.332249C15.6757 0.439836 15.7605 0.567966 15.8176 0.709016C15.8746 0.850065 15.9027 1.00115 15.9002 1.15328C15.8976 1.30541 15.8645 1.45547 15.8028 1.59454C15.7411 1.73361 15.652 1.85884 15.5409 1.96278L9.53904 7.96332L15.5409 13.9652C15.742 14.1801 15.8516 14.4648 15.8467 14.759C15.8418 15.0533 15.7227 15.3341 15.5146 15.5422C15.3065 15.7504 15.0257 15.8694 14.7314 15.8743C14.4371 15.8792 14.1525 15.7696 13.9376 15.5685L7.93569 9.56667L1.93515 15.5685C1.72023 15.7696 1.43557 15.8792 1.14131 15.8743C0.847042 15.8694 0.566203 15.7504 0.358097 15.5422C0.149991 15.3341 0.0309118 15.0533 0.0260057 14.759C0.0210996 14.4648 0.130751 14.1801 0.331804 13.9652L6.33234 7.96332L0.331804 1.96278C0.119341 1.75008 0 1.46174 0 1.16111C0 0.860474 0.119341 0.572134 0.331804 0.359434Z"></path></svg></button>');
             $tpClose.on('click', function () { $categoryDialog.dialog('close'); });
             $tpWidget.find('.ui-dialog-titlebar').append($tpClose);
 
@@ -255,7 +255,7 @@
                 },
                 error: function () {
                     if (!$categoryDialog) { return; }
-                    $categoryDialog.html('<div class="vas-tpwidg-drill-state vas-tpwidg-drill-error">'
+                    $categoryDialog.html('<div class="vas-tpwidg-drill-state vas-tpwidg-drill-error"' + mk('VAS_025_DrilldownError') + '>'
                         + tpEsc(msg('VAS_025_DrilldownError', 'Unable to load material category details.'))
                         + '</div>');
                     showCategoryDialog();
@@ -268,7 +268,7 @@
 
             var total = data ? Number(data.TotalCount || 0) : 0;
             if (!total) {
-                $categoryDialog.html('<div class="vas-tpwidg-drill-state">'
+                $categoryDialog.html('<div class="vas-tpwidg-drill-state"' + mk('VAS_025_NoCategoryData') + '>'
                     + tpEsc(msg('VAS_025_NoCategoryData', 'No material category data found for this month.'))
                     + '</div>');
                 showCategoryDialog();
@@ -314,6 +314,8 @@
                 summaryText += ' ' + msg('VAS_025_TopSpenderIs', 'The top spender is') + ' ' + topName
                     + ' ' + msg('VAS_025_AtLower', 'at') + ' ' + VAS.formatAmountByBrowser(topAmount, iso, precision, { compact: true, symbol: sym }) + '.';
             }
+            var summaryKeys = msgKeys('VAS_025_ProcessedIntro', 'VAS_025_PurchaseInvoicesLower', 'VAS_025_AcrossLower', 'VAS_025_CategoriesLower',
+                topName ? 'VAS_025_TopSpenderIs' : '', topName ? 'VAS_025_AtLower' : '');
 
             var pageNo = data.PageNo || drillPage || 1;
             var pageCount = data.TotalPages || 1;
@@ -321,12 +323,12 @@
             var totalTip = formatFullMoney(total, sym, iso, precision);
             var html = '<div class="vas-tpwidg-drill">'
                 + '<div class="vas-tpwidg-drill-card">'
-                +   '<span class="vas-tpwidg-drill-card-label">' + tpEsc(msg('VAS_025_TotalPurchasesMTD', 'Total Purchases')) + '</span>'
+                +   '<span class="vas-tpwidg-drill-card-label"' + mk('VAS_025_TotalPurchasesMTD') + '>' + tpEsc(msg('VAS_025_TotalPurchasesMTD', 'Total Purchases')) + '</span>'
                 +   '<strong class="vas-tpwidg-drill-card-value" title="' + tpEsc(totalTip) + '">' + tpEsc(VAS.formatAmountByBrowser(total, iso, precision, { compact: true, symbol: sym })) + '</strong>'
-                +   '<em class="vas-tpwidg-drill-card-trend">' + tpEsc(subtitle) + '</em>'
+                +   '<em class="vas-tpwidg-drill-card-trend"' + mk('VAS_025_Categories', 'VAS_025_Lines') + '>' + tpEsc(subtitle) + '</em>'
                 + '</div>'
                 + '<div class="vas-tpwidg-drill-copy">'
-                +   '<p class="vas-tpwidg-drill-desc">' + tpEsc(summaryText) + '</p>'
+                +   '<p class="vas-tpwidg-drill-desc"' + mk(summaryKeys) + '>' + tpEsc(summaryText) + '</p>'
                 +   '<div class="vas-tpwidg-drill-rows">';
 
             for (var c = 0; c < categories.length; c++) {
@@ -339,7 +341,7 @@
 
                 html += '<div class="vas-tpwidg-drill-row">'
                     + '<div class="vas-tpwidg-drill-row-head">'
-                    +   '<span class="vas-tpwidg-drill-row-name">' + tpEsc(category.IsOther ? msg('VAS_025_OtherChargesTax', 'Other (charges & tax)') : (category.Name || '-')) + '</span>'
+                    +   '<span class="vas-tpwidg-drill-row-name"' + mk(category.IsOther ? 'VAS_025_OtherChargesTax' : '') + '>' + tpEsc(category.IsOther ? msg('VAS_025_OtherChargesTax', 'Other (charges & tax)') : (category.Name || '-')) + '</span>'
                     +   '<span class="vas-tpwidg-drill-row-val" title="' + tpEsc(rowTip) + '">' + tpEsc(VAS.formatAmountByBrowser(amount, iso, precision, { compact: true, symbol: sym })) + '</span>'
                     + '</div>'
                     + '<div class="vas-tpwidg-drill-track">'
@@ -388,15 +390,15 @@
                 + ' ' + msg('VAS_025_Of', 'of') + ' ' + total;
             var ofLabel = page + ' ' + msg('VAS_025_Of', 'of') + ' ' + pageCount;
             return '<div class="vas-tpwidg-drill-pager">'
-                + '<span class="vas-tpwidg-drill-pager-info">' + tpEsc(showing) + '</span>'
+                + '<span class="vas-tpwidg-drill-pager-info"' + mk('VAS_025_Showing', 'VAS_025_Of') + '>' + tpEsc(showing) + '</span>'
                 + '<div class="vas-tpwidg-drill-pager-nav">'
                 +   '<button type="button" class="vas-tpwidg-drill-pager-btn vas-tpwidg-drill-pager-prev"' + prevDis
-                +     ' aria-label="' + tpEsc(msg('VAS_025_PrevPage', 'Previous page')) + '">'
+                +     mk('VAS_025_PrevPage') + ' aria-label="' + tpEsc(msg('VAS_025_PrevPage', 'Previous page')) + '">'
                 +     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
                 +   '</button>'
-                +   '<span class="vas-tpwidg-drill-pager-label">' + tpEsc(ofLabel) + '</span>'
+                +   '<span class="vas-tpwidg-drill-pager-label"' + mk('VAS_025_Of') + '>' + tpEsc(ofLabel) + '</span>'
                 +   '<button type="button" class="vas-tpwidg-drill-pager-btn vas-tpwidg-drill-pager-next"' + nextDis
-                +     ' aria-label="' + tpEsc(msg('VAS_025_NextPage', 'Next page')) + '">'
+                +     mk('VAS_025_NextPage') + ' aria-label="' + tpEsc(msg('VAS_025_NextPage', 'Next page')) + '">'
                 +     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>'
                 +   '</button>'
                 + '</div>'
@@ -442,6 +444,10 @@
         function tpEsc(value) {
             return $('<div>').text(value == null ? '' : value).html();
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + tpEsc(keys) + '"' : ""; }
 
         this.closeCategoryDialog = function () {
             if ($categoryDialog) {

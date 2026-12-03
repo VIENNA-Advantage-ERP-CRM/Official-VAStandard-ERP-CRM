@@ -229,6 +229,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function pick(obj, pascal, camel) {
             if (!obj) { return undefined; }
             if (typeof obj[pascal] !== "undefined") { return obj[pascal]; }
@@ -409,7 +413,7 @@
                    vertical-align:middle centres the message in the body area. */
                 $tbody.closest('.vas-rr-table').addClass('vas-rr-table--empty');
                 $tbody.html(
-                    '<tr><td class="vas-rr-empty" colspan="6">' +
+                    '<tr><td class="vas-rr-empty" colspan="6"' + mk("VAS_NoReceiptsThisPeriod") + '>' +
                     escapeHtml(lbl("VAS_NoReceiptsThisPeriod", "No receipts in this period")) +
                     '</td></tr>'
                 );
@@ -470,15 +474,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_Receipt" : "VAS_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VAS_Of" : null);
             }
 
             if ($pagerPrev) {
@@ -506,7 +510,7 @@
             $('body').removeClass('vas-rr-body-lock');
             if ($dialogGrid) { $dialogGrid.empty(); }
             if ($dialogAlloc) { $dialogAlloc.empty(); }
-            if ($dialogTitle) { $dialogTitle.text(lbl("VAS_ReceiptDialog", "Receipt")); }
+            if ($dialogTitle) { $dialogTitle.text(lbl("VAS_ReceiptDialog", "Receipt")).attr("data-msgkey", "VAS_ReceiptDialog"); }
             if ($dialogSub) { $dialogSub.text(""); }
             dialogLoading = false;
             currentPaymentId = 0;
@@ -648,10 +652,10 @@
             });
         }
 
-        function fieldHtml(label, valueHtml, extraClass) {
+        function fieldHtml(label, valueHtml, extraClass, labelKey) {
             var cls = "vas-rr-d-field" + (extraClass ? (' ' + extraClass) : '');
             return '<div class="' + cls + '">' +
-                '<div class="vas-rr-d-label">' + escapeHtml(label) + '</div>' +
+                '<div class="vas-rr-d-label"' + mk(labelKey) + '>' + escapeHtml(label) + '</div>' +
                 '<div class="vas-rr-d-value">' + valueHtml + '</div>' +
                 '</div>';
         }
@@ -677,7 +681,7 @@
 
             /* Title: "Receipt <DocNo>" + customer subtitle, per Image_3. */
             if ($dialogTitle) {
-                $dialogTitle.text(lbl("VAS_ReceiptDialog", "Receipt") + (docNo ? ' ' + docNo : ''));
+                $dialogTitle.text(lbl("VAS_ReceiptDialog", "Receipt") + (docNo ? ' ' + docNo : '')).attr("data-msgkey", "VAS_ReceiptDialog");
             }
             if ($dialogSub) {
                 $dialogSub.text(customer);
@@ -705,14 +709,14 @@
             }
 
             var gridHtml =
-                fieldHtml(lbl("VAS_ReceiptDate", "Receipt date"), escapeHtml(dateText)) +
-                fieldHtml(lbl("VAS_ReceiptNoLower", "Receipt no."), '<span class="vas-rr-d-value-mono">' + escapeHtml(docNo) + '</span>') +
-                fieldHtml(lbl("VAS_Customer", "Customer"), '<strong>' + escapeHtml(customer) + '</strong>') +
-                fieldHtml(lbl("VAS_PaymentMethod", "Payment method"), escapeHtml(method)) +
-                fieldHtml(lbl("VAS_Reference", "Reference"), '<span class="vas-rr-d-value-mono">' + escapeHtml(reference) + '</span>') +
-                fieldHtml(lbl("VAS_BankAccount", "Bank account"), escapeHtml(bankLine)) +
-                fieldHtml(lbl("VAS_Currency", "Currency"), escapeHtml(iso)) +
-                fieldHtml(lbl("VAS_Amount", "Amount"), amountHtml);
+                fieldHtml(lbl("VAS_ReceiptDate", "Receipt date"), escapeHtml(dateText), null, "VAS_ReceiptDate") +
+                fieldHtml(lbl("VAS_ReceiptNoLower", "Receipt no."), '<span class="vas-rr-d-value-mono">' + escapeHtml(docNo) + '</span>', null, "VAS_ReceiptNoLower") +
+                fieldHtml(lbl("VAS_Customer", "Customer"), '<strong>' + escapeHtml(customer) + '</strong>', null, "VAS_Customer") +
+                fieldHtml(lbl("VAS_PaymentMethod", "Payment method"), escapeHtml(method), null, "VAS_PaymentMethod") +
+                fieldHtml(lbl("VAS_Reference", "Reference"), '<span class="vas-rr-d-value-mono">' + escapeHtml(reference) + '</span>', null, "VAS_Reference") +
+                fieldHtml(lbl("VAS_BankAccount", "Bank account"), escapeHtml(bankLine), null, "VAS_BankAccount") +
+                fieldHtml(lbl("VAS_Currency", "Currency"), escapeHtml(iso), null, "VAS_Currency") +
+                fieldHtml(lbl("VAS_Amount", "Amount"), amountHtml, null, "VAS_Amount");
 
             $dialogGrid.html(gridHtml);
 
@@ -724,10 +728,10 @@
 
             if (!lines || lines.length === 0) {
                 $dialogAlloc.html(
-                    '<div class="vas-rr-alloc-empty">' +
+                    '<div class="vas-rr-alloc-empty"' + mk("VAS_OnAccountHint") + '>' +
                     escapeHtml(lbl("VAS_OnAccountHint", "Not allocated to any invoice yet — receipt is on account.")) +
                     '</div>' +
-                    '<span class="vas-rr-onacct-pill">' +
+                    '<span class="vas-rr-onacct-pill"' + mk("VAS_OnAccount") + '>' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                     '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' +
                     '</svg>' +
@@ -849,19 +853,19 @@
                 '<table class="vas-rr-alloc-table">' +
                 '<thead>' +
                 '<tr>' +
-                '<th>' + escapeHtml(lbl("VAS_AllocationNo", "Allocation No.")) + '</th>' +
-                '<th>' + escapeHtml(lbl("VAS_Reference", "Reference")) + '</th>' +
-                '<th>' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
-                '<th class="vas-rr-d-num">' + escapeHtml(lbl("VAS_InvoiceAmount", "Document amount")) + '</th>' +
-                '<th class="vas-rr-d-num">' + escapeHtml(lbl("VAS_AllocatedAmount", "Allocated amount")) + '</th>' +
+                '<th' + mk("VAS_AllocationNo") + '>' + escapeHtml(lbl("VAS_AllocationNo", "Allocation No.")) + '</th>' +
+                '<th' + mk("VAS_Reference") + '>' + escapeHtml(lbl("VAS_Reference", "Reference")) + '</th>' +
+                '<th' + mk("VAS_Date") + '>' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
+                '<th class="vas-rr-d-num"' + mk("VAS_InvoiceAmount") + '>' + escapeHtml(lbl("VAS_InvoiceAmount", "Document amount")) + '</th>' +
+                '<th class="vas-rr-d-num"' + mk("VAS_AllocatedAmount") + '>' + escapeHtml(lbl("VAS_AllocatedAmount", "Allocated amount")) + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody>' + rowsHtml + '</tbody>' +
                 '</table>' +
                 '</div>' +
                 '<div class="vas-rr-alloc-foot">' +
-                '<span>' + lines.length + ' ' + escapeHtml(invCountLabel) + ' ' + escapeHtml(lbl("VAS_AllocatedSuffix", "allocated")) + '</span>' +
-                '<span>' + escapeHtml(lbl("VAS_ReceiptTotal", "Receipt total")) + ' <b>' + escapeHtml(totalText) + '</b></span>' +
+                '<span' + mk(lines.length === 1 ? "VAS_Invoice" : "VAS_Invoices", "VAS_AllocatedSuffix") + '>' + lines.length + ' ' + escapeHtml(invCountLabel) + ' ' + escapeHtml(lbl("VAS_AllocatedSuffix", "allocated")) + '</span>' +
+                '<span' + mk("VAS_ReceiptTotal") + '>' + escapeHtml(lbl("VAS_ReceiptTotal", "Receipt total")) + ' <b>' + escapeHtml(totalText) + '</b></span>' +
                 '</div>' +
                 '</div>'
             );
@@ -882,22 +886,22 @@
                 '</svg>' +
                 '</span>' +
                 '<div class="vas-rr-dialog-title-group">' +
-                '<div class="vas-rr-dialog-title">' + escapeHtml(lbl("VAS_ReceiptDialog", "Receipt")) + '</div>' +
+                '<div class="vas-rr-dialog-title"' + mk("VAS_ReceiptDialog") + '>' + escapeHtml(lbl("VAS_ReceiptDialog", "Receipt")) + '</div>' +
                 '<div class="vas-rr-dialog-sub"></div>' +
                 '</div>' +
                 '</div>' +
                 '<div class="vas-rr-dialog-actions">' +
                 /* Hidden until the AD_Tab probe confirms a print process is
                    linked on tab index 0 of VAS_ARReceipt (see loadPrintAvailability). */
-                '<button type="button" class="vas-rr-dialog-print" style="display:none;" aria-label="' + escapeHtml(lbl("VAS_Print", "Print")) + '">' +
+                '<button type="button" class="vas-rr-dialog-print" style="display:none;"' + mk("VAS_Print") + ' aria-label="' + escapeHtml(lbl("VAS_Print", "Print")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
                 '<polyline points="6 9 6 2 18 2 18 9"/>' +
                 '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>' +
                 '<rect x="6" y="14" width="12" height="8"/>' +
                 '</svg>' +
-                '<span class="vas-rr-print-label">' + escapeHtml(lbl("VAS_Print", "Print")) + '</span>' +
+                '<span class="vas-rr-print-label"' + mk("VAS_Print") + '>' + escapeHtml(lbl("VAS_Print", "Print")) + '</span>' +
                 '</button>' +
-                '<button type="button" class="vas-rr-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-rr-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -906,10 +910,10 @@
                 '<div class="vas-rr-dialog-body">' +
                 '<div class="vas-rr-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
 
-                '<div class="vas-rr-section-label">' + escapeHtml(lbl("VAS_ReceiptSummary", "Receipt summary")) + '</div>' +
+                '<div class="vas-rr-section-label"' + mk("VAS_ReceiptSummary") + '>' + escapeHtml(lbl("VAS_ReceiptSummary", "Receipt summary")) + '</div>' +
                 '<div class="vas-rr-d-grid"></div>' +
 
-                '<div class="vas-rr-section-label">' + escapeHtml(lbl("VAS_Allocation", "Allocation")) + '</div>' +
+                '<div class="vas-rr-section-label"' + mk("VAS_Allocation") + '>' + escapeHtml(lbl("VAS_Allocation", "Allocation")) + '</div>' +
                 '<div class="vas-rr-d-alloc"></div>' +
 
                 '</div>' +
@@ -967,23 +971,23 @@
                 '</svg>' +
                 '</span>' +
                 '<div class="vas-rr-title-group">' +
-                '<span class="vas-rr-title">' + escapeHtml(lbl("VAS_RecentReceipts", "Recent receipts")) + '</span>' +
-                '<span class="vas-rr-subtitle">' + escapeHtml(lbl("VAS_008_RecentReceiptsSubtitle", "Receipts in last 30 days")) + '</span>' +
+                '<span class="vas-rr-title"' + mk("VAS_RecentReceipts") + '>' + escapeHtml(lbl("VAS_RecentReceipts", "Recent receipts")) + '</span>' +
+                '<span class="vas-rr-subtitle"' + mk("VAS_008_RecentReceiptsSubtitle") + '>' + escapeHtml(lbl("VAS_008_RecentReceiptsSubtitle", "Receipts in last 30 days")) + '</span>' +
                 '</div>' +
                 '</div>' +
-                '<span class="vas-rr-head-hint">' + escapeHtml(lbl("VAS_ClickRowForDetail", "Click a row for full detail")) + '</span>' +
+                '<span class="vas-rr-head-hint"' + mk("VAS_ClickRowForDetail") + '>' + escapeHtml(lbl("VAS_ClickRowForDetail", "Click a row for full detail")) + '</span>' +
                 '</div>' +
 
                 '<div class="vas-rr-table-wrap">' +
                 '<table class="vas-rr-table">' +
                 '<thead>' +
                 '<tr>' +
-                '<th class="vas-rr-th-date">' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
-                '<th class="vas-rr-th-doc">' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '</th>' +
-                '<th class="vas-rr-th-customer">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
-                '<th class="vas-rr-th-method">' + escapeHtml(lbl("VAS_Method", "Method")) + '</th>' +
-                '<th class="vas-rr-th-bank">' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '</th>' +
-                '<th class="vas-rr-th-amount">' + escapeHtml(lbl("VAS_Amount", "Amount")) + '</th>' +
+                '<th class="vas-rr-th-date"' + mk("VAS_Date") + '>' + escapeHtml(lbl("VAS_Date", "Date")) + '</th>' +
+                '<th class="vas-rr-th-doc"' + mk("VAS_ReceiptNo") + '>' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '</th>' +
+                '<th class="vas-rr-th-customer"' + mk("VAS_Customer") + '>' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
+                '<th class="vas-rr-th-method"' + mk("VAS_Method") + '>' + escapeHtml(lbl("VAS_Method", "Method")) + '</th>' +
+                '<th class="vas-rr-th-bank"' + mk("VAS_BankAccount") + '>' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '</th>' +
+                '<th class="vas-rr-th-amount"' + mk("VAS_Amount") + '>' + escapeHtml(lbl("VAS_Amount", "Amount")) + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody class="vas-rr-tbody"></tbody>' +
@@ -993,11 +997,11 @@
                 '<div class="vas-rr-footer">' +
                 '<span class="vas-rr-pager-helper"></span>' +
                 '<div class="vas-rr-pager">' +
-                '<button type="button" class="vas-rr-pager-btn vas-rr-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-rr-pager-btn vas-rr-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-rr-pager-text"></span>' +
-                '<button type="button" class="vas-rr-pager-btn vas-rr-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-rr-pager-btn vas-rr-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +

@@ -221,11 +221,11 @@
                 '</div>'
             );
 
-            $card.find('.vas-231-title').text(title).attr('title', title);
+            $card.find('.vas-231-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_231_NetMovement');
             /* The subtitle truncates to one line in a 2x1 cell, so the full text
                also goes on the title attribute - the explainer is never lost, it
                just moves to the tooltip on a narrow dashboard. */
-            $card.find('.vas-231-subtitle').text(subtitle).attr('title', subtitle);
+            $card.find('.vas-231-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_231_NetMovementHint');
 
             $periodBtn = $card.find('.vas-231-periodchip');
             $value = $card.find('.vas-231-value');
@@ -255,7 +255,7 @@
                     if (_disposed) { return; }
 
                     var data = parseResponse(raw);
-                    if (!data || data.error) { renderState(label('VAS_231_CouldntLoad', "Couldn't load")); return; }
+                    if (!data || data.error) { renderState(label('VAS_231_CouldntLoad', "Couldn't load"), 'VAS_231_CouldntLoad'); return; }
 
                     _periods = data.Periods || [];
                     _currency = data.Currency || null;
@@ -278,7 +278,7 @@
                 },
                 error: function () {
                     if (_disposed) { return; }
-                    renderState(label('VAS_231_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_231_CouldntLoad', "Couldn't load"), 'VAS_231_CouldntLoad');
                 }
             });
         }
@@ -299,7 +299,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_231_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_231_CouldntLoad', "Couldn't load"), 'VAS_231_CouldntLoad');
                         return;
                     }
 
@@ -308,7 +308,7 @@
                 },
                 error: function () {
                     if (_disposed || periodId !== _periodId) { return; }
-                    renderState(label('VAS_231_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_231_CouldntLoad', "Couldn't load"), 'VAS_231_CouldntLoad');
                 }
             });
         }
@@ -331,10 +331,11 @@
         /* ONLY a load failure takes the card over. Neither an empty period nor a missing
            one does: both are answers of zero, and they render as a zero in the tenant's
            currency, per the KPI empty-state rule. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $value.removeClass('vas-231-is-loading').addClass('vas-231-hidden');
             $split.addClass('vas-231-hidden');
             $state.removeClass('vas-231-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         function renderFigures() {
@@ -359,25 +360,26 @@
             $value
                 .toggleClass('vas-231-value--neg', negative)
                 .attr('title', label('VAS_231_NetMovement', 'Net Movement') + ': ' + amountText(net, '+'))
-                .text(compactMoney(net, '+'));
+                .text(compactMoney(net, '+'))
+                .attr('data-msgkey', 'VAS_231_NetMovement');
 
             var inLabel = label('VAS_231_In', 'in');
             var outLabel = label('VAS_231_Out', 'out');
 
             $split.html(
-                '<span class="vas-231-pos" title="' +
+                '<span class="vas-231-pos"' + mk('VAS_231_Receipts') + ' title="' +
                     escapeHtml(label('VAS_231_Receipts', 'Receipts') + ': ' + amountText(inAmt) +
                         countSuffix(_data ? _data.ReceiptsCount : 0)) + '">' +
                     '<span class="vas-231-dot vas-231-dot--pos"></span>' +
                     escapeHtml(grossText(inAmt)) +
-                    '<span class="vas-231-lbl">' + escapeHtml(inLabel) + '</span>' +
+                    '<span class="vas-231-lbl"' + mk('VAS_231_In') + '>' + escapeHtml(inLabel) + '</span>' +
                 '</span>' +
-                '<span class="vas-231-neg" title="' +
+                '<span class="vas-231-neg"' + mk('VAS_231_Payments') + ' title="' +
                     escapeHtml(label('VAS_231_Payments', 'Payments') + ': ' + amountText(outAmt) +
                         countSuffix(_data ? _data.PaymentsCount : 0)) + '">' +
                     '<span class="vas-231-dot vas-231-dot--neg"></span>' +
                     escapeHtml(grossText(outAmt)) +
-                    '<span class="vas-231-lbl">' + escapeHtml(outLabel) + '</span>' +
+                    '<span class="vas-231-lbl"' + mk('VAS_231_Out') + '>' + escapeHtml(outLabel) + '</span>' +
                 '</span>'
             );
         }
@@ -470,7 +472,7 @@
         /* Period picker - anchored under the chip, appended to <body>   */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-231-pp vas-231-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-231-pp vas-231-hidden" role="listbox"' + mk('VAS_231_DashboardPeriod') + ' aria-label="' +
                 escapeHtml(label('VAS_231_DashboardPeriod', 'Dashboard period')) + '"></div>');
             $('body').append($picker);
 
@@ -482,7 +484,7 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-231-pp-h">' +
+            var html = '<div class="vas-231-pp-h"' + mk('VAS_231_DashboardPeriod') + '>' +
                 escapeHtml(label('VAS_231_DashboardPeriod', 'Dashboard period')) + '</div>';
 
             for (var i = 0; i < _periods.length; i++) {
@@ -617,6 +619,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

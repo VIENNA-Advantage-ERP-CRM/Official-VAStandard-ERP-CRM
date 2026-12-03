@@ -98,14 +98,14 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-cnr-card" aria-label="' + escapeAttr(title) + '">' +
+                '<button type="button" class="vas-cnr-card" data-msgkey="VAS_002_NewReceipt" aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-cnr-icon">' + iconSvg + '</span>' +
                 '<span class="vas-cnr-title"></span>' +
                 '<span class="vas-cnr-copy"></span>' +
                 '</button>'
             );
-            $btn.find(".vas-cnr-title").text(title);
-            $btn.find(".vas-cnr-copy").text(copy);
+            $btn.find(".vas-cnr-title").text(title).attr("data-msgkey", "VAS_002_NewReceipt");
+            $btn.find(".vas-cnr-copy").text(copy).attr("data-msgkey", "VAS_002_RecordCustomerPayment");
 
             $btn.on("click", onTileClick);
             $root.append($btn);

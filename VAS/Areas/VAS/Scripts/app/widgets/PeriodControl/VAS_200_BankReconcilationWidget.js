@@ -215,6 +215,15 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
+        /* The key behind colLabel(): empty when the framework's translated element name was used. */
+        function colKey(columnName, key) {
+            return (VIS.translatedTexts && VIS.translatedTexts[columnName]) ? '' : key;
+        }
+
         function parseResponse(res) {
             var data = res;
             if (typeof data === 'string') { data = JSON.parse(data); }
@@ -329,12 +338,12 @@
             var statusLabel = label('VAS_200_ReconciliationStatus', 'Reconciliation status');
 
             $card = $(
-                '<div class="vas-200-card vas-widget-bg" role="group" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-200-card vas-widget-bg"' + mk('VAS_200_BankReconciliation') + ' role="group" aria-label="' + escapeHtml(title) + '">' +
                     '<div class="vas-200-header">' +
                         '<span class="vas-200-icon">' + icon('bank') + '</span>' +
                         '<div class="vas-200-head-text">' +
-                            '<div class="vas-200-title" title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
-                            '<div class="vas-200-subtitle" title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
+                            '<div class="vas-200-title"' + mk('VAS_200_BankReconciliation') + ' title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
+                            '<div class="vas-200-subtitle"' + mk('VAS_200_ClickRowHint') + ' title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
                         '</div>' +
                         /* Period chip: the widget's only filter. It names the period
                            every figure on the card belongs to, and opens the picker. */
@@ -347,7 +356,7 @@
                     '<div class="vas-200-body">' +
                         '<div class="vas-200-split">' +
                             '<div class="vas-200-col">' +
-                                '<div class="vas-200-seclabel" title="' + escapeHtml(statusLabel) + '">' +
+                                '<div class="vas-200-seclabel"' + mk('VAS_200_ReconciliationStatus') + ' title="' + escapeHtml(statusLabel) + '">' +
                                     escapeHtml(statusLabel) + '</div>' +
                                 '<div class="vas-200-list vas-200-status-list"></div>' +
                             '</div>' +
@@ -434,7 +443,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad'); return; }
 
                     _periods = data.Periods || [];
                     _periodId = data.C_Period_ID || 0;
@@ -443,13 +452,13 @@
                     paintPeriod();
 
                     if (_periods.length === 0 || _periodId <= 0) {
-                        renderState(label('VAS_200_NoOpenPeriod', 'No open accounting period.'), false);
+                        renderState(label('VAS_200_NoOpenPeriod', 'No open accounting period.'), false, 'VAS_200_NoOpenPeriod');
                         return;
                     }
 
                     applyData(data.Data);
                 },
-                error: function () { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -464,7 +473,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad'); return; }
 
                     /* A late response for a period the user has already moved away
                        from must not overwrite the current card. */
@@ -479,7 +488,7 @@
 
                     applyData(data);
                 },
-                error: function () { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -507,13 +516,13 @@
 
         /* Both columns are taken over by the state, so the card never shows half a
            reading. */
-        function renderState(text, isError) {
+        function renderState(text, isError, msgKey) {
             if (!$statusList) { return; }
-            var html = '<div class="vas-200-state' + (isError ? ' vas-200-state-error' : '') + '">' +
+            var html = '<div class="vas-200-state' + (isError ? ' vas-200-state-error' : '') + '"' + mk(msgKey) + '>' +
                 escapeHtml(text) + '</div>';
             $statusList.html(html);
             $accountList.html(html);
-            $accountLabel.text('');
+            $accountLabel.text('').removeAttr('data-msgkey');
             $accountPager.empty();
         }
 
@@ -535,9 +544,9 @@
                 var amount = formatCompact(bucket.BaseAmount, symbol, iso, precision);
 
                 html += '<div class="vas-200-row" role="button" tabindex="0" data-category="' + def.code +
-                        '" aria-label="' + escapeHtml(name) + '">' +
+                        '"' + mk(def.key) + ' aria-label="' + escapeHtml(name) + '">' +
                     '<span class="vas-200-cell-main">' +
-                        '<span class="vas-200-cell-name" title="' + escapeHtml(name) + '">' +
+                        '<span class="vas-200-cell-name"' + mk(def.key) + ' title="' + escapeHtml(name) + '">' +
                             escapeHtml(name) + '</span>' +
                         '<span class="vas-200-cell-meta" title="' + escapeHtml(amount) + '">' +
                             escapeHtml(amount) + '</span>' +
@@ -565,14 +574,15 @@
             var end = _data ? formatDate(_data.PeriodEndDate) : '';
             if (end) { text += ' · ' + label('VAS_200_PeriodEnd', 'period end') + ' ' + end; }
 
-            $accountLabel.text(text).attr('title', text);
+            $accountLabel.text(text).attr('title', text)
+                .attr('data-msgkey', msgKeys('VAS_200_AccountsOpen', end ? 'VAS_200_PeriodEnd' : ''));
         }
 
         function paintAccounts() {
             if (!$accountList) { return; }
 
             if (!_accounts || _accounts.length === 0) {
-                $accountList.html('<div class="vas-200-state">' +
+                $accountList.html('<div class="vas-200-state"' + mk('VAS_200_NoAccounts') + '>' +
                     escapeHtml(label('VAS_200_NoAccounts', 'No bank activity in this period.')) + '</div>');
                 $accountPager.empty();
                 return;
@@ -608,12 +618,14 @@
 
             /* Tone and the short status word come from the same reading of the gap,
                so the colour and the label can never disagree. */
-            var tone, statusText, metaText;
+            var tone, statusText, metaText, statusKey, metaKey;
 
             if (never) {
                 tone = 'fail';
                 statusText = label('VAS_200_Never', 'Never');
                 metaText = label('VAS_200_NeverReconciled', 'Never reconciled');
+                statusKey = 'VAS_200_Never';
+                metaKey = 'VAS_200_NeverReconciled';
             } else {
                 var lastText = formatDate(account.LastReconciledDate);
                 metaText = label('VAS_200_LastReconciled', 'Last reconciled') + ' ' + lastText;
@@ -622,10 +634,14 @@
                     tone = 'ok';
                     statusText = label('VAS_200_Current', 'Current');
                     metaText += ' · ' + label('VAS_200_UpToDate', 'up to date');
+                    statusKey = 'VAS_200_Current';
+                    metaKey = msgKeys('VAS_200_LastReconciled', 'VAS_200_UpToDate');
                 } else {
                     tone = days >= DAYS_BEHIND_WARN ? 'fail' : 'warn';
                     statusText = label('VAS_200_Behind', 'Behind');
                     metaText += ' · ' + formatCount(days) + ' ' + label('VAS_200_DaysBehind', 'days behind');
+                    statusKey = 'VAS_200_Behind';
+                    metaKey = msgKeys('VAS_200_LastReconciled', 'VAS_200_DaysBehind');
                 }
             }
 
@@ -634,10 +650,10 @@
                 '<span class="vas-200-cell-main">' +
                     '<span class="vas-200-cell-name" title="' + escapeHtml(name) + '">' +
                         escapeHtml(name) + '</span>' +
-                    '<span class="vas-200-cell-meta vas-200-tone-' + tone + '" title="' + escapeHtml(metaText) + '">' +
+                    '<span class="vas-200-cell-meta vas-200-tone-' + tone + '"' + mk(metaKey) + ' title="' + escapeHtml(metaText) + '">' +
                         escapeHtml(metaText) + '</span>' +
                 '</span>' +
-                '<span class="vas-200-cell-status vas-200-tone-' + tone + '" title="' + escapeHtml(statusText) + '">' +
+                '<span class="vas-200-cell-status vas-200-tone-' + tone + '"' + mk(statusKey) + ' title="' + escapeHtml(statusText) + '">' +
                     escapeHtml(statusText) + '</span>' +
                 '<span class="vas-200-rowchev">' + icon('chevR') + '</span>' +
             '</div>';
@@ -653,13 +669,13 @@
             var prevDis = pageNo <= 1 ? ' disabled' : '';
             var nextDis = pageNo >= totalPages ? ' disabled' : '';
 
-            return '<span class="vas-200-pager-info" title="' + escapeHtml(showing) + '">' +
+            return '<span class="vas-200-pager-info"' + mk('VAS_200_Showing', 'VAS_200_Of') + ' title="' + escapeHtml(showing) + '">' +
                     escapeHtml(showing) + '</span>' +
                 '<span class="vas-200-pager-nav">' +
-                    '<button type="button" class="vas-200-pgbtn" data-dir="prev" aria-label="' +
+                    '<button type="button" class="vas-200-pgbtn" data-dir="prev"' + mk('VAS_200_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_200_Prev', 'Previous')) + '"' + prevDis + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas-200-pager-label">' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-200-pgbtn" data-dir="next" aria-label="' +
+                    '<span class="vas-200-pager-label"' + mk('VAS_200_Of') + '>' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-200-pgbtn" data-dir="next"' + mk('VAS_200_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_200_Next', 'Next')) + '"' + nextDis + '>' + icon('chevNext') + '</button>' +
                 '</span>';
         }
@@ -713,7 +729,7 @@
         /* Anchored under the chip and appended to <body>. Non-modal, and unlike the
            detail modal it closes on an outside click - it is a menu, not a dialog. */
         function buildPicker() {
-            $picker = $('<div class="vas-200-pp vas-200-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-200-pp vas-200-hidden"' + mk('VAS_200_DashboardPeriod') + ' role="listbox" aria-label="' +
                 escapeHtml(label('VAS_200_DashboardPeriod', 'Dashboard period')) + '">');
             $('body').append($picker);
 
@@ -725,7 +741,7 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-200-pp-h">' +
+            var html = '<div class="vas-200-pp-h"' + mk('VAS_200_DashboardPeriod') + '>' +
                 escapeHtml(label('VAS_200_DashboardPeriod', 'Dashboard period')) + '</div>';
 
             for (var i = 0; i < _periods.length; i++) {
@@ -873,7 +889,7 @@
                                 '<div class="vas-200-modal-title"></div>' +
                                 '<div class="vas-200-modal-sub"></div>' +
                             '</div>' +
-                            '<button type="button" class="vas-200-modal-close" aria-label="' +
+                            '<button type="button" class="vas-200-modal-close"' + mk('VAS_200_Close') + ' aria-label="' +
                                 escapeHtml(label('VAS_200_Close', 'Close')) + '">' + icon('close') + '</button>' +
                         '</div>' +
                         '<div class="vas-200-modal-body"></div>' +
@@ -928,7 +944,9 @@
             _bankAccountId = bankAccountId || 0;
             _page = 1;
 
-            $overlay.find('.vas-200-modal-title').text(modalTitle());
+            var $modalTitle = $overlay.find('.vas-200-modal-title').text(modalTitle());
+            var titleKey = modalTitleKey();
+            if (titleKey) { $modalTitle.attr('data-msgkey', titleKey); } else { $modalTitle.removeAttr('data-msgkey'); }
             $overlay.find('.vas-200-modal-sub').text(_periodName || '');
 
             /* Nothing of the previous view may show through: the body opens empty (at
@@ -954,6 +972,15 @@
 
             for (var i = 0; i < BUCKETS.length; i++) {
                 if (BUCKETS[i].code === _category) { return label(BUCKETS[i].key, BUCKETS[i].text); }
+            }
+            return '';
+        }
+
+        /* The key behind modalTitle(): the bucket's key; an account title is data. */
+        function modalTitleKey() {
+            if (_category === CATEGORY_ACCOUNT) { return ''; }
+            for (var i = 0; i < BUCKETS.length; i++) {
+                if (BUCKETS[i].code === _category) { return BUCKETS[i].key; }
             }
             return '';
         }
@@ -1007,7 +1034,7 @@
                     try { data = parseResponse(res); } catch (e) { }
 
                     if (!data || data.error || data.ErrorCode) {
-                        renderModalState(label('VAS_200_CouldntLoad', "Couldn't load"), true);
+                        renderModalState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad');
                         return;
                     }
 
@@ -1016,7 +1043,7 @@
                 },
                 error: function () {
                     if (mySeq !== _detailSeq) { return; }
-                    renderModalState(label('VAS_200_CouldntLoad', "Couldn't load"), true);
+                    renderModalState(label('VAS_200_CouldntLoad', "Couldn't load"), true, 'VAS_200_CouldntLoad');
                 },
                 complete: function () {
                     /* Only the newest request may clear the indicator - an overtaken
@@ -1029,9 +1056,9 @@
         /* Empty / error takeover of the body. The footer keeps its pager row (with
            the controls disabled) rather than collapsing, so the dialog holds the same
            height in every state. */
-        function renderModalState(text, isError) {
+        function renderModalState(text, isError, msgKey) {
             $modalBody.html('<div class="vas-200-modal-state' + (isError ? ' vas-200-modal-state-error' : '') +
-                '">' + escapeHtml(text) + '</div>');
+                '"' + mk(msgKey) + '>' + escapeHtml(text) + '</div>');
             renderModalPager({ Total: 0, PageSize: MODAL_PAGE_SIZE, PageNo: 1, Rows: [] });
         }
 
@@ -1039,7 +1066,7 @@
             var rows = data.Rows || [];
 
             if (rows.length === 0) {
-                renderModalState(label('VAS_200_NoPayments', 'No payments in this category.'), false);
+                renderModalState(label('VAS_200_NoPayments', 'No payments in this category.'), false, 'VAS_200_NoPayments');
                 return;
             }
 
@@ -1049,14 +1076,16 @@
                payment is reconciled. */
             var isAccount = _category === CATEGORY_ACCOUNT;
 
+            var fifthKey = isAccount ? 'VAS_200_ReconciledFlag' : 'VAS_200_BankAccount';
+
             var head = '<div class="vas-200-dhead">' +
-                cell(colLabel('DocumentNo', 'VAS_200_DocumentNo', 'Document No')) +
-                cell(colLabel('DateAcct', 'VAS_200_DateAcct', 'Account Date')) +
-                cell(label('VAS_200_Type', 'Type')) +
-                cell(colLabel('C_BPartner_ID', 'VAS_200_BusinessPartner', 'Business Partner')) +
+                cell(colLabel('DocumentNo', 'VAS_200_DocumentNo', 'Document No'), '', colKey('DocumentNo', 'VAS_200_DocumentNo')) +
+                cell(colLabel('DateAcct', 'VAS_200_DateAcct', 'Account Date'), '', colKey('DateAcct', 'VAS_200_DateAcct')) +
+                cell(label('VAS_200_Type', 'Type'), '', 'VAS_200_Type') +
+                cell(colLabel('C_BPartner_ID', 'VAS_200_BusinessPartner', 'Business Partner'), '', colKey('C_BPartner_ID', 'VAS_200_BusinessPartner')) +
                 cell(isAccount ? label('VAS_200_ReconciledFlag', 'Reconciled?')
-                               : label('VAS_200_BankAccount', 'Bank account')) +
-                cell(colLabel('PayAmt', 'VAS_200_Amount', 'Amount'), 'vas-200-dcell-amt') +
+                               : label('VAS_200_BankAccount', 'Bank account'), '', fifthKey) +
+                cell(colLabel('PayAmt', 'VAS_200_Amount', 'Amount'), 'vas-200-dcell-amt', colKey('PayAmt', 'VAS_200_Amount')) +
                 '</div>';
 
             var body = '';
@@ -1071,9 +1100,9 @@
             renderModalPager(data);
         }
 
-        function cell(text, extraClass) {
+        function cell(text, extraClass, msgKey) {
             return '<span class="vas-200-dcell' + (extraClass ? ' ' + extraClass : '') +
-                '" title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
+                '"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
         }
 
         function buildDetailRow(row, isAccount) {
@@ -1084,9 +1113,12 @@
                 ? label('VAS_200_Receipt', 'Receipt')
                 : label('VAS_200_Payment', 'Payment');
 
+            var typeKey = row.IsReceipt ? 'VAS_200_Receipt' : 'VAS_200_Payment';
+
             var fifth = isAccount
                 ? (row.IsReconciled ? label('VAS_200_Yes', 'Yes') : label('VAS_200_No', 'No'))
                 : accountText(row);
+            var fifthKey = isAccount ? (row.IsReconciled ? 'VAS_200_Yes' : 'VAS_200_No') : '';
 
             /* The payment's OWN currency - a detail list reports what was actually
                paid, not a conversion of it. The card is where the base-currency
@@ -1107,9 +1139,9 @@
             return '<div class="vas-200-drow">' +
                 docCell +
                 cell(formatDate(row.DateAcct)) +
-                cell(typeText) +
+                cell(typeText, '', typeKey) +
                 cell(row.BusinessPartnerName || '') +
-                cell(fifth) +
+                cell(fifth, '', fifthKey) +
                 cell(amount, 'vas-200-dcell-amt') +
             '</div>';
         }
@@ -1164,13 +1196,13 @@
             var nextDis = (rows === 0 || pageNo >= totalPages) ? ' disabled' : '';
 
             $modalPager.html(
-                '<span class="vas-200-pager-info" title="' + escapeHtml(showing) + '">' +
+                '<span class="vas-200-pager-info"' + mk('VAS_200_Showing', 'VAS_200_Of') + ' title="' + escapeHtml(showing) + '">' +
                     escapeHtml(showing) + '</span>' +
                 '<span class="vas-200-pager-nav">' +
-                    '<button type="button" class="vas-200-pgbtn" data-dir="prev" aria-label="' +
+                    '<button type="button" class="vas-200-pgbtn" data-dir="prev"' + mk('VAS_200_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_200_Prev', 'Previous')) + '"' + prevDis + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas-200-pager-label">' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-200-pgbtn" data-dir="next" aria-label="' +
+                    '<span class="vas-200-pager-label"' + mk('VAS_200_Of') + '>' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-200-pgbtn" data-dir="next"' + mk('VAS_200_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_200_Next', 'Next')) + '"' + nextDis + '>' + icon('chevNext') + '</button>' +
                 '</span>'
             );

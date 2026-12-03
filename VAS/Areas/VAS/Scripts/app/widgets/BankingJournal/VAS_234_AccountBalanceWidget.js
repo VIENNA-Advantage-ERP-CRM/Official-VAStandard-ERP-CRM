@@ -340,8 +340,8 @@
                 '</div>'
             );
 
-            $card.find('.vas-234-title').text(title).attr('title', title);
-            $card.find('.vas-234-body').attr('aria-label', title);
+            $card.find('.vas-234-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_234_AccountBalance');
+            $card.find('.vas-234-body').attr('aria-label', title).attr('data-msgkey', 'VAS_234_AccountBalance');
 
             $subtitle = $card.find('.vas-234-subtitle');
             $sortBtn = $card.find('.vas-234-sort');
@@ -406,7 +406,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_234_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_234_CouldntLoad', "Couldn't load"), 'VAS_234_CouldntLoad');
                         return;
                     }
 
@@ -429,7 +429,7 @@
                     /* The overlay comes down on failure too - leaving a spinner spinning
                        over an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_234_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_234_CouldntLoad', "Couldn't load"), 'VAS_234_CouldntLoad');
                 }
             });
         }
@@ -467,10 +467,11 @@
 
         /* A load failure takes the card over; an empty account list does NOT - it renders
            inside the list, so the header and column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-234-body').addClass('vas-234-hidden');
             $foot.empty();
             $state.removeClass('vas-234-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         /* "Inflow, outflow and net variance · Sep-2026" - the period label comes from the
@@ -481,13 +482,14 @@
             if (_currentLabel) { parts.push(_currentLabel); }
 
             var text = parts.join(' · ');
-            $subtitle.text(text).attr('title', text);
+            $subtitle.text(text).attr('title', text).attr('data-msgkey', 'VAS_234_AccountBalanceHint');
         }
 
         function paintSortLabel() {
             var text = sortText(_sort);
-            $sortBtn.find('.vas-234-sort-label').text(text);
-            $sortBtn.attr('title', label('VAS_234_SortBy', 'Sort by') + ': ' + text);
+            var textKey = sortMsg(_sort);
+            $sortBtn.find('.vas-234-sort-label').text(text).attr('data-msgkey', textKey);
+            $sortBtn.attr('title', label('VAS_234_SortBy', 'Sort by') + ': ' + text).attr('data-msgkey', msgKeys('VAS_234_SortBy', textKey));
         }
 
         function sortText(key) {
@@ -497,20 +499,27 @@
             return label(SORTS[0].msg, SORTS[0].text);
         }
 
+        function sortMsg(key) {
+            for (var i = 0; i < SORTS.length; i++) {
+                if (SORTS[i].key === key) { return SORTS[i].msg; }
+            }
+            return SORTS[0].msg;
+        }
+
         /* §Grid Data Rows header: transparent background, Medium, muted, with a divider
            under it. The two arrows say which way each side of the bar below grows. */
         function paintHead() {
             $head.html(
-                '<span class="vas-234-acct" role="columnheader">' +
+                '<span class="vas-234-acct" role="columnheader"' + mk('VAS_234_Account') + '>' +
                     escapeHtml(label('VAS_234_Account', 'Account')) + '</span>' +
                 '<span class="vas-234-flow" role="columnheader">' +
-                    '<span class="vas-234-hf-o"><span class="vas-234-arrow" aria-hidden="true">&#8592;</span>' +
+                    '<span class="vas-234-hf-o"' + mk('VAS_234_Outflow') + '><span class="vas-234-arrow" aria-hidden="true">&#8592;</span>' +
                         escapeHtml(label('VAS_234_Outflow', 'Outflow')) + '</span>' +
-                    '<span class="vas-234-hf-n">' + escapeHtml(label('VAS_234_Net', 'Net')) + '</span>' +
-                    '<span class="vas-234-hf-i">' + escapeHtml(label('VAS_234_Inflow', 'Inflow')) +
+                    '<span class="vas-234-hf-n"' + mk('VAS_234_Net') + '>' + escapeHtml(label('VAS_234_Net', 'Net')) + '</span>' +
+                    '<span class="vas-234-hf-i"' + mk('VAS_234_Inflow') + '>' + escapeHtml(label('VAS_234_Inflow', 'Inflow')) +
                         '<span class="vas-234-arrow" aria-hidden="true">&#8594;</span></span>' +
                 '</span>' +
-                '<span class="vas-234-bal" role="columnheader">' +
+                '<span class="vas-234-bal" role="columnheader"' + mk('VAS_234_ClosingBalance') + '>' +
                     escapeHtml(label('VAS_234_ClosingBalance', 'Closing balance')) + '</span>'
             );
         }
@@ -520,7 +529,7 @@
             $card.find('.vas-234-body').removeClass('vas-234-hidden');
 
             if (!_rows || _rows.length === 0) {
-                $list.html('<div class="vas-234-empty">' +
+                $list.html('<div class="vas-234-empty"' + mk('VAS_234_NoAccounts') + '>' +
                     escapeHtml(label('VAS_234_NoAccounts', 'No bank accounts available')) + '</div>');
                 /* No rows means no pager - an empty pager is worse than none. */
                 $foot.empty();
@@ -549,7 +558,8 @@
             var quiet = item.HasActivity ? '' : ' vas-234-dim';
 
             return '<div class="vas-234-brow vas-234-row" role="row" data-id="' +
-                        (Number(item.BankAccountId) || 0) + '" ' +
+                        (Number(item.BankAccountId) || 0) + '"' +
+                        mk('VAS_234_Outflow', 'VAS_234_Inflow', 'VAS_234_Net', 'VAS_234_ClosingBalance') + ' ' +
                         'title="' + escapeHtml(rowTooltip(item)) + '">' +
 
                 '<div class="vas-234-acct" role="cell">' +
@@ -696,12 +706,12 @@
             var nextDis = _page >= _totalPages ? ' disabled' : '';
 
             $foot.html(
-                '<span class="vas-234-count">' + escapeHtml(showing) + '</span>' +
+                '<span class="vas-234-count"' + mk('VAS_234_Showing', 'VAS_234_Of', 'VAS_234_Accounts') + '>' + escapeHtml(showing) + '</span>' +
                 '<div class="vas-234-pager">' +
-                    '<button type="button" class="vas-234-pgbtn vas-234-pg-prev" aria-label="' +
+                    '<button type="button" class="vas-234-pgbtn vas-234-pg-prev"' + mk('VAS_234_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_234_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                    '<span class="vas-234-page">' + escapeHtml(pageText) + '</span>' +
-                    '<button type="button" class="vas-234-pgbtn vas-234-pg-next" aria-label="' +
+                    '<span class="vas-234-page"' + mk('VAS_234_Page', 'VAS_234_Of') + '>' + escapeHtml(pageText) + '</span>' +
+                    '<button type="button" class="vas-234-pgbtn vas-234-pg-next"' + mk('VAS_234_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_234_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                 '</div>'
             );
@@ -775,7 +785,7 @@
         /* Sort picker - anchored under the control, appended to <body>  */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-234-pp vas-234-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-234-pp vas-234-hidden" role="listbox"' + mk('VAS_234_SortBy') + ' aria-label="' +
                 escapeHtml(label('VAS_234_SortBy', 'Sort by')) + '"></div>');
             $('body').append($picker);
 
@@ -787,7 +797,7 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-234-pp-h">' +
+            var html = '<div class="vas-234-pp-h"' + mk('VAS_234_SortBy') + '>' +
                 escapeHtml(label('VAS_234_SortBy', 'Sort by')) + '</div>';
 
             for (var i = 0; i < SORTS.length; i++) {
@@ -796,7 +806,7 @@
 
                 html += '<button type="button" class="vas-234-pp-opt" role="option" data-key="' + s.key +
                         '" aria-selected="' + (selected ? 'true' : 'false') + '">' +
-                    '<span class="vas-234-pp-name">' + escapeHtml(label(s.msg, s.text)) + '</span>' +
+                    '<span class="vas-234-pp-name"' + mk(s.msg) + '>' + escapeHtml(label(s.msg, s.text)) + '</span>' +
                     '<span class="vas-234-pp-tick">' + ICONS.tick + '</span>' +
                 '</button>';
             }
@@ -1022,6 +1032,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

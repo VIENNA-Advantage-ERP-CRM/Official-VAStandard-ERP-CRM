@@ -125,6 +125,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -304,7 +308,7 @@
             }
 
             if ($dialogSubtitle) {
-                $dialogSubtitle.text(lbl("VAS_AllocatedVsUnallocated", "Allocated vs unallocated receipts in the last 30 days"));
+                $dialogSubtitle.text(lbl("VAS_AllocatedVsUnallocated", "Allocated vs unallocated receipts in the last 30 days")).attr("data-msgkey", "VAS_AllocatedVsUnallocated");
             }
 
             /* Populate tab counts from the KPI response so the user sees them
@@ -393,7 +397,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-aa-dialog-empty" colspan="7">' +
+                    '<tr><td class="vas-aa-dialog-empty" colspan="7"' + mk("VAS_NoReceiptsThisPeriod") + '>' +
                     lbl("VAS_NoReceiptsThisPeriod", "No receipts in this period") +
                     '</td></tr>'
                 );
@@ -461,15 +465,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + state.totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", state.totalRecords === 1 ? "VAS_Receipt" : "VAS_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(state.totalPages > 0 ? (state.pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + state.totalPages) : "");
+                $pagerText.text(state.totalPages > 0 ? (state.pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + state.totalPages) : "").attr("data-msgkey", state.totalPages > 0 ? "VAS_Of" : null);
             }
 
             if ($pagerPrev) {
@@ -520,10 +524,10 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-aa-dialog-title-group">' +
-                '<div class="vas-aa-dialog-title">' + lbl("VAS_ReceiptAllocation", "Receipt allocation") + '</div>' +
-                '<div class="vas-aa-dialog-subtitle">' + lbl("VAS_AllocatedVsUnallocated", "Allocated vs unallocated receipts in the last 30 days") + '</div>' +
+                '<div class="vas-aa-dialog-title"' + mk("VAS_ReceiptAllocation") + '>' + lbl("VAS_ReceiptAllocation", "Receipt allocation") + '</div>' +
+                '<div class="vas-aa-dialog-subtitle"' + mk("VAS_AllocatedVsUnallocated") + '>' + lbl("VAS_AllocatedVsUnallocated", "Allocated vs unallocated receipts in the last 30 days") + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-aa-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-aa-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -531,11 +535,11 @@
                 /* Tab bar — two tabs with live counts; active one underlined. */
                 '<div class="vas-aa-tabs" role="tablist">' +
                 '<button type="button" class="vas-aa-tab vas-aa-tab-allocated vas-aa-tab-active" role="tab" aria-selected="true">' +
-                '<span class="vas-aa-tab-label">' + lbl("VAS_Allocated", "Allocated") + '</span>' +
+                '<span class="vas-aa-tab-label"' + mk("VAS_Allocated") + '>' + lbl("VAS_Allocated", "Allocated") + '</span>' +
                 '<span class="vas-aa-tab-count vas-aa-tab-count-allocated">0</span>' +
                 '</button>' +
                 '<button type="button" class="vas-aa-tab vas-aa-tab-unallocated" role="tab" aria-selected="false">' +
-                '<span class="vas-aa-tab-label">' + lbl("VAS_Unallocated", "Unallocated") + '</span>' +
+                '<span class="vas-aa-tab-label"' + mk("VAS_Unallocated") + '>' + lbl("VAS_Unallocated", "Unallocated") + '</span>' +
                 '<span class="vas-aa-tab-count vas-aa-tab-count-unallocated">0</span>' +
                 '</button>' +
                 '</div>' +
@@ -545,13 +549,13 @@
                 '<table class="vas-aa-dialog-table">' +
                 '<thead>' +
                 '<tr>' +
-                '<th class="vas-aa-th-date" title="' + escapeHtml(lbl("VAS_Date", "Date")) + '">' + lbl("VAS_Date", "Date") + '</th>' +
-                '<th class="vas-aa-th-doc" title="' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '">' + lbl("VAS_ReceiptNo", "Receipt No.") + '</th>' +
-                '<th class="vas-aa-th-customer" title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + lbl("VAS_Customer", "Customer") + '</th>' +
-                '<th class="vas-aa-th-bank" title="' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '">' + lbl("VAS_BankAccount", "Bank account") + '</th>' +
-                '<th class="vas-aa-th-currency" title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Payment Currency")) + '">' + lbl("VAS_PaymentCurrency", "Payment Currency") + '</th>' +
-                '<th class="vas-aa-th-amount" title="' + escapeHtml(lbl("VAS_Amount", "Amount")) + '">' + lbl("VAS_Amount", "Amount") + '</th>' +
-                '<th class="vas-aa-th-unallocated" title="' + escapeHtml(lbl("VAS_Unallocated", "Unallocated")) + '">' + lbl("VAS_Unallocated", "Unallocated") + '</th>' +
+                '<th class="vas-aa-th-date"' + mk("VAS_Date") + ' title="' + escapeHtml(lbl("VAS_Date", "Date")) + '">' + lbl("VAS_Date", "Date") + '</th>' +
+                '<th class="vas-aa-th-doc"' + mk("VAS_ReceiptNo") + ' title="' + escapeHtml(lbl("VAS_ReceiptNo", "Receipt No.")) + '">' + lbl("VAS_ReceiptNo", "Receipt No.") + '</th>' +
+                '<th class="vas-aa-th-customer"' + mk("VAS_Customer") + ' title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + lbl("VAS_Customer", "Customer") + '</th>' +
+                '<th class="vas-aa-th-bank"' + mk("VAS_BankAccount") + ' title="' + escapeHtml(lbl("VAS_BankAccount", "Bank account")) + '">' + lbl("VAS_BankAccount", "Bank account") + '</th>' +
+                '<th class="vas-aa-th-currency"' + mk("VAS_PaymentCurrency") + ' title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Payment Currency")) + '">' + lbl("VAS_PaymentCurrency", "Payment Currency") + '</th>' +
+                '<th class="vas-aa-th-amount"' + mk("VAS_Amount") + ' title="' + escapeHtml(lbl("VAS_Amount", "Amount")) + '">' + lbl("VAS_Amount", "Amount") + '</th>' +
+                '<th class="vas-aa-th-unallocated"' + mk("VAS_Unallocated") + ' title="' + escapeHtml(lbl("VAS_Unallocated", "Unallocated")) + '">' + lbl("VAS_Unallocated", "Unallocated") + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody class="vas-aa-dialog-tbody"></tbody>' +
@@ -561,11 +565,11 @@
                 '<div class="vas-aa-dialog-footer">' +
                 '<span class="vas-aa-pager-helper"></span>' +
                 '<div class="vas-aa-pager">' +
-                '<button type="button" class="vas-aa-pager-btn vas-aa-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-aa-pager-btn vas-aa-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-aa-pager-text"></span>' +
-                '<button type="button" class="vas-aa-pager-btn vas-aa-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-aa-pager-btn vas-aa-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -631,15 +635,15 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-aa-label-group">' +
-                '<span class="vas-aa-label">' + lbl("VAS_AutoAllocated", "Auto-allocated") + '</span>' +
-                '<span class="vas-aa-subtitle">' + lbl("VAS_007_AllocatedReceiptsLast30Days", "Allocated Receipts(Last 30 Days)") + '</span>' +
+                '<span class="vas-aa-label"' + mk("VAS_AutoAllocated") + '>' + lbl("VAS_AutoAllocated", "Auto-allocated") + '</span>' +
+                '<span class="vas-aa-subtitle"' + mk("VAS_007_AllocatedReceiptsLast30Days") + '>' + lbl("VAS_007_AllocatedReceiptsLast30Days", "Allocated Receipts(Last 30 Days)") + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
 
                 '<div class="vas-aa-metric">—</div>' +
 
-                '<span class="vas-aa-detail-text">' +
+                '<span class="vas-aa-detail-text"' + mk("VAS_ReceiptMatchToInvoice") + '>' +
                 lbl("VAS_ReceiptMatchToInvoice", "Receipt Match to Invoice") +
                 '</span>' +
 

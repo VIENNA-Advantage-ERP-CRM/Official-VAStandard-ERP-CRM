@@ -148,6 +148,10 @@
             });
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* Amount markup with the base-currency symbol placed before the number
            (sign, if any, precedes the symbol). */
         function formatAmount(value) {
@@ -185,17 +189,17 @@
         };
 
         var STATUS_CONFIG = {
-            DR: { label: lbl("VAS_062_StatusDraft", 'Draft'), bg: '#F1F4F8', color: '#41576A' },
-            IP: { label: lbl("VAS_062_StatusInProgress", 'In Progress'), bg: '#FFF6E2', color: '#9A6500' },
-            CO: { label: lbl("VAS_062_StatusCompleted", 'Completed'), bg: '#E7F7EF', color: '#0B6B45' },
-            CL: { label: lbl("VAS_062_StatusClosed", 'Closed'), bg: '#EEF6FF', color: '#0F69AC' },
-            AP: { label: lbl("VAS_062_StatusApproved", 'Approved'), bg: '#E7F7EF', color: '#0B6B45' },
-            NA: { label: lbl("VAS_062_StatusNotApproved", 'Not Approved'), bg: '#FCEFEF', color: '#A33F3F' },
-            WP: { label: lbl("VAS_062_StatusWaitingPayment", 'Waiting Payment'), bg: '#FFF6E2', color: '#9A6500' },
-            WC: { label: lbl("VAS_062_StatusWaitingConfirm", 'Waiting Confirm'), bg: '#FFF6E2', color: '#9A6500' },
-            RE: { label: lbl("VAS_062_StatusReversed", 'Reversed'), bg: '#FCEFEF', color: '#A33F3F' },
-            VO: { label: lbl("VAS_062_StatusVoided", 'Voided'), bg: '#FCEFEF', color: '#A33F3F' },
-            IN: { label: lbl("VAS_062_StatusInvalid", 'Invalid'), bg: '#FCEFEF', color: '#A33F3F' }
+            DR: { label: lbl("VAS_062_StatusDraft", 'Draft'), key: "VAS_062_StatusDraft", bg: '#F1F4F8', color: '#41576A' },
+            IP: { label: lbl("VAS_062_StatusInProgress", 'In Progress'), key: "VAS_062_StatusInProgress", bg: '#FFF6E2', color: '#9A6500' },
+            CO: { label: lbl("VAS_062_StatusCompleted", 'Completed'), key: "VAS_062_StatusCompleted", bg: '#E7F7EF', color: '#0B6B45' },
+            CL: { label: lbl("VAS_062_StatusClosed", 'Closed'), key: "VAS_062_StatusClosed", bg: '#EEF6FF', color: '#0F69AC' },
+            AP: { label: lbl("VAS_062_StatusApproved", 'Approved'), key: "VAS_062_StatusApproved", bg: '#E7F7EF', color: '#0B6B45' },
+            NA: { label: lbl("VAS_062_StatusNotApproved", 'Not Approved'), key: "VAS_062_StatusNotApproved", bg: '#FCEFEF', color: '#A33F3F' },
+            WP: { label: lbl("VAS_062_StatusWaitingPayment", 'Waiting Payment'), key: "VAS_062_StatusWaitingPayment", bg: '#FFF6E2', color: '#9A6500' },
+            WC: { label: lbl("VAS_062_StatusWaitingConfirm", 'Waiting Confirm'), key: "VAS_062_StatusWaitingConfirm", bg: '#FFF6E2', color: '#9A6500' },
+            RE: { label: lbl("VAS_062_StatusReversed", 'Reversed'), key: "VAS_062_StatusReversed", bg: '#FCEFEF', color: '#A33F3F' },
+            VO: { label: lbl("VAS_062_StatusVoided", 'Voided'), key: "VAS_062_StatusVoided", bg: '#FCEFEF', color: '#A33F3F' },
+            IN: { label: lbl("VAS_062_StatusInvalid", 'Invalid'), key: "VAS_062_StatusInvalid", bg: '#FCEFEF', color: '#A33F3F' }
         };
 
         /* ── Initialize ── */
@@ -318,8 +322,8 @@
                         });
                         var title = reviewSets.length + ' ' + lbl("VAS_062_DuplicateSuspectedBased", 'duplicate suspected based on Amount and Customer');
                         var sub = lbl("VAS_062_DupBannerSub", 'Same customer and amount — open Review to compare.');
-                        $alertBanner.find('.vis-inv-dup-title').text(title);
-                        $alertBanner.find('.vis-inv-dup-sub').text(sub);
+                        $alertBanner.find('.vis-inv-dup-title').text(title).attr("data-msgkey", "VAS_062_DuplicateSuspectedBased");
+                        $alertBanner.find('.vis-inv-dup-sub').text(sub).attr("data-msgkey", "VAS_062_DupBannerSub");
                         $alertBanner.css('display', 'flex');
                     } else {
                         reviewSets = [];
@@ -355,10 +359,10 @@
                 '<circle cx="28" cy="31" r="1" fill="#FFFFFF"/>' +
                 '</svg>' +
                 '</div>' +
-                '<span class="vas-inv-title">' + lbl("VAS_062_InvoicesNeedingAttention", 'Invoices needing your attention') + '</span>' +
+                '<span class="vas-inv-title"' + mk("VAS_062_InvoicesNeedingAttention") + '>' + lbl("VAS_062_InvoicesNeedingAttention", 'Invoices needing your attention') + '</span>' +
                 '</div>' +
                 /* Right: open a new invoice on the same screen */
-                '<button type="button" id="vis-inv-newbtn-' + uid + '" class="vas-inv-newbtn">' +
+                '<button type="button" id="vis-inv-newbtn-' + uid + '" class="vas-inv-newbtn"' + mk("VAS_062_NewInvoice") + '>' +
                 '<span class="vas-inv-newbtn-plus">+</span> ' + lbl("VAS_062_NewInvoice", 'New Invoice') +
                 '</button>' +
                 '</div>'
@@ -376,7 +380,7 @@
                 '<div class="vis-inv-dup-title vas-inv-dup-title"></div>' +
                 '<div class="vis-inv-dup-sub vas-inv-dup-sub"></div>' +
                 '</div>' +
-                '<button type="button" id="vis-inv-review-' + uid + '" class="vas-inv-review-btn">' +
+                '<button type="button" id="vis-inv-review-' + uid + '" class="vas-inv-review-btn"' + mk("VAS_062_Review") + '>' +
                 lbl("VAS_062_Review", 'Review') +
                 '</button>' +
                 '</div>'
@@ -388,11 +392,11 @@
             /* Table header row — frozen above the scrolling body (CSS sticky). */
             $tableHead = $(
                 '<div class="vas-inv-table-head" style="grid-template-columns:' + COL_TMPL + ';">' +
-                '<span class="vas-inv-th">' + lbl("VAS_062_Invoice", 'Invoice') + '</span>' +
-                '<span class="vas-inv-th-customer">' + lbl("VAS_062_Customer", 'Customer') + '</span>' +
-                '<span class="vas-inv-th">' + lbl("VAS_Date", 'Date') + '</span>' +
-                '<span class="vas-inv-th">' + lbl("VAS_062_Status", 'Status') + '</span>' +
-                '<span class="vas-inv-th">' + lbl("VAS_062_Amount", 'Amount') + '</span>' +
+                '<span class="vas-inv-th"' + mk("VAS_062_Invoice") + '>' + lbl("VAS_062_Invoice", 'Invoice') + '</span>' +
+                '<span class="vas-inv-th-customer"' + mk("VAS_062_Customer") + '>' + lbl("VAS_062_Customer", 'Customer') + '</span>' +
+                '<span class="vas-inv-th"' + mk("VAS_Date") + '>' + lbl("VAS_Date", 'Date') + '</span>' +
+                '<span class="vas-inv-th"' + mk("VAS_062_Status") + '>' + lbl("VAS_062_Status", 'Status') + '</span>' +
+                '<span class="vas-inv-th"' + mk("VAS_062_Amount") + '>' + lbl("VAS_062_Amount", 'Amount') + '</span>' +
                 '</div>'
             );
 
@@ -411,9 +415,9 @@
                 '<div class="vas-inv-footer" style="display:none;">' +
                 '<span class="vas-inv-footer-info"></span>' +
                 '<div class="vas-inv-pager">' +
-                '<button type="button" class="vas-inv-page-btn vas-inv-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", 'Previous')) + '">' + chevL + '</button>' +
+                '<button type="button" class="vas-inv-page-btn vas-inv-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", 'Previous')) + '">' + chevL + '</button>' +
                 '<span class="vas-inv-page-text"></span>' +
-                '<button type="button" class="vas-inv-page-btn vas-inv-next" aria-label="' + escapeHtml(lbl("VAS_Next", 'Next')) + '">' + chevR + '</button>' +
+                '<button type="button" class="vas-inv-page-btn vas-inv-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", 'Next')) + '">' + chevR + '</button>' +
                 '</div>' +
                 '</div>'
             );
@@ -513,6 +517,15 @@
             return escapeHtml(d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short' }));
         }
 
+        /* Message key behind formatDue's text ("Today" only; dates and the em dash carry none). */
+        function dueMsgKey(value) {
+            if (!value) { return ''; }
+            var d = new Date(value);
+            if (isNaN(d.getTime())) { return ''; }
+            var now = new Date();
+            return (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) ? "VAS_062_Today" : '';
+        }
+
         /* Chip text: Overdue rows append how many days past due (e.g. "Overdue 3d"); daysDelta is
            DueDate - today, so an overdue invoice is 0 (due today) or negative. The label text is
            computed here, never from the status filtering rule. */
@@ -531,10 +544,10 @@
         function statusChip(inv) {
             if (inv.status === 'Sent') {
                 var es = SENT_EMAIL_STATUS[inv.emailSent === 'Y' ? 'Y' : 'N'];
-                return { label: lbl(es.key, es.fallback), bg: es.bg, color: es.color };
+                return { label: lbl(es.key, es.fallback), bg: es.bg, color: es.color, key: es.key };
             }
             var cfg = ATTENTION_STATUS[inv.status] || { bg: '#EDEDED', color: '#505050' };
-            return { label: statusLabel(inv), bg: cfg.bg, color: cfg.color };
+            return { label: statusLabel(inv), bg: cfg.bg, color: cfg.color, key: cfg.key };
         }
 
         /* ── Render rows ── */
@@ -542,7 +555,7 @@
             $tableBody.empty();
 
             if (!INVOICES || INVOICES.length === 0) {
-                $tableBody.append('<div class="vas-inv-nodata">' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>');
+                $tableBody.append('<div class="vas-inv-nodata"' + mk("VAS_062_NoData") + '>' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>');
                 return;
             }
 
@@ -561,9 +574,9 @@
                     '<span class="vas-inv-cell-id vas-inv-doclink" role="link" tabindex="0" ' +
                     'title="' + safeId + '">' + safeId + '</span>' +
                     '<span class="vas-inv-cell-customer" title="' + safeCustomer + '">' + safeCustomer + '</span>' +
-                    '<span class="vas-inv-cell-due">' + formatDue(inv.due) + '</span>' +
+                    '<span class="vas-inv-cell-due"' + mk(dueMsgKey(inv.due)) + '>' + formatDue(inv.due) + '</span>' +
                     '<span>' +
-                    '<span class="vas-inv-status-chip" style="' +
+                    '<span class="vas-inv-status-chip"' + mk(chip.key) + ' style="' +
                     'background:' + chip.bg + ';color:' + chip.color + ';">' +
                     escapeHtml(chip.label) +
                     '</span>' +
@@ -580,16 +593,16 @@
         function updatePager() {
             /* Right pager: "X of N" between the arrows. */
             if ($pageText) {
-                $pageText.text(totalPages > 1 ? (pageNo + ' ' + lbl("VAS_Of", 'of') + ' ' + totalPages) : '');
+                $pageText.text(totalPages > 1 ? (pageNo + ' ' + lbl("VAS_Of", 'of') + ' ' + totalPages) : '').attr("data-msgkey", totalPages > 1 ? "VAS_Of" : null);
             }
             /* Left helper: "Showing X–Y of Z" result range. */
             if ($pageInfo) {
                 if (totalRecords > 0) {
                     var from = (pageNo - 1) * pageSize + 1;
                     var to = Math.min(pageNo * pageSize, totalRecords);
-                    $pageInfo.text(lbl("VAS_Showing", 'Showing') + ' ' + from + '–' + to + ' ' + lbl("VAS_Of", 'of') + ' ' + totalRecords);
+                    $pageInfo.text(lbl("VAS_Showing", 'Showing') + ' ' + from + '–' + to + ' ' + lbl("VAS_Of", 'of') + ' ' + totalRecords).attr("data-msgkey", "VAS_Showing, VAS_Of");
                 } else {
-                    $pageInfo.text('');
+                    $pageInfo.text('').removeAttr("data-msgkey");
                 }
             }
             if ($prevBtn) {
@@ -787,6 +800,11 @@
             return n + '×-bill';
         }
 
+        /* Message key behind billWord's text (none for the numeric fallback). */
+        function billWordKey(n) {
+            return n === 2 ? "VAS_062_DoubleBill" : (n === 3 ? "VAS_062_TripleBill" : '');
+        }
+
         /* Plain-text amount with a currency symbol before the number. Pass the set's invoice-currency
            symbol for duplicate amounts; falls back to the base symbol when none is given. */
         function money(value, symbol, isoCode, precision) {
@@ -807,18 +825,18 @@
         /* Status chip — reuses the row STATUS_CONFIG colours. */
         function statusPill(code) {
             var cfg = STATUS_CONFIG[code] || { label: code || '—', bg: '#EDEDED', color: '#505050' };
-            return '<span class="vas-dup-pill" style="background:' + cfg.bg + ';color:' + cfg.color + ';">' + escapeHtml(cfg.label) + '</span>';
+            return '<span class="vas-dup-pill"' + mk(cfg.key) + ' style="background:' + cfg.bg + ';color:' + cfg.color + ';">' + escapeHtml(cfg.label) + '</span>';
         }
 
         /* Field row with an optional match/diff dot: 'match' (green) or 'diff' (red). The value sits in
            an inner text span so it stays on one line and trims with an ellipsis, while the match/diff
            dot (::after on the value) stays visible beside it. titleText (the full, plain value) is set
            as a tooltip on the text span so the trimmed-off content is still readable on hover. */
-        function fieldRow(label, valueHtml, state, titleText) {
+        function fieldRow(label, valueHtml, state, titleText, labelKey) {
             var cls = state === 'diff' ? ' is-diff' : (state === 'match' ? ' is-match' : '');
             var titleAttr = (titleText != null && titleText !== '') ? ' title="' + escapeHtml(titleText) + '"' : '';
             return '<div class="vas-dup-field">' +
-                '<span class="vas-dup-field-label">' + label + '</span>' +
+                '<span class="vas-dup-field-label"' + mk(labelKey) + '>' + label + '</span>' +
                 '<span class="vas-dup-field-value' + cls + '"><span class="vas-dup-field-text"' + titleAttr + '>' + valueHtml + '</span></span>' +
                 '</div>';
         }
@@ -856,7 +874,7 @@
            ellipsis and carry a title tooltip. Amounts are plain numbers (no currency). */
         function buildLineTable(inv) {
             if (!inv.lines || inv.lines.length === 0) {
-                return '<div class="vas-dup-lines-empty">' + escapeHtml(lbl("VAS_062_NoLineItems", 'No line items.')) + '</div>';
+                return '<div class="vas-dup-lines-empty"' + mk("VAS_062_NoLineItems") + '>' + escapeHtml(lbl("VAS_062_NoLineItems", 'No line items.')) + '</div>';
             }
             var body = '';
             $.each(inv.lines, function (_, ln) {
@@ -875,12 +893,12 @@
             });
             return '<div class="vas-dup-lines-scroll"><table class="vas-dup-lines-table">' +
                 '<thead><tr>' +
-                '<th class="vas-dup-line-trunc">' + lbl("VAS_062_Product", 'Product') + '</th>' +
-                '<th class="vas-dup-line-trunc">' + lbl("VAS_062_AttributeSet", 'Attribute Set') + '</th>' +
-                '<th class="vas-dup-line-trunc">' + lbl("VAS_062_Charge", 'Charge') + '</th>' +
-                '<th class="vas-dup-line-num">' + lbl("VAS_062_Qty", 'Qty') + '</th>' +
-                '<th class="vas-dup-line-num">' + lbl("VAS_062_UnitPrice", 'Unit Price') + '</th>' +
-                '<th class="vas-dup-line-num">' + lbl("VAS_062_Amount", 'Amount') + '</th>' +
+                '<th class="vas-dup-line-trunc"' + mk("VAS_062_Product") + '>' + lbl("VAS_062_Product", 'Product') + '</th>' +
+                '<th class="vas-dup-line-trunc"' + mk("VAS_062_AttributeSet") + '>' + lbl("VAS_062_AttributeSet", 'Attribute Set') + '</th>' +
+                '<th class="vas-dup-line-trunc"' + mk("VAS_062_Charge") + '>' + lbl("VAS_062_Charge", 'Charge') + '</th>' +
+                '<th class="vas-dup-line-num"' + mk("VAS_062_Qty") + '>' + lbl("VAS_062_Qty", 'Qty') + '</th>' +
+                '<th class="vas-dup-line-num"' + mk("VAS_062_UnitPrice") + '>' + lbl("VAS_062_UnitPrice", 'Unit Price') + '</th>' +
+                '<th class="vas-dup-line-num"' + mk("VAS_062_Amount") + '>' + lbl("VAS_062_Amount", 'Amount') + '</th>' +
                 '</tr></thead><tbody>' + body + '</tbody></table></div>';
         }
 
@@ -888,6 +906,8 @@
         function buildDetailCard(inv, total, sameLocation) {
             var dash = '<span class="vas-dup-dash">—</span>';
             var role = inv.panelRole;
+            var ageKey = role === 'Newer' ? (total > 2 ? "VAS_062_Newest" : "VAS_062_Newer")
+                : (role === 'Original' ? "VAS_062_Original" : '');
             var ageLabel = role === 'Newer' ? (total > 2 ? lbl("VAS_062_Newest", 'Newest') : lbl("VAS_062_Newer", 'Newer'))
                 : (role === 'Original' ? lbl("VAS_062_Original", 'Original') : '');
             var dateLine = lbl("VAS_062_Issued", 'Issued') + ' ' + escapeHtml(inv.date || '—') + (ageLabel ? ' · ' + ageLabel : '');
@@ -901,24 +921,24 @@
             return '<div class="vas-dup-card">' +
                 '<div class="vas-dup-card-head">' +
                 '<div><div class="vas-dup-card-no">' + escapeHtml(inv.no || '—') + '</div>' +
-                '<div class="vas-dup-card-date">' + dateLine + '</div></div>' +
+                '<div class="vas-dup-card-date"' + mk("VAS_062_Issued", ageKey) + '>' + dateLine + '</div></div>' +
                 statusPill(inv.docStatus) +
                 '</div>' +
                 '<div class="vas-dup-fields">' +
-                fieldRow(lbl("VAS_062_Organization", 'Organization'), val(inv.org), null, inv.org) +
-                fieldRow(lbl("VAS_062_DocumentType", 'Document Type'), val(inv.docType), null, inv.docType) +
-                fieldRow(lbl("VAS_062_CustomerName", 'Customer Name'), val(inv.customer), flagState(inv.isSameCustomer), inv.customer) +
-                fieldRow(lbl("VAS_062_InvoiceDate", 'Invoice Date'), val(inv.date), flagState(inv.isSameInvoiceDate), inv.date) +
-                fieldRow(lbl("VAS_062_SalesOrderNo", 'Sales Order No.'), val(inv.salesOrderNo), null, inv.salesOrderNo) +
-                fieldRow(lbl("VAS_062_DeliveryOrder", 'Delivery Order'), val(inv.deliveryOrderNo), null, inv.deliveryOrderNo) +
-                fieldRow(lbl("VAS_062_PaymentTerm", 'Payment Term'), val(inv.paymentTerm), flagState(inv.isSamePaymentTerm), inv.paymentTerm) +
-                fieldRow(lbl("VAS_062_DeliveryLocation", 'Delivery Location'), val(inv.deliveryLocation), sameLocation ? 'match' : 'diff', inv.deliveryLocation) +
+                fieldRow(lbl("VAS_062_Organization", 'Organization'), val(inv.org), null, inv.org, "VAS_062_Organization") +
+                fieldRow(lbl("VAS_062_DocumentType", 'Document Type'), val(inv.docType), null, inv.docType, "VAS_062_DocumentType") +
+                fieldRow(lbl("VAS_062_CustomerName", 'Customer Name'), val(inv.customer), flagState(inv.isSameCustomer), inv.customer, "VAS_062_CustomerName") +
+                fieldRow(lbl("VAS_062_InvoiceDate", 'Invoice Date'), val(inv.date), flagState(inv.isSameInvoiceDate), inv.date, "VAS_062_InvoiceDate") +
+                fieldRow(lbl("VAS_062_SalesOrderNo", 'Sales Order No.'), val(inv.salesOrderNo), null, inv.salesOrderNo, "VAS_062_SalesOrderNo") +
+                fieldRow(lbl("VAS_062_DeliveryOrder", 'Delivery Order'), val(inv.deliveryOrderNo), null, inv.deliveryOrderNo, "VAS_062_DeliveryOrder") +
+                fieldRow(lbl("VAS_062_PaymentTerm", 'Payment Term'), val(inv.paymentTerm), flagState(inv.isSamePaymentTerm), inv.paymentTerm, "VAS_062_PaymentTerm") +
+                fieldRow(lbl("VAS_062_DeliveryLocation", 'Delivery Location'), val(inv.deliveryLocation), sameLocation ? 'match' : 'diff', inv.deliveryLocation, "VAS_062_DeliveryLocation") +
                 '</div>' +
                 '<div class="vas-dup-lines-wrap">' +
-                '<div class="vas-dup-lines-title">' + lbl("VAS_062_LineItems", 'Line items') + '</div>' +
+                '<div class="vas-dup-lines-title"' + mk("VAS_062_LineItems") + '>' + lbl("VAS_062_LineItems", 'Line items') + '</div>' +
                 buildLineTable(inv) +
                 '</div>' +
-                '<div class="vas-dup-card-total"><span class="lbl">' + lbl("VAS_062_GrandTotal", 'Grand total') + '</span>' +
+                '<div class="vas-dup-card-total"><span class="lbl"' + mk("VAS_062_GrandTotal") + '>' + lbl("VAS_062_GrandTotal", 'Grand total') + '</span>' +
                 '<span class="val' + totalState + '">' + moneyIso(grandTotalDisplay, inv.currencyIso) + '</span></div>' +
                 '</div>';
         }
@@ -927,7 +947,7 @@
         function renderDetailCards(set) {
             var invs = set.detail || [];
             if (invs.length === 0) {
-                return '<div class="vas-dup-lines-empty">' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>';
+                return '<div class="vas-dup-lines-empty"' + mk("VAS_062_NoData") + '>' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>';
             }
             /* Delivery location is "same" only when every compared invoice shares it. */
             var locs = {};
@@ -948,8 +968,8 @@
             return '<div class="vas-dup-card vas-dup-card-skeleton" aria-hidden="true">' +
                 '<div class="vas-dup-card-head"><div><div class="vas-dup-sk vas-dup-sk-no"></div><div class="vas-dup-sk vas-dup-sk-date"></div></div><span class="vas-dup-sk vas-dup-sk-pill"></span></div>' +
                 '<div class="vas-dup-fields">' + fields + '</div>' +
-                '<div class="vas-dup-lines-wrap"><div class="vas-dup-lines-title">' + lbl("VAS_062_LineItems", 'Line items') + '</div><div class="vas-dup-sk vas-dup-sk-lines"></div></div>' +
-                '<div class="vas-dup-card-total"><span class="lbl">' + lbl("VAS_062_GrandTotal", 'Grand total') + '</span><span class="vas-dup-sk vas-dup-sk-total"></span></div>' +
+                '<div class="vas-dup-lines-wrap"><div class="vas-dup-lines-title"' + mk("VAS_062_LineItems") + '>' + lbl("VAS_062_LineItems", 'Line items') + '</div><div class="vas-dup-sk vas-dup-sk-lines"></div></div>' +
+                '<div class="vas-dup-card-total"><span class="lbl"' + mk("VAS_062_GrandTotal") + '>' + lbl("VAS_062_GrandTotal", 'Grand total') + '</span><span class="vas-dup-sk vas-dup-sk-total"></span></div>' +
                 '</div>';
         }
 
@@ -990,24 +1010,24 @@
                 '<div class="vas-dup-header-left">' +
                 '<span class="vas-dup-header-icon">' + boxSvg + '</span>' +
                 '<div class="vas-dup-title-wrap">' +
-                '<div class="vas-dup-title">' + lbl("VAS_062_DuplicateInvoiceReview", 'Duplicate Invoice Review') + '</div>' +
-                '<div class="vas-dup-subtitle">' + subtitle + '</div>' +
+                '<div class="vas-dup-title"' + mk("VAS_062_DuplicateInvoiceReview") + '>' + lbl("VAS_062_DuplicateInvoiceReview", 'Duplicate Invoice Review') + '</div>' +
+                '<div class="vas-dup-subtitle"' + mk("VAS_062_DuplicateSets", "VAS_062_SwitchTabsReview") + '>' + subtitle + '</div>' +
                 '</div></div>' +
                 '<div class="vas-dup-header-right">' +
-                '<button class="vas-dup-close" type="button" aria-label="' + escapeHtml(lbl("VAS_Close", 'Close')) + '">' + closeSvg + '</button>' +
+                '<button class="vas-dup-close" type="button"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", 'Close')) + '">' + closeSvg + '</button>' +
                 '</div></div>' +
                 '<div class="vas-dup-tabs" role="tablist">' + tabsHtml + '</div>' +
                 '<div class="vas-dup-legend">' +
-                '<span class="vas-dup-legend-item"><span class="vas-dup-legend-dot match"></span> ' + lbl("VAS_062_MatchingField", 'Matching field') + '</span>' +
-                '<span class="vas-dup-legend-item"><span class="vas-dup-legend-dot diff"></span> ' + lbl("VAS_062_DifferingField", 'Differing field') + '</span>' +
+                '<span class="vas-dup-legend-item"' + mk("VAS_062_MatchingField") + '><span class="vas-dup-legend-dot match"></span> ' + lbl("VAS_062_MatchingField", 'Matching field') + '</span>' +
+                '<span class="vas-dup-legend-item"' + mk("VAS_062_DifferingField") + '><span class="vas-dup-legend-dot diff"></span> ' + lbl("VAS_062_DifferingField", 'Differing field') + '</span>' +
                 '<span class="vas-dup-legend-context"></span>' +
                 '</div>' +
                 '<div class="vas-dup-body">' + panelsHtml + '</div>' +
                 '<div class="vas-dup-footer">' +
                 '<div class="vas-dup-footer-note">' + infoSvg + '<span></span></div>' +
                 '<div class="vas-dup-actions">' +
-                '<button class="vas-dup-btn danger" type="button" data-dup-act="void">' + lbl("VAS_062_ReverseNewerInvoice", 'Reverse Recent Invoice') + '</button>' +
-                '<button class="vas-dup-btn primary" type="button" data-dup-act="keep">' + lbl("VAS_062_KeepBoth", 'Keep All') + '</button>' +
+                '<button class="vas-dup-btn danger" type="button" data-dup-act="void"' + mk("VAS_062_ReverseNewerInvoice") + '>' + lbl("VAS_062_ReverseNewerInvoice", 'Reverse Recent Invoice') + '</button>' +
+                '<button class="vas-dup-btn primary" type="button" data-dup-act="keep"' + mk("VAS_062_KeepBoth") + '>' + lbl("VAS_062_KeepBoth", 'Keep All') + '</button>' +
                 '</div></div>' +
                 /* Busy overlay shown while a footer action (Keep both / Reverse) is in flight; reuses
                    the core spinner classes. */
@@ -1027,8 +1047,8 @@
             function applyMeta(i) {
                 var s = sets[i];
                 if (!s) return;
-                $ctx.html(escapeHtml(s.customer || '') + ' · <b>' + lbl("VAS_062_PotentialDup", 'potential') + ' ' + billWord(s.invoices.length) + ' ' + money(s.amount, s.curSymbol, s.currencyIso, s.stdPrecision) + '</b>');
-                $note.text(lbl("VAS_062_DupFooterNote", 'Header amounts match — review the invoices before deciding.'));
+                $ctx.html(escapeHtml(s.customer || '') + ' · <b' + mk("VAS_062_PotentialDup", billWordKey(s.invoices.length)) + '>' + lbl("VAS_062_PotentialDup", 'potential') + ' ' + billWord(s.invoices.length) + ' ' + money(s.amount, s.curSymbol, s.currencyIso, s.stdPrecision) + '</b>');
+                $note.text(lbl("VAS_062_DupFooterNote", 'Header amounts match — review the invoices before deciding.')).attr("data-msgkey", "VAS_062_DupFooterNote");
             }
 
             /* Lazily fetch + render a set's line-level detail the first time its tab is shown. */
@@ -1046,7 +1066,7 @@
                 fetchDetail(set, function (ok) {
                     /* The dialog may have been closed before the response arrived. */
                     if (!$review || $panel.closest('body').length === 0) return;
-                    $grid.html(ok ? renderDetailCards(set) : '<div class="vas-dup-lines-empty">' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>');
+                    $grid.html(ok ? renderDetailCards(set) : '<div class="vas-dup-lines-empty"' + mk("VAS_062_NoData") + '>' + escapeHtml(lbl("VAS_062_NoData", 'No data')) + '</div>');
                     $panel.attr('data-rendered', '1');
                 });
             }
@@ -1083,7 +1103,7 @@
             /* Keep the header subtitle's set count in sync after a tab is removed. */
             function updateSubtitle() {
                 if ($subtitle && $subtitle.length) {
-                    $subtitle.text(sets.length + ' ' + lbl("VAS_062_DuplicateSets", 'duplicate sets') + ' · ' + lbl("VAS_062_SwitchTabsReview", 'switch tabs to review each'));
+                    $subtitle.text(sets.length + ' ' + lbl("VAS_062_DuplicateSets", 'duplicate sets') + ' · ' + lbl("VAS_062_SwitchTabsReview", 'switch tabs to review each')).attr("data-msgkey", "VAS_062_DuplicateSets, VAS_062_SwitchTabsReview");
                 }
             }
 

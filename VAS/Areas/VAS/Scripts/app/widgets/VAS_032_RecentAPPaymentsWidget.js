@@ -105,6 +105,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function escapeHtml(value) {
             return String(value == null ? '' : value)
                 .replace(/&/g, '&amp;')
@@ -173,8 +177,8 @@
                 '</svg>'
             );
 
-            var $title = $('<div class="vas-recent-ap-payments-title">').text(lbl('VAS_032_MessageRecentPayments', 'Recent payments'));
-            var $sub = $('<div class="vas-recent-ap-payments-sub">').text(lbl('VAS_032_MessageReceiptsLast30Days', 'Receipts in last 30 days'));
+            var $title = $('<div class="vas-recent-ap-payments-title">').text(lbl('VAS_032_MessageRecentPayments', 'Recent payments')).attr('data-msgkey', 'VAS_032_MessageRecentPayments');
+            var $sub = $('<div class="vas-recent-ap-payments-sub">').text(lbl('VAS_032_MessageReceiptsLast30Days', 'Receipts in last 30 days')).attr('data-msgkey', 'VAS_032_MessageReceiptsLast30Days');
 
             /* The title and its subtitle stack in a box of their own so the
                icon stays centred against the pair rather than against the
@@ -182,13 +186,13 @@
             var $headText = $('<div class="vas-recent-ap-payments-head-text">').append($title).append($sub);
 
             $pager = $('<div class="vas-recent-ap-payments-pager">');
-            $pagerPrev = $('<button type="button" class="vas-recent-ap-payments-page-btn" aria-label="' + lbl('VAS_Previous', 'Previous') + '">' +
+            $pagerPrev = $('<button type="button" class="vas-recent-ap-payments-page-btn"' + mk('VAS_Previous') + ' aria-label="' + lbl('VAS_Previous', 'Previous') + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                 '<polyline points="15 18 9 12 15 6"></polyline>' +
                 '</svg>' +
                 '</button>');
             $pagerText = $('<span class="vas-recent-ap-payments-page-text">');
-            $pagerNext = $('<button type="button" class="vas-recent-ap-payments-page-btn" aria-label="' + lbl('VAS_Next', 'Next') + '">' +
+            $pagerNext = $('<button type="button" class="vas-recent-ap-payments-page-btn"' + mk('VAS_Next') + ' aria-label="' + lbl('VAS_Next', 'Next') + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                 '<polyline points="9 18 15 12 9 6"></polyline>' +
                 '</svg>' +
@@ -256,13 +260,13 @@
                             data = JSON.parse(response);
                         }
                         catch (e) {
-                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                             return;
                         }
                     }
 
                     if (!data || data.error) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                         return;
                     }
 
@@ -270,7 +274,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                     }
                 },
                 complete: function () {
@@ -454,13 +458,13 @@
                with an ellipsis and carries its full text in `title`, the same
                hover contract the body cells already use. */
             $headerRow
-                .append(buildHeaderCell('vas-recent-ap-payments-date', lbl('VAS_032_MessageDate', 'Account Date')))
-                .append(buildHeaderCell('vas-recent-ap-payments-value', lbl('VAS_032_MessageValueDocumentNumber', 'Document Number')))
-                .append(buildHeaderCell('vas-recent-ap-payments-vendor', lbl('VAS_032_MessageVendor', 'Vendor')))
-                .append(buildHeaderCell('vas-recent-ap-payments-method-col', lbl('VAS_032_MessageMethod', 'Method')))
-                .append(buildHeaderCell('vas-recent-ap-payments-bank-account', lbl('VAS_032_MessageBankAccountName', 'Bank Account')))
-                .append(buildHeaderCell('vas-recent-ap-payments-status-col', lbl('VAS_032_MessageStatus', 'Execution Status')))
-                .append(buildHeaderCell('vas-recent-ap-payments-amount', lbl('VAS_032_MessageAmount', 'Amount')));
+                .append(buildHeaderCell('vas-recent-ap-payments-date', lbl('VAS_032_MessageDate', 'Account Date'), 'VAS_032_MessageDate'))
+                .append(buildHeaderCell('vas-recent-ap-payments-value', lbl('VAS_032_MessageValueDocumentNumber', 'Document Number'), 'VAS_032_MessageValueDocumentNumber'))
+                .append(buildHeaderCell('vas-recent-ap-payments-vendor', lbl('VAS_032_MessageVendor', 'Vendor'), 'VAS_032_MessageVendor'))
+                .append(buildHeaderCell('vas-recent-ap-payments-method-col', lbl('VAS_032_MessageMethod', 'Method'), 'VAS_032_MessageMethod'))
+                .append(buildHeaderCell('vas-recent-ap-payments-bank-account', lbl('VAS_032_MessageBankAccountName', 'Bank Account'), 'VAS_032_MessageBankAccountName'))
+                .append(buildHeaderCell('vas-recent-ap-payments-status-col', lbl('VAS_032_MessageStatus', 'Execution Status'), 'VAS_032_MessageStatus'))
+                .append(buildHeaderCell('vas-recent-ap-payments-amount', lbl('VAS_032_MessageAmount', 'Amount'), 'VAS_032_MessageAmount'));
 
             $thead.append($headerRow);
             $table.append($thead);
@@ -491,7 +495,7 @@
                         startIndex + '–' + endIndex + ' ' +
                         lbl('VAS_Of', 'of') + ' ' + count
                         : ''
-                );
+                ).attr('data-msgkey', count > 0 ? msgKeys('VAS_Showing', 'VAS_Of') : null);
             }
 
             /* A single page still says where you are: blanking the indicator
@@ -499,7 +503,7 @@
                that failed to load rather than one with nowhere to go. The
                arrows below already carry that by being disabled. */
             if ($pagerText) {
-                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages));
+                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages)).attr('data-msgkey', 'VAS_Of');
             }
 
             if ($pagerPrev) {
@@ -511,11 +515,12 @@
             }
         }
 
-        function buildHeaderCell(className, text) {
+        function buildHeaderCell(className, text, textKey) {
             return $('<th>')
                 .addClass(className)
                 .attr('title', text)
-                .text(text);
+                .text(text)
+                .attr('data-msgkey', textKey || null);
         }
 
         function createPaymentRow(payment) {
@@ -546,12 +551,14 @@
                 .append($('<td class="vas-recent-ap-payments-vendor">')
                     .append($('<span class="vas-recent-ap-payments-cell-text">')
                         .attr('title', vendorName)
-                        .text(vendorName)))
+                        .text(vendorName)
+                        .attr('data-msgkey', payment.vendorName ? null : 'VAS_032_MessageNotSpecified')))
 
                 .append($('<td class="vas-recent-ap-payments-method-col">')
                     .append($('<span class="vas-recent-ap-payments-method">')
                         .attr('title', paymentMethodName)
-                        .text(paymentMethodName)))
+                        .text(paymentMethodName)
+                        .attr('data-msgkey', payment.paymentMethodName ? null : 'VAS_032_MessageNotSpecified')))
 
                 .append($('<td class="vas-recent-ap-payments-bank-account">')
                     .append($('<span class="vas-recent-ap-payments-cell-text">')
@@ -562,7 +569,8 @@
                     .append($('<span class="vas-recent-ap-payments-status">')
                         .addClass(statusClass)
                         .attr('title', statusText)
-                        .text(statusText)))
+                        .text(statusText)
+                        .attr('data-msgkey', payment.statusName ? null : (getStatusKey(payment.statusType) || null))))
 
                 .append($('<td class="vas-recent-ap-payments-amount">')
                     .append($('<span class="vas-recent-ap-payments-cell-text">')
@@ -729,13 +737,13 @@
             };
         }
 
-        function fieldHtml(label, valueHtml, extraClass, title) {
+        function fieldHtml(label, valueHtml, extraClass, title, labelKey, valueKey) {
             var cls = 'vas-recent-ap-payments-dialog-field' + (extraClass ? ' ' + extraClass : '');
             var titleAttr = title ? ' title="' + escapeHtml(title) + '"' : '';
 
             return '<div class="' + cls + '">' +
-                '<div class="vas-recent-ap-payments-dialog-label">' + escapeHtml(label) + '</div>' +
-                '<div class="vas-recent-ap-payments-dialog-value"' + titleAttr + '>' + valueHtml + '</div>' +
+                '<div class="vas-recent-ap-payments-dialog-label"' + mk(labelKey) + '>' + escapeHtml(label) + '</div>' +
+                '<div class="vas-recent-ap-payments-dialog-value"' + mk(valueKey) + titleAttr + '>' + valueHtml + '</div>' +
                 '</div>';
         }
 
@@ -759,24 +767,28 @@
             );
 
             if ($dialogTitle) {
-                $dialogTitle.text(lbl('VAS_032_MessagePayment', 'Payment') + (documentNo ? ' ' + documentNo : ''));
+                $dialogTitle.text(lbl('VAS_032_MessagePayment', 'Payment') + (documentNo ? ' ' + documentNo : '')).attr('data-msgkey', 'VAS_032_MessagePayment');
             }
 
+            var vendorKey = payment.vendorName ? '' : 'VAS_032_MessageNotSpecified';
+            var methodKey = payment.paymentMethodName ? '' : 'VAS_032_MessageNotSpecified';
+            var statusKey = payment.statusName ? '' : getStatusKey(payment.statusType);
+
             if ($dialogSub) {
-                $dialogSub.text(vendorName);
+                $dialogSub.text(vendorName).attr('data-msgkey', vendorKey || null);
             }
 
             var gridHtml =
-                fieldHtml(lbl('VAS_032_MessagePaymentDate', 'Payment date'), escapeHtml(formatDate(payment.paymentDate))) +
-                fieldHtml(lbl('VAS_032_MessageValueDocumentNumber', 'Value (Document Number)'), '<span class="vas-recent-ap-payments-dialog-mono">' + escapeHtml(documentNo) + '</span>', null, documentNo) +
-                fieldHtml(lbl('VAS_032_MessageVendor', 'Vendor'), '<strong>' + escapeHtml(vendorName) + '</strong>', null, vendorName) +
-                fieldHtml(lbl('VAS_032_MessagePaymentMethod', 'Payment Method'), escapeHtml(methodName), null, methodName) +
-                fieldHtml(lbl('VAS_032_MessageBankAccountName', 'Bank Account'), escapeHtml(bankAccountText), null, bankAccountText) +
-                fieldHtml(lbl('VAS_032_MessageStatus', 'Execution Status'), '<span class="vas-recent-ap-payments-status ' + statusClass + '">' + escapeHtml(statusText) + '</span>') +
-                fieldHtml(lbl('VAS_032_MessageAmount', 'Amount'), '<span class="vas-recent-ap-payments-dialog-amount">' + escapeHtml(amountText) + '</span>', 'vas-recent-ap-payments-dialog-amount-field', amountText);
+                fieldHtml(lbl('VAS_032_MessagePaymentDate', 'Payment date'), escapeHtml(formatDate(payment.paymentDate)), null, null, 'VAS_032_MessagePaymentDate') +
+                fieldHtml(lbl('VAS_032_MessageValueDocumentNumber', 'Value (Document Number)'), '<span class="vas-recent-ap-payments-dialog-mono">' + escapeHtml(documentNo) + '</span>', null, documentNo, 'VAS_032_MessageValueDocumentNumber') +
+                fieldHtml(lbl('VAS_032_MessageVendor', 'Vendor'), '<strong>' + escapeHtml(vendorName) + '</strong>', null, vendorName, 'VAS_032_MessageVendor', vendorKey) +
+                fieldHtml(lbl('VAS_032_MessagePaymentMethod', 'Payment Method'), escapeHtml(methodName), null, methodName, 'VAS_032_MessagePaymentMethod', methodKey) +
+                fieldHtml(lbl('VAS_032_MessageBankAccountName', 'Bank Account'), escapeHtml(bankAccountText), null, bankAccountText, 'VAS_032_MessageBankAccountName') +
+                fieldHtml(lbl('VAS_032_MessageStatus', 'Execution Status'), '<span class="vas-recent-ap-payments-status ' + statusClass + '"' + mk(statusKey) + '>' + escapeHtml(statusText) + '</span>', null, null, 'VAS_032_MessageStatus') +
+                fieldHtml(lbl('VAS_032_MessageAmount', 'Amount'), '<span class="vas-recent-ap-payments-dialog-amount">' + escapeHtml(amountText) + '</span>', 'vas-recent-ap-payments-dialog-amount-field', amountText, 'VAS_032_MessageAmount');
 
             if (currencyText) {
-                gridHtml += fieldHtml(lbl('VAS_032_MessageCurrency', 'Currency'), escapeHtml(currencyText));
+                gridHtml += fieldHtml(lbl('VAS_032_MessageCurrency', 'Currency'), escapeHtml(currencyText), null, null, 'VAS_032_MessageCurrency');
             }
 
             if ($dialogGrid) {
@@ -832,19 +844,19 @@
                 '</svg>' +
                 '</span>' +
                 '<div class="vas-recent-ap-payments-dialog-title-group">' +
-                '<div class="vas-recent-ap-payments-dialog-title">' + escapeHtml(lbl('VAS_032_MessagePayment', 'Payment')) + '</div>' +
+                '<div class="vas-recent-ap-payments-dialog-title"' + mk('VAS_032_MessagePayment') + '>' + escapeHtml(lbl('VAS_032_MessagePayment', 'Payment')) + '</div>' +
                 '<div class="vas-recent-ap-payments-dialog-sub"></div>' +
                 '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-recent-ap-payments-dialog-close" aria-label="' + escapeHtml(lbl('VAS_Close', 'Close')) + '">' +
+                '<button type="button" class="vas-recent-ap-payments-dialog-close"' + mk('VAS_Close') + ' aria-label="' + escapeHtml(lbl('VAS_Close', 'Close')) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' +
                 '</button>' +
                 '</div>' +
                 '<div class="vas-recent-ap-payments-dialog-body">' +
-                '<div class="vas-recent-ap-payments-dialog-section-label">' + escapeHtml(lbl('VAS_032_MessagePaymentSummary', 'Payment summary')) + '</div>' +
+                '<div class="vas-recent-ap-payments-dialog-section-label"' + mk('VAS_032_MessagePaymentSummary') + '>' + escapeHtml(lbl('VAS_032_MessagePaymentSummary', 'Payment summary')) + '</div>' +
                 '<div class="vas-recent-ap-payments-dialog-grid"></div>' +
                 '<div class="vas-recent-ap-payments-dialog-alloc-section" style="display:none;">' +
-                '<div class="vas-recent-ap-payments-dialog-alloc-label">' + escapeHtml(lbl('VAS_032_AllocDetail', 'Allocation Detail')) + '</div>' +
+                '<div class="vas-recent-ap-payments-dialog-alloc-label"' + mk('VAS_032_AllocDetail') + '>' + escapeHtml(lbl('VAS_032_AllocDetail', 'Allocation Detail')) + '</div>' +
                 '<div class="vas-recent-ap-payments-dialog-alloc-wrap"></div>' +
                 '</div>' +
                 '</div>' +
@@ -884,7 +896,7 @@
             }
 
             $dialogAllocWrap.html(
-                '<div class="vas-recent-ap-payments-alloc-loading">' +
+                '<div class="vas-recent-ap-payments-alloc-loading"' + mk('VAS_032_MessageLoading') + '>' +
                 escapeHtml(lbl('VAS_032_MessageLoading', 'Loading')) +
                 '&hellip;</div>'
             );
@@ -942,7 +954,7 @@
                 data.lines.length === 0
             ) {
                 $dialogAllocWrap.html(
-                    '<div class="vas-recent-ap-payments-alloc-empty">' +
+                    '<div class="vas-recent-ap-payments-alloc-empty"' + mk('VAS_032_AllocNoData') + '>' +
                     escapeHtml(lbl('VAS_032_AllocNoData', 'No data')) +
                     '</div>'
                 );
@@ -972,12 +984,12 @@
             var html =
                 '<table class="vas-recent-ap-payments-alloc-table">' +
                 '<thead><tr>' +
-                '<th>' + escapeHtml(lbl('VAS_032_AllocInvoiceNo', 'Invoice No.')) + '</th>' +
-                '<th>' + escapeHtml(lbl('VAS_032_AllocDate', 'Date')) + '</th>' +
-                '<th class="vas-recent-ap-payments-alloc-num">' + escapeHtml(lbl('VAS_032_AllocAmount', 'Allocated')) + '</th>' +
-                '<th class="vas-recent-ap-payments-alloc-num">' + escapeHtml(lbl('VAS_032_AllocDiscount', 'Discount')) + '</th>' +
-                '<th class="vas-recent-ap-payments-alloc-num">' + escapeHtml(lbl('VAS_032_AllocWriteOff', 'Write-Off')) + '</th>' +
-                '<th class="vas-recent-ap-payments-alloc-num">' + escapeHtml(lbl('VAS_032_AllocTotal', 'Total')) + '</th>' +
+                '<th' + mk('VAS_032_AllocInvoiceNo') + '>' + escapeHtml(lbl('VAS_032_AllocInvoiceNo', 'Invoice No.')) + '</th>' +
+                '<th' + mk('VAS_032_AllocDate') + '>' + escapeHtml(lbl('VAS_032_AllocDate', 'Date')) + '</th>' +
+                '<th class="vas-recent-ap-payments-alloc-num"' + mk('VAS_032_AllocAmount') + '>' + escapeHtml(lbl('VAS_032_AllocAmount', 'Allocated')) + '</th>' +
+                '<th class="vas-recent-ap-payments-alloc-num"' + mk('VAS_032_AllocDiscount') + '>' + escapeHtml(lbl('VAS_032_AllocDiscount', 'Discount')) + '</th>' +
+                '<th class="vas-recent-ap-payments-alloc-num"' + mk('VAS_032_AllocWriteOff') + '>' + escapeHtml(lbl('VAS_032_AllocWriteOff', 'Write-Off')) + '</th>' +
+                '<th class="vas-recent-ap-payments-alloc-num"' + mk('VAS_032_AllocTotal') + '>' + escapeHtml(lbl('VAS_032_AllocTotal', 'Total')) + '</th>' +
                 '</tr></thead><tbody>';
 
             for (var i = 0; i < lines.length; i++) {
@@ -1017,7 +1029,7 @@
             html +=
                 '</tbody>' +
                 '<tfoot><tr class="vas-recent-ap-payments-alloc-foot">' +
-                '<td colspan="2"><strong>' + escapeHtml(lbl('VAS_032_Total', 'Total')) + '</strong></td>' +
+                '<td colspan="2"><strong' + mk('VAS_032_Total') + '>' + escapeHtml(lbl('VAS_032_Total', 'Total')) + '</strong></td>' +
                 '<td class="vas-recent-ap-payments-alloc-num"><strong>' + formatAllocAmount(totalAllocated, currencySymbol, stdPrecision, allocCurrencyISO) + '</strong></td>' +
                 '<td class="vas-recent-ap-payments-alloc-num"><strong>' +
                 (totalDiscount !== 0
@@ -1127,6 +1139,13 @@
             }
 
             return lbl('VAS_032_MessageCleared', 'Cleared');
+        }
+
+        /* Key shown by getStatusText. */
+        function getStatusKey(statusType) {
+            if (statusType === 'bounced') { return 'VAS_032_MessageBounced'; }
+            if (statusType === 'intransit') { return 'VAS_032_MessageInTransit'; }
+            return 'VAS_032_MessageCleared';
         }
 
         function formatDate(value) {
@@ -1577,9 +1596,9 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state) {
-                $state.text(message || '').toggleClass('is-visible', !!show);
+                $state.text(message || '').attr('data-msgkey', messageKey || null).toggleClass('is-visible', !!show);
             }
 
             if ($banner) {
@@ -1600,7 +1619,7 @@
             }
 
             updatePager();
-            showState(true, lbl('VAS_032_MessageNoData', 'No Data'));
+            showState(true, lbl('VAS_032_MessageNoData', 'No Data'), 'VAS_032_MessageNoData');
         }
 
         this.refreshWidget = function () {

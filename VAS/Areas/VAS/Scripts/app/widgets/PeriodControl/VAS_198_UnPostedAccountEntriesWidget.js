@@ -215,6 +215,15 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
+        /* The key behind colLabel(): empty when the framework's translated element name was used. */
+        function colKey(columnName, key) {
+            return (VIS.translatedTexts && VIS.translatedTexts[columnName]) ? '' : key;
+        }
+
         function parseResponse(res) {
             var data = res;
             if (typeof data === 'string') { data = JSON.parse(data); }
@@ -323,12 +332,12 @@
             var valueCap = label('VAS_Value', 'Value');
 
             $card = $(
-                '<div class="vas-198-card vas-widget-bg" role="group" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-198-card vas-widget-bg"' + mk('VAS_198_UnpostedAccountingEntries') + ' role="group" aria-label="' + escapeHtml(title) + '">' +
                     '<div class="vas-198-header">' +
                         '<span class="vas-198-icon">' + icon('posting') + '</span>' +
                         '<div class="vas-198-head-text">' +
-                            '<div class="vas-198-title" title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
-                            '<div class="vas-198-subtitle" title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
+                            '<div class="vas-198-title"' + mk('VAS_198_UnpostedAccountingEntries') + ' title="' + escapeHtml(title) + '">' + escapeHtml(title) + '</div>' +
+                            '<div class="vas-198-subtitle"' + mk('VAS_198_ByTransactionTypeHint') + ' title="' + escapeHtml(subtitle) + '">' + escapeHtml(subtitle) + '</div>' +
                         '</div>' +
                         /* Period chip: the widget's only filter. It names the period
                            every figure on the card belongs to, and opens the picker. */
@@ -342,11 +351,11 @@
                         /* Column header and rows share ONE grid template, so the
                            count and value columns line up down the card. */
                         '<div class="vas-198-thead">' +
-                            '<span class="vas-198-cell" title="' + escapeHtml(typeCap) + '">' +
+                            '<span class="vas-198-cell"' + mk('VAS_198_TransactionType') + ' title="' + escapeHtml(typeCap) + '">' +
                                 escapeHtml(typeCap) + '</span>' +
-                            '<span class="vas-198-cell vas-198-cell-num" title="' + escapeHtml(docsCap) + '">' +
+                            '<span class="vas-198-cell vas-198-cell-num"' + mk('VAS_198_Docs') + ' title="' + escapeHtml(docsCap) + '">' +
                                 escapeHtml(docsCap) + '</span>' +
-                            '<span class="vas-198-cell vas-198-cell-num" title="' + escapeHtml(valueCap) + '">' +
+                            '<span class="vas-198-cell vas-198-cell-num"' + mk('VAS_Value') + ' title="' + escapeHtml(valueCap) + '">' +
                                 escapeHtml(valueCap) + '</span>' +
                             '<span class="vas-198-cell-chev"></span>' +
                         '</div>' +
@@ -423,7 +432,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad'); return; }
 
                     _periods = data.Periods || [];
                     _periodId = data.C_Period_ID || 0;
@@ -432,13 +441,13 @@
                     paintPeriod();
 
                     if (_periods.length === 0 || _periodId <= 0) {
-                        renderState(label('VAS_198_NoOpenPeriod', 'No open accounting period.'), false);
+                        renderState(label('VAS_198_NoOpenPeriod', 'No open accounting period.'), false, 'VAS_198_NoOpenPeriod');
                         return;
                     }
 
                     applyData(data.Data);
                 },
-                error: function () { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -453,7 +462,7 @@
                 success: function (res) {
                     var data = null;
                     try { data = parseResponse(res); } catch (e) { }
-                    if (!data || data.error) { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true); return; }
+                    if (!data || data.error) { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad'); return; }
 
                     /* A late response for a period the user has already moved away
                        from must not overwrite the current card. */
@@ -468,7 +477,7 @@
 
                     applyData(data);
                 },
-                error: function () { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true); },
+                error: function () { renderState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad'); },
                 complete: function () { showBusy(false); }
             });
         }
@@ -491,9 +500,9 @@
             $periodBtn.toggleClass('vas-198-hidden', _periods.length === 0);
         }
 
-        function renderState(text, isError) {
+        function renderState(text, isError, msgKey) {
             if (!$list) { return; }
-            $list.html('<div class="vas-198-state' + (isError ? ' vas-198-state-error' : '') + '">' +
+            $list.html('<div class="vas-198-state' + (isError ? ' vas-198-state-error' : '') + '"' + mk(msgKey) + '>' +
                 escapeHtml(text) + '</div>');
             $foot.empty();
         }
@@ -507,7 +516,7 @@
 
             var all = sources();
             if (all.length === 0) {
-                renderState(label('VAS_198_NothingUnposted', 'Nothing unposted in this period.'), false);
+                renderState(label('VAS_198_NothingUnposted', 'Nothing unposted in this period.'), false, 'VAS_198_NothingUnposted');
                 return;
             }
 
@@ -548,7 +557,8 @@
                         escapeHtml(name) + '</span>' +
                     '<span class="vas-198-cell vas-198-cell-num vas-198-tone-warn" title="' +
                         escapeHtml(count) + '">' + escapeHtml(count) + '</span>' +
-                    '<span class="vas-198-cell vas-198-cell-num vas-198-cell-value" title="' +
+                    '<span class="vas-198-cell vas-198-cell-num vas-198-cell-value"' +
+                        mk(src.HasValue ? '' : 'VAS_198_NoAmountStrategy') + ' title="' +
                         escapeHtml(valueTitle) + '">' + escapeHtml(value) + '</span>' +
                     '<span class="vas-198-cell-chev">' + icon('chevR') + '</span>' +
                 '</div>';
@@ -565,7 +575,7 @@
             var docs = Number(_data && _data.TotalRecordCount ? _data.TotalRecordCount : 0);
             var hint = formatCount(docs) + ' ' + label('VAS_198_DocumentsNotPosted', 'documents not posted');
 
-            var html = '<span class="vas-198-foot-info" title="' + escapeHtml(hint) + '">' +
+            var html = '<span class="vas-198-foot-info"' + mk('VAS_198_DocumentsNotPosted') + ' title="' + escapeHtml(hint) + '">' +
                 escapeHtml(hint) + '</span>';
 
             if (totalPages > 1) {
@@ -574,10 +584,10 @@
                 var nextDis = _cardPage >= totalPages ? ' disabled' : '';
 
                 html += '<span class="vas-198-pager-nav">' +
-                    '<button type="button" class="vas-198-pgbtn" data-dir="prev" aria-label="' +
+                    '<button type="button" class="vas-198-pgbtn" data-dir="prev"' + mk('VAS_198_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_198_Prev', 'Previous')) + '"' + prevDis + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas-198-pager-label">' + _cardPage + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-198-pgbtn" data-dir="next" aria-label="' +
+                    '<span class="vas-198-pager-label"' + mk('VAS_198_Of') + '>' + _cardPage + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-198-pgbtn" data-dir="next"' + mk('VAS_198_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_198_Next', 'Next')) + '"' + nextDis + '>' + icon('chevNext') + '</button>' +
                 '</span>';
             }
@@ -636,7 +646,7 @@
         /* Anchored under the chip and appended to <body>. Non-modal, and unlike the
            detail modal it closes on an outside click - it is a menu, not a dialog. */
         function buildPicker() {
-            $picker = $('<div class="vas-198-pp vas-198-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-198-pp vas-198-hidden"' + mk('VAS_198_DashboardPeriod') + ' role="listbox" aria-label="' +
                 escapeHtml(label('VAS_198_DashboardPeriod', 'Dashboard period')) + '">');
             $('body').append($picker);
 
@@ -648,7 +658,7 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-198-pp-h">' +
+            var html = '<div class="vas-198-pp-h"' + mk('VAS_198_DashboardPeriod') + '>' +
                 escapeHtml(label('VAS_198_DashboardPeriod', 'Dashboard period')) + '</div>';
 
             for (var i = 0; i < _periods.length; i++) {
@@ -796,7 +806,7 @@
                                 '<div class="vas-198-modal-title"></div>' +
                                 '<div class="vas-198-modal-sub"></div>' +
                             '</div>' +
-                            '<button type="button" class="vas-198-modal-close" aria-label="' +
+                            '<button type="button" class="vas-198-modal-close"' + mk('VAS_198_Close') + ' aria-label="' +
                                 escapeHtml(label('VAS_198_Close', 'Close')) + '">' + icon('close') + '</button>' +
                         '</div>' +
                         '<div class="vas-198-modal-body"></div>' +
@@ -913,7 +923,7 @@
                     try { data = parseResponse(res); } catch (e) { }
 
                     if (!data || data.error || data.ErrorCode) {
-                        renderModalState(label('VAS_198_CouldntLoad', "Couldn't load"), true);
+                        renderModalState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad');
                         return;
                     }
 
@@ -922,7 +932,7 @@
                 },
                 error: function () {
                     if (mySeq !== _detailSeq) { return; }
-                    renderModalState(label('VAS_198_CouldntLoad', "Couldn't load"), true);
+                    renderModalState(label('VAS_198_CouldntLoad', "Couldn't load"), true, 'VAS_198_CouldntLoad');
                 },
                 complete: function () {
                     /* Only the newest request may clear the indicator - an overtaken
@@ -935,9 +945,9 @@
         /* Empty / error takeover of the body. The footer keeps its pager row (with
            the controls disabled) rather than collapsing, so the dialog holds the same
            height in every state. */
-        function renderModalState(text, isError) {
+        function renderModalState(text, isError, msgKey) {
             $modalBody.html('<div class="vas-198-modal-state' + (isError ? ' vas-198-modal-state-error' : '') +
-                '">' + escapeHtml(text) + '</div>');
+                '"' + mk(msgKey) + '>' + escapeHtml(text) + '</div>');
             renderModalPager({ Total: 0, PageSize: MODAL_PAGE_SIZE, PageNo: 1, Rows: [] });
         }
 
@@ -958,19 +968,26 @@
                 colLabel('DocumentNo', 'VAS_198_DocumentNo', 'Document No'),
                 colLabel(dateColumn, 'VAS_198_DateAcct', 'Account Date')
             ];
+            /* data-msgkey per caption, parallel to captions (empty = framework element name). */
+            var keys = [colKey('DocumentNo', 'VAS_198_DocumentNo'), colKey(dateColumn, 'VAS_198_DateAcct')];
 
             if (data.HasDocType) {
                 captions.push(colLabel('C_DocType_ID', 'VIS_DocumentType', 'Document Type'));
+                keys.push(colKey('C_DocType_ID', 'VIS_DocumentType'));
             }
             if (data.HasCurrency) {
                 captions.push(colLabel('C_Currency_ID', 'VAS_198_Currency', 'Currency'));
+                keys.push(colKey('C_Currency_ID', 'VAS_198_Currency'));
             }
             if (data.HasCreatedBy) {
                 captions.push(colLabel('CreatedBy', 'VAS_198_CreatedBy', 'Created By'));
+                keys.push(colKey('CreatedBy', 'VAS_198_CreatedBy'));
             }
 
             captions.push(label('VAS_198_DocumentAmount', 'Document Amount'));
+            keys.push('VAS_198_DocumentAmount');
 
+            captions.keys = keys;
             return captions;
         }
 
@@ -994,7 +1011,7 @@
             var rows = data.Rows || [];
 
             if (rows.length === 0) {
-                renderModalState(label('VAS_198_NoRecords', 'No records in this category.'), false);
+                renderModalState(label('VAS_198_NoRecords', 'No records in this category.'), false, 'VAS_198_NoRecords');
                 return;
             }
 
@@ -1003,7 +1020,7 @@
 
             var head = '<div class="vas-198-dhead">';
             for (var c = 0; c < captions.length; c++) {
-                head += cell(captions[c], numeric[c] ? 'vas-198-dcell-num' : '');
+                head += cell(captions[c], numeric[c] ? 'vas-198-dcell-num' : '', captions.keys[c]);
             }
             head += '</div>';
 
@@ -1020,9 +1037,9 @@
             renderModalPager(data);
         }
 
-        function cell(text, extraClass) {
+        function cell(text, extraClass, msgKey) {
             return '<span class="vas-198-dcell' + (extraClass ? ' ' + extraClass : '') +
-                '" title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
+                '"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
         }
 
         /* A document number rendered as a link. A button, not an anchor: there is no
@@ -1128,13 +1145,13 @@
             var nextDis = (rows === 0 || pageNo >= totalPages) ? ' disabled' : '';
 
             $modalPager.html(
-                '<span class="vas-198-pager-info" title="' + escapeHtml(showing) + '">' +
+                '<span class="vas-198-pager-info"' + mk('VAS_198_Showing', 'VAS_198_Of') + ' title="' + escapeHtml(showing) + '">' +
                     escapeHtml(showing) + '</span>' +
                 '<span class="vas-198-pager-nav">' +
-                    '<button type="button" class="vas-198-pgbtn" data-dir="prev" aria-label="' +
+                    '<button type="button" class="vas-198-pgbtn" data-dir="prev"' + mk('VAS_198_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_198_Prev', 'Previous')) + '"' + prevDis + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas-198-pager-label">' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-198-pgbtn" data-dir="next" aria-label="' +
+                    '<span class="vas-198-pager-label"' + mk('VAS_198_Of') + '>' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-198-pgbtn" data-dir="next"' + mk('VAS_198_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_198_Next', 'Next')) + '"' + nextDis + '>' + icon('chevNext') + '</button>' +
                 '</span>'
             );

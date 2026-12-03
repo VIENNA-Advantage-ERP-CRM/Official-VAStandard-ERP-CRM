@@ -106,7 +106,7 @@
 
             var html =
                 '<div class="vas-vcuwdg-header">' +
-                    '<div class="vas-vcuwdg-title">' +
+                    '<div class="vas-vcuwdg-title"' + mk('VAS_026_VendorCreditUtil') + '>' +
                         '<svg class="vas-vcuwdg-title-icon" viewBox="0 0 24 24" fill="none"' +
                             ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                             '<rect x="1" y="4" width="22" height="16" rx="2"/>' +
@@ -115,7 +115,7 @@
                         vcuEsc(msg('VAS_026_VendorCreditUtil', 'Vendor Credit Utilisation')) +
                     '</div>' +
                     (_breach > 0
-                        ? '<span class="vas-vcuwdg-badge">' + _breach + ' ' +
+                        ? '<span class="vas-vcuwdg-badge"' + mk('VAS_026_Breached') + '>' + _breach + ' ' +
                           vcuEsc(msg('VAS_026_Breached', 'breached')) + '</span>'
                         : '') +
                 '</div>' +
@@ -134,7 +134,7 @@
             var totalPages = _pageSize > 0 ? Math.ceil(_total / _pageSize) : 0;
 
             if (!_items || _items.length === 0) {
-                $list.html('<div class="vas-vcuwdg-empty">' +
+                $list.html('<div class="vas-vcuwdg-empty"' + mk('VAS_026_NoCreditVendors') + '>' +
                     vcuEsc(msg('VAS_026_NoCreditVendors', 'No vendors with a credit limit configured')) +
                     '</div>');
                 $pager.empty();
@@ -267,7 +267,7 @@
             var barClass   = pct >= 100 ? 'vas-vcuwdg-prog-fill--red' : (pct >= 75 ? 'vas-vcuwdg-prog-fill--amber' : 'vas-vcuwdg-prog-fill--green');
             var valClass   = pct >= 100 ? 'vas-vcuwdg-prog-val--breached' : 'vas-vcuwdg-prog-val--normal';
             var breachChip = v.IsBreached
-                ? '<span class="vas-vcuwdg-breach-chip">' +
+                ? '<span class="vas-vcuwdg-breach-chip"' + mk('VAS_026_BreachedChip') + '>' +
                   vcuEsc(msg('VAS_026_BreachedChip', 'Breached')) + '</span>'
                 : '';
             var pctStr = Math.round(pct) + '%';
@@ -298,13 +298,13 @@
             var nextDis = pageNo >= totalPages ? ' disabled' : '';
             var showing = msg('VAS_026_Showing', 'Showing') + ' ' + from + '–' + to + ' ' + msg('VAS_026_Of', 'of') + ' ' + total;
             return '<div class="vas-vcuwdg-pager-row">' +
-                '<span class="vas-vcuwdg-pager-info">' + vcuEsc(showing) + '</span>' +
+                '<span class="vas-vcuwdg-pager-info"' + mk('VAS_026_Showing', 'VAS_026_Of') + '>' + vcuEsc(showing) + '</span>' +
                 '<div class="vas-vcuwdg-pager-nav">' +
-                    '<button type="button" class="vas-vcuwdg-pgbtn vas-vcuwdg-pg-prev" aria-label="' + vcuEsc(msg('VAS_026_Prev', 'Previous')) + '"' + prevDis + '>' +
+                    '<button type="button" class="vas-vcuwdg-pgbtn vas-vcuwdg-pg-prev"' + mk('VAS_026_Prev') + ' aria-label="' + vcuEsc(msg('VAS_026_Prev', 'Previous')) + '"' + prevDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-vcuwdg-pager-label">' + pageNo + ' ' + msg('VAS_026_Of', 'of') + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-vcuwdg-pgbtn vas-vcuwdg-pg-next" aria-label="' + vcuEsc(msg('VAS_026_Next', 'Next')) + '"' + nextDis + '>' +
+                    '<span class="vas-vcuwdg-pager-label"' + mk('VAS_026_Of') + '>' + pageNo + ' ' + msg('VAS_026_Of', 'of') + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-vcuwdg-pgbtn vas-vcuwdg-pg-next"' + mk('VAS_026_Next') + ' aria-label="' + vcuEsc(msg('VAS_026_Next', 'Next')) + '"' + nextDis + '>' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                     '</button>' +
                 '</div>' +
@@ -319,6 +319,10 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + vcuEsc(keys) + '"' : ""; }
 
         function vcuFmt(amount, sym, precision) {
             // Browser culture + K/M/B (L/Cr only for Indian-numbering ISO) once the server sends CurIso;

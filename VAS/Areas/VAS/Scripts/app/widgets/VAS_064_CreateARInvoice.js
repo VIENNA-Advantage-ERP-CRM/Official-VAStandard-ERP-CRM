@@ -98,12 +98,12 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-cai-card" aria-label="' + escapeAttr(title) + '">' +
+                '<button type="button" class="vas-cai-card" data-msgkey="VAS_064_NewARInvoice" aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-cai-icon">' + iconSvg + '</span>' +
                 '<span class="vas-cai-title"></span>' +
                 '</button>'
             );
-            $btn.find(".vas-cai-title").text(title);
+            $btn.find(".vas-cai-title").text(title).attr("data-msgkey", "VAS_064_NewARInvoice");
 
             $btn.on("click", onTileClick);
             $root.append($btn);

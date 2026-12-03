@@ -275,9 +275,9 @@
                 '</div>'
             );
 
-            $card.find('.vas-239-title').text(title).attr('title', title);
-            $card.find('.vas-239-subtitle').text(subtitle).attr('title', subtitle);
-            $card.find('.vas-239-body').attr('aria-label', title);
+            $card.find('.vas-239-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_239_CurrencyWiseBalance');
+            $card.find('.vas-239-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_239_CurrencyWiseHint');
+            $card.find('.vas-239-body').attr('aria-label', title).attr('data-msgkey', 'VAS_239_CurrencyWiseBalance');
 
             $list = $card.find('.vas-239-list');
             $total = $card.find('.vas-239-totalwrap');
@@ -314,7 +314,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_239_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_239_CouldntLoad', "Couldn't load"), 'VAS_239_CouldntLoad');
                         return;
                     }
 
@@ -322,12 +322,12 @@
                        of the card's three columns have nothing to say. That is a
                        configuration state with its own message, not an empty list. */
                     if (data.NoAcctSchema) {
-                        renderState(label('VAS_239_NoAcctSchema', 'Accounting schema not configured'));
+                        renderState(label('VAS_239_NoAcctSchema', 'Accounting schema not configured'), 'VAS_239_NoAcctSchema');
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_239_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_239_CouldntLoad', "Couldn't load"), 'VAS_239_CouldntLoad');
                         return;
                     }
 
@@ -355,7 +355,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_239_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_239_CouldntLoad', "Couldn't load"), 'VAS_239_CouldntLoad');
                 }
             });
         }
@@ -375,9 +375,10 @@
         /* A load failure or a missing accounting schema takes the card over. Having no
            balance lines does NOT - that is handled inside the list, so the header and the
            column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-239-body').addClass('vas-239-hidden');
             $state.removeClass('vas-239-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         /* §Grid Data Rows header: transparent background, Medium, muted, with a divider
@@ -394,11 +395,11 @@
                 label('VAS_239_BaseSuffix', '(base)');
 
             $card.find('.vas-239-ghead').html(
-                '<span role="columnheader">' +
+                '<span role="columnheader"' + mk('VAS_239_Currency') + '>' +
                     escapeHtml(label('VAS_239_Currency', 'Currency')) + '</span>' +
-                '<span class="vas-239-num" role="columnheader">' +
+                '<span class="vas-239-num" role="columnheader"' + mk('VAS_239_Native') + '>' +
                     escapeHtml(label('VAS_239_Native', 'Native')) + '</span>' +
-                '<span class="vas-239-num" role="columnheader" title="' + escapeHtml(baseLabel) + '">' +
+                '<span class="vas-239-num" role="columnheader"' + mk('VAS_239_In', 'VAS_239_BaseSuffix') + ' title="' + escapeHtml(baseLabel) + '">' +
                     escapeHtml(baseLabel) + '</span>'
             );
         }
@@ -410,7 +411,7 @@
             if (!_rows || _rows.length === 0) {
                 /* No balance lines at all - said inside the list, with no fabricated
                    zero-currency row anywhere, and with nothing to page or total. */
-                $list.html('<div class="vas-239-empty">' +
+                $list.html('<div class="vas-239-empty"' + mk('VAS_239_NoBalanceData') + '>' +
                     escapeHtml(label('VAS_239_NoBalanceData', 'No bank balance data available')) + '</div>');
                 $total.empty();
                 $foot.empty();
@@ -450,7 +451,12 @@
 
             var baseCls = available ? amountClass(item.BaseBalance) : ' vas-239-nil';
 
-            return '<div class="vas-239-brow vas-239-row" role="row" ' +
+            var rowKeys = msgKeys('VAS_239_Accounts', 'VAS_239_Native',
+                available ? 'VAS_239_In' : 'VAS_239_RateUnavailable',
+                item.IsBaseCurrency === true ? 'VAS_239_BaseCurrencyNote' : '',
+                _asOf ? 'VAS_239_AsOf' : '');
+
+            return '<div class="vas-239-brow vas-239-row" role="row"' + mk(rowKeys) + ' ' +
                         'title="' + escapeHtml(rowTooltip(item)) + '">' +
                 '<div class="vas-239-cur" role="cell">' +
                     '<span class="vas-239-sym" aria-hidden="true">' + escapeHtml(symbol) + '</span>' +
@@ -459,7 +465,7 @@
                 '</div>' +
                 '<div class="vas-239-amt vas-239-num' + amountClass(item.NativeBalance) + '" role="cell" ' +
                         'title="' + escapeHtml(nativeFull) + '">' + escapeHtml(native) + '</div>' +
-                '<div class="vas-239-amt vas-239-num' + baseCls + '" role="cell" ' +
+                '<div class="vas-239-amt vas-239-num' + baseCls + '" role="cell"' + mk(available ? '' : 'VAS_239_RateUnavailable') + ' ' +
                         'title="' + escapeHtml(baseFull) + '">' + escapeHtml(base) + '</div>' +
             '</div>';
         }
@@ -516,11 +522,11 @@
 
             $total.html(
                 '<div class="vas-239-trow vas-239-row" role="row">' +
-                    '<span class="vas-239-tlabel" role="cell" title="' + escapeHtml(totalLabel) + '">' +
+                    '<span class="vas-239-tlabel" role="cell"' + mk('VAS_Total') + ' title="' + escapeHtml(totalLabel) + '">' +
                         escapeHtml(totalLabel) + '</span>' +
                     /* Empty by design - see the note above. */
                     '<span class="vas-239-num" role="cell"></span>' +
-                    '<span class="vas-239-tvalue vas-239-num' + cls + '" role="cell" ' +
+                    '<span class="vas-239-tvalue vas-239-num' + cls + '" role="cell"' + mk(_totalAvailable ? '' : 'VAS_239_TotalUnavailable') + ' ' +
                             'title="' + escapeHtml(full) + '">' + escapeHtml(value) + '</span>' +
                 '</div>'
             );
@@ -542,13 +548,13 @@
 
             $foot.html(
                 '<div class="vas-239-pager">' +
-                    '<span class="vas-239-pager-info">' + escapeHtml(showing) + '</span>' +
+                    '<span class="vas-239-pager-info"' + mk('VAS_239_Showing', 'VAS_239_Of') + '>' + escapeHtml(showing) + '</span>' +
                     '<div class="vas-239-pager-nav">' +
-                        '<button type="button" class="vas-239-pgbtn vas-239-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-239-pgbtn vas-239-pg-prev"' + mk('VAS_239_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_239_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-239-pager-label">' + _page + ' ' +
+                        '<span class="vas-239-pager-label"' + mk('VAS_239_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_239_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-239-pgbtn vas-239-pg-next" aria-label="' +
+                        '<button type="button" class="vas-239-pgbtn vas-239-pg-next"' + mk('VAS_239_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_239_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -729,6 +735,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

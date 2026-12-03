@@ -386,6 +386,9 @@
             return (fallback !== null && fallback !== undefined) ? fallback : key;
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+
         function isMissingMsg(text) {
             var t = String(text);
             return t.length > 1 && t.charAt(0) === "[" && t.charAt(t.length - 1) === "]";
@@ -545,6 +548,10 @@
             return flag ? msg("VAS_292_Yes", "Yes") : msg("VAS_292_No", "No");
         }
 
+        function yesNoKey(flag) {
+            return flag ? "VAS_292_Yes" : "VAS_292_No";
+        }
+
         /* ---------------------------------------------------------------- */
         /*  Document state                                                  */
         /* ---------------------------------------------------------------- */
@@ -581,7 +588,7 @@
             $root = $('<div class="' + CLS + 'root"></div>');
             $body = $('<div class="' + CLS + 'body"></div>');
             $emptyState = $('<div class="' + CLS + 'empty" style="display:none;"></div>');
-            $emptyState.text(msg("VAS_292_NoData", "No banking journal selected"));
+            $emptyState.text(msg("VAS_292_NoData", "No banking journal selected")).attr("data-msgkey", "VAS_292_NoData");
             $root.append($body).append($emptyState);
             createBusyIndicator();
             bindEvents();
@@ -902,11 +909,11 @@
             return $('<section class="' + CLS + 'sec"></section>').attr("data-sec", key);
         }
 
-        function sectionHeader(title, summary, $action) {
+        function sectionHeader(title, summary, $action, titleKey, summaryKey) {
             var $h = $('<div class="' + CLS + 'secHead"></div>');
-            $h.append($('<span class="' + CLS + 'secTitle"></span>').text(title).attr("title", title));
+            $h.append($('<span class="' + CLS + 'secTitle"></span>').text(title).attr("title", title).attr("data-msgkey", titleKey || null));
             var $right = $('<span class="' + CLS + 'secRight"></span>');
-            if (summary) $right.append($('<span class="' + CLS + 'secSum"></span>').text(summary).attr("title", summary));
+            if (summary) $right.append($('<span class="' + CLS + 'secSum"></span>').text(summary).attr("title", summary).attr("data-msgkey", summaryKey || null));
             if ($action) $right.append($action);
             $h.append($right);
             return $h;
@@ -914,32 +921,35 @@
 
         /* Section Header - action variant. Drawn disabled (not hidden) when the
            framework capability behind it is not available. */
-        function sectionAction(action, iconName, label, enabled) {
+        function sectionAction(action, iconName, label, enabled, labelKey) {
             var $b = $('<button type="button" class="' + CLS + 'secAction"></button>')
                 .attr("data-action", action)
                 .attr("title", label)
+                .attr("data-msgkey", labelKey || null)
                 .prop("disabled", !enabled);
             if (!enabled) $b.attr("aria-disabled", "true");
-            $b.append(icon(iconName)).append($('<span></span>').text(label));
+            $b.append(icon(iconName)).append($('<span></span>').text(label).attr("data-msgkey", labelKey || null));
             return $b;
         }
 
-        function cell(cls, text, title) {
-            return $('<span class="' + CLS + cls + '"></span>').text(text).attr("title", title || text);
+        function cell(cls, text, title, msgKey) {
+            return $('<span class="' + CLS + cls + '"></span>').text(text).attr("title", title || text).attr("data-msgkey", msgKey || null);
         }
 
-        function chip(text, tone) {
-            return $('<span class="' + CLS + 'chip ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text);
+        function chip(text, tone, msgKey) {
+            return $('<span class="' + CLS + 'chip ' + CLS + 'tone-' + tone + '"></span>').text(text).attr("title", text).attr("data-msgkey", msgKey || null);
         }
 
         /* Metric Grid cell (Detail Card variant): label, value, optional meta,
-           optional semantic tone on the value. */
-        function metric(label, value, meta, tone) {
+           optional semantic tone on the value. keys = { label, value, meta }:
+           the message keys behind those texts, when they come from one. */
+        function metric(label, value, meta, tone, keys) {
+            keys = keys || {};
             var $c = $('<div class="' + CLS + 'metric"></div>');
-            $c.append($('<div class="' + CLS + 'metricLabel"></div>').text(label));
+            $c.append($('<div class="' + CLS + 'metricLabel"></div>').text(label).attr("data-msgkey", keys.label || null));
             var v = (value === null || value === undefined || value === "") ? "—" : value;
-            $c.append($('<div class="' + CLS + 'metricValue' + (tone ? " " + CLS + "tx-" + tone : "") + '"></div>').text(v).attr("title", v));
-            if (meta) $c.append($('<div class="' + CLS + 'metricMeta"></div>').text(meta).attr("title", meta));
+            $c.append($('<div class="' + CLS + 'metricValue' + (tone ? " " + CLS + "tx-" + tone : "") + '"></div>').text(v).attr("title", v).attr("data-msgkey", (v === value && keys.value) || null));
+            if (meta) $c.append($('<div class="' + CLS + 'metricMeta"></div>').text(meta).attr("title", meta).attr("data-msgkey", keys.meta || null));
             return $c;
         }
 
@@ -953,14 +963,15 @@
 
         /* Compact List row: primary + optional meta on the left; a status pill
            OR a trailing value on the right. */
-        function row(label, value, meta, pill) {
+        function row(label, value, meta, pill, keys) {
+            keys = keys || {};
             var $r = $('<div class="' + CLS + 'row"></div>');
             var $left = $('<div class="' + CLS + 'rowLeft"></div>');
-            $left.append($('<div class="' + CLS + 'rowLabel"></div>').text(label).attr("title", label));
-            if (meta) $left.append($('<div class="' + CLS + 'rowMeta"></div>').text(meta).attr("title", meta));
+            $left.append($('<div class="' + CLS + 'rowLabel"></div>').text(label).attr("title", label).attr("data-msgkey", keys.label || null));
+            if (meta) $left.append($('<div class="' + CLS + 'rowMeta"></div>').text(meta).attr("title", meta).attr("data-msgkey", keys.meta || null));
             $r.append($left);
             if (pill) {
-                $r.append($('<span class="' + CLS + 'pill ' + CLS + 'tone-' + pill.tone + '"></span>').text(pill.label));
+                $r.append($('<span class="' + CLS + 'pill ' + CLS + 'tone-' + pill.tone + '"></span>').text(pill.label).attr("data-msgkey", pill.key || null));
             } else {
                 var v = (value === null || value === undefined || value === "") ? "—" : value;
                 $r.append($('<div class="' + CLS + 'rowValue"></div>').text(v).attr("title", v));
@@ -990,12 +1001,12 @@
                direction, and the line count as the qualifier. */
             var $emph = $('<div class="' + CLS + 'heroEmph"></div>');
             var $val = $('<div class="' + CLS + 'heroValueWrap"></div>');
-            $val.append($('<div class="' + CLS + 'heroLabel"></div>').text(msg("VAS_292_NetBankMovement", "Net bank movement")));
+            $val.append($('<div class="' + CLS + 'heroLabel"></div>').text(msg("VAS_292_NetBankMovement", "Net bank movement")).attr("data-msgkey", "VAS_292_NetBankMovement"));
             var movement = signedMoney(data.NetMovement, data.CurSymbol || data.CurISO, data.StdPrecision, data.CurISO);
             var moveTone = (+data.NetMovement || 0) < 0 ? "risk" : "success";
             $val.append($('<div class="' + CLS + 'heroValue ' + CLS + 'tx-' + moveTone + '"></div>').text(movement).attr("title", movement));
             $emph.append($val);
-            $emph.append($('<div class="' + CLS + 'heroQual"></div>').text(fmt(msg("VAS_292_LineCount", "{0} journal lines"), lineCount())));
+            $emph.append($('<div class="' + CLS + 'heroQual"></div>').text(fmt(msg("VAS_292_LineCount", "{0} journal lines"), lineCount())).attr("data-msgkey", "VAS_292_LineCount"));
             $hero.append($emph);
 
             /* Matching chip only (posting status is the audit rail's and the
@@ -1003,7 +1014,8 @@
                summary's). */
             var $chips = $('<div class="' + CLS + 'chips"></div>');
             var un = unmatchedCount();
-            $chips.append(chip(un === 0 ? msg("VAS_292_AllLinesMatched", "All lines matched") : fmt(msg("VAS_292_UnmatchedCount", "{0} unmatched"), un), un === 0 ? "success" : "warning"));
+            $chips.append(chip(un === 0 ? msg("VAS_292_AllLinesMatched", "All lines matched") : fmt(msg("VAS_292_UnmatchedCount", "{0} unmatched"), un), un === 0 ? "success" : "warning",
+                un === 0 ? "VAS_292_AllLinesMatched" : "VAS_292_UnmatchedCount"));
             $hero.append($chips);
 
             return $hero;
@@ -1019,17 +1031,20 @@
             if (un > 0) {
                 items.push(row(msg("VAS_292_UnmatchedLines", "Unmatched journal lines"), "",
                     fmt(msg("VAS_292_UnmatchedLinesMeta", "{0} journal line(s) are not matched"), un),
-                    { label: msg("VAS_292_Review", "Review"), tone: "warning" }));
+                    { label: msg("VAS_292_Review", "Review"), tone: "warning", key: "VAS_292_Review" },
+                    { label: "VAS_292_UnmatchedLines", meta: "VAS_292_UnmatchedLinesMeta" }));
             }
             if (isCompletedOrClosed() && !isPosted()) {
                 items.push(row(msg("VAS_292_CompletedNotPosted", "Completed but not posted"), "",
                     msg("VAS_292_CompletedNotPostedMeta", "Completed Banking Journal is not posted"),
-                    { label: msg("VAS_292_Review", "Review"), tone: "warning" }));
+                    { label: msg("VAS_292_Review", "Review"), tone: "warning", key: "VAS_292_Review" },
+                    { label: "VAS_292_CompletedNotPosted", meta: "VAS_292_CompletedNotPostedMeta" }));
             }
             if (!items.length) return null;
 
             var $sec = section("exceptions");
-            $sec.append(sectionHeader(msg("VAS_292_Exceptions", "Exceptions"), fmt(msg("VAS_292_OpenCount", "{0} open"), items.length), null));
+            $sec.append(sectionHeader(msg("VAS_292_Exceptions", "Exceptions"), fmt(msg("VAS_292_OpenCount", "{0} open"), items.length), null,
+                "VAS_292_Exceptions", "VAS_292_OpenCount"));
             var $list = $('<div class="' + CLS + 'list"></div>');
             for (var i = 0; i < items.length; i++) $list.append(items[i]);
             $sec.append($list);
@@ -1046,19 +1061,20 @@
         function renderBankAccount() {
             var $sec = section("bank");
             $sec.append(sectionHeader(msg("VAS_292_BankAccount", "Bank account"), "",
-                sectionAction("view-account", "external", msg("VAS_292_ViewAccount", "View account"), canViewAccount())));
+                sectionAction("view-account", "external", msg("VAS_292_ViewAccount", "View account"), canViewAccount(), "VAS_292_ViewAccount"),
+                "VAS_292_BankAccount"));
 
             var $card = detailCard();
-            $card.grid.append(metric(msg("VAS_292_Bank", "Bank"), data.BankName, joinBits([data.SwiftCode, data.RoutingNo])));
+            $card.grid.append(metric(msg("VAS_292_Bank", "Bank"), data.BankName, joinBits([data.SwiftCode, data.RoutingNo]), undefined, { label: "VAS_292_Bank" }));
             /* Full account number, by explicit request - not masked. */
             $card.grid.append(metric(msg("VAS_292_Account", "Account"), data.BankAccountName || data.AccountNo,
-                data.BankAccountName ? data.AccountNo : ""));
+                data.BankAccountName ? data.AccountNo : "", undefined, { label: "VAS_292_Account" }));
             var curText = data.CurISO ? (data.CurISO + (data.CurSymbol && data.CurSymbol !== data.CurISO ? " (" + data.CurSymbol + ")" : "")) : "";
-            $card.grid.append(metric(msg("VAS_292_Currency", "Currency"), curText, ""));
-            $card.grid.append(metric(msg("VAS_292_CurrentBalance", "Current balance"), money(data.CurrentBalance), ""));
+            $card.grid.append(metric(msg("VAS_292_Currency", "Currency"), curText, "", undefined, { label: "VAS_292_Currency" }));
+            $card.grid.append(metric(msg("VAS_292_CurrentBalance", "Current balance"), money(data.CurrentBalance), "", undefined, { label: "VAS_292_CurrentBalance" }));
             var unmatchedBal = +data.UnMatchedBalance || 0;
-            $card.grid.append(metric(msg("VAS_292_UnmatchedBalance", "Unmatched balance"), money(unmatchedBal), "", unmatchedBal ? "warning" : ""));
-            $card.grid.append(metric(msg("VAS_292_AccountType", "Account type"), data.BankAccountTypeName || data.BankAccountType, ""));
+            $card.grid.append(metric(msg("VAS_292_UnmatchedBalance", "Unmatched balance"), money(unmatchedBal), "", unmatchedBal ? "warning" : "", { label: "VAS_292_UnmatchedBalance" }));
+            $card.grid.append(metric(msg("VAS_292_AccountType", "Account type"), data.BankAccountTypeName || data.BankAccountType, "", undefined, { label: "VAS_292_AccountType" }));
             $sec.append($card);
             return $sec;
         }
@@ -1068,20 +1084,27 @@
         function renderBalances() {
             var $sec = section("balances");
             $sec.append(sectionHeader(msg("VAS_292_BalanceSummary", "Balance summary"),
-                joinBits([data.CurISO, fmt(msg("VAS_292_LinesShort", "{0} lines"), lineCount())]), null));
+                joinBits([data.CurISO, fmt(msg("VAS_292_LinesShort", "{0} lines"), lineCount())]), null,
+                "VAS_292_BalanceSummary", "VAS_292_LinesShort"));
 
             var $card = detailCard();
-            $card.grid.append(metric(msg("VAS_292_BeginningBalance", "Beginning balance"), money(data.BeginningBalance), msg("VAS_292_BeforeActivity", "Before journal activity")));
-            $card.grid.append(metric(msg("VAS_292_EndingBalance", "Ending balance"), money(data.EndingBalance), msg("VAS_292_StatementEnding", "Statement ending balance")));
-            $card.grid.append(metric(msg("VAS_292_Inflow", "Inflow"), money(data.InflowAmount), msg("VAS_292_InflowMeta", "Positive statement lines"), "success"));
-            $card.grid.append(metric(msg("VAS_292_Outflow", "Outflow"), money(data.OutflowAmount), msg("VAS_292_OutflowMeta", "Negative statement lines"), "risk"));
+            $card.grid.append(metric(msg("VAS_292_BeginningBalance", "Beginning balance"), money(data.BeginningBalance), msg("VAS_292_BeforeActivity", "Before journal activity"), undefined,
+                { label: "VAS_292_BeginningBalance", meta: "VAS_292_BeforeActivity" }));
+            $card.grid.append(metric(msg("VAS_292_EndingBalance", "Ending balance"), money(data.EndingBalance), msg("VAS_292_StatementEnding", "Statement ending balance"), undefined,
+                { label: "VAS_292_EndingBalance", meta: "VAS_292_StatementEnding" }));
+            $card.grid.append(metric(msg("VAS_292_Inflow", "Inflow"), money(data.InflowAmount), msg("VAS_292_InflowMeta", "Positive statement lines"), "success",
+                { label: "VAS_292_Inflow", meta: "VAS_292_InflowMeta" }));
+            $card.grid.append(metric(msg("VAS_292_Outflow", "Outflow"), money(data.OutflowAmount), msg("VAS_292_OutflowMeta", "Negative statement lines"), "risk",
+                { label: "VAS_292_Outflow", meta: "VAS_292_OutflowMeta" }));
             /* Interest rides as the charges cell's meta so the grid keeps an even
                cell count; it is left out when there is none. */
             var interest = (+data.InterestAmount || 0) !== 0 ? fmt(msg("VAS_292_InterestMeta", "Interest {0}"), money(data.InterestAmount)) : "";
-            $card.grid.append(metric(msg("VAS_292_Charges", "Charges"), money(data.ChargeAmount), interest));
+            $card.grid.append(metric(msg("VAS_292_Charges", "Charges"), money(data.ChargeAmount), interest, undefined,
+                { label: "VAS_292_Charges", meta: "VAS_292_InterestMeta" }));
             $card.grid.append(metric(msg("VAS_292_Difference", "Difference"), money(data.StatementDifference),
                 isBalanced() ? msg("VAS_292_Balanced", "Balanced") : msg("VAS_292_RequiresReview", "Requires review"),
-                isBalanced() ? "" : "risk"));
+                isBalanced() ? "" : "risk",
+                { label: "VAS_292_Difference", meta: isBalanced() ? "VAS_292_Balanced" : "VAS_292_RequiresReview" }));
             $sec.append($card);
             return $sec;
         }
@@ -1090,23 +1113,26 @@
 
         function renderDetails() {
             var $sec = section("details");
-            $sec.append(sectionHeader(msg("VAS_292_JournalDetails", "Journal details"), "", null));
+            $sec.append(sectionHeader(msg("VAS_292_JournalDetails", "Journal details"), "", null, "VAS_292_JournalDetails"));
 
             /* Six cells, two per row: Name | Statement date, Document status |
                Processed, Approved | Journal type. The description, being free
                text, takes a full-width cell of its own beneath and is hidden
                when blank. */
             var $card = detailCard();
-            $card.grid.append(metric(msg("VAS_292_Name", "Name"), data.Name, ""));
-            $card.grid.append(metric(msg("VAS_292_StatementDate", "Statement date"), fmtDate(data.StatementDate), ""));
-            $card.grid.append(metric(msg("VAS_292_DocumentStatus", "Document status"), data.DocStatusName || data.DocStatus, ""));
-            $card.grid.append(metric(msg("VAS_292_Processed", "Processed"), yesNo(data.Processed), ""));
-            $card.grid.append(metric(msg("VAS_292_Approved", "Approved"), yesNo(data.IsApproved), ""));
+            $card.grid.append(metric(msg("VAS_292_Name", "Name"), data.Name, "", undefined, { label: "VAS_292_Name" }));
+            $card.grid.append(metric(msg("VAS_292_StatementDate", "Statement date"), fmtDate(data.StatementDate), "", undefined, { label: "VAS_292_StatementDate" }));
+            $card.grid.append(metric(msg("VAS_292_DocumentStatus", "Document status"), data.DocStatusName || data.DocStatus, "", undefined, { label: "VAS_292_DocumentStatus" }));
+            $card.grid.append(metric(msg("VAS_292_Processed", "Processed"), yesNo(data.Processed), "", undefined,
+                { label: "VAS_292_Processed", value: yesNoKey(data.Processed) }));
+            $card.grid.append(metric(msg("VAS_292_Approved", "Approved"), yesNo(data.IsApproved), "", undefined,
+                { label: "VAS_292_Approved", value: yesNoKey(data.IsApproved) }));
             $card.grid.append(metric(msg("VAS_292_JournalType", "Journal type"),
-                data.IsManual ? msg("VAS_292_Manual", "Manual") : msg("VAS_292_ImportedSystem", "Imported / system"), ""));
+                data.IsManual ? msg("VAS_292_Manual", "Manual") : msg("VAS_292_ImportedSystem", "Imported / system"), "", undefined,
+                { label: "VAS_292_JournalType", value: data.IsManual ? "VAS_292_Manual" : "VAS_292_ImportedSystem" }));
             if (data.Description) {
                 var $desc = $('<div class="' + CLS + 'metric ' + CLS + 'metricWide"></div>');
-                $desc.append($('<div class="' + CLS + 'metricLabel"></div>').text(msg("VAS_292_Description", "Description")));
+                $desc.append($('<div class="' + CLS + 'metricLabel"></div>').text(msg("VAS_292_Description", "Description")).attr("data-msgkey", "VAS_292_Description"));
                 $desc.append($('<div class="' + CLS + 'metricText"></div>').text(data.Description).attr("title", data.Description));
                 $card.grid.append($desc);
             }
@@ -1154,10 +1180,11 @@
             $sec.append(sectionHeader(
                 msg("VAS_292_JournalLines", "Journal lines"),
                 total ? fmt(msg("VAS_292_MatchedSummary", "{0} matched · {1} unmatched"), +data.MatchedCount || 0, unmatchedCount()) : "",
-                sectionAction("view-lines", "list", msg("VAS_292_ViewAllLines", "View all lines"), canViewLines())));
+                sectionAction("view-lines", "list", msg("VAS_292_ViewAllLines", "View all lines"), canViewLines(), "VAS_292_ViewAllLines"),
+                "VAS_292_JournalLines", total ? "VAS_292_MatchedSummary" : null));
 
             if (!total) {
-                $sec.append($('<div class="' + CLS + 'secEmpty"></div>').text(msg("VAS_292_NoLines", "No lines on this journal yet.")));
+                $sec.append($('<div class="' + CLS + 'secEmpty"></div>').text(msg("VAS_292_NoLines", "No lines on this journal yet.")).attr("data-msgkey", "VAS_292_NoLines"));
                 return $sec;
             }
 
@@ -1172,7 +1199,7 @@
             if (rows) {
                 if (!rows.length) {
                     /* The filter matches nothing on this statement. */
-                    $stack.append($('<div class="' + CLS + 'txnEmpty"></div>').text(msg("VAS_292_NoLinesInCategory", "No journal lines in this category.")));
+                    $stack.append($('<div class="' + CLS + 'txnEmpty"></div>').text(msg("VAS_292_NoLinesInCategory", "No journal lines in this category.")).attr("data-msgkey", "VAS_292_NoLinesInCategory"));
                 }
                 for (var i = 0; i < rows.length; i++) {
                     $stack.append(lineCard(rows[i]));
@@ -1196,20 +1223,21 @@
         function lineToolbar() {
             var $bar = $('<div class="' + CLS + 'txnToolbar"></div>');
             var $filters = $('<div class="' + CLS + 'txnFilters"></div>');
-            $filters.append(filterChip(LINE_KIND_ALL, msg("VAS_292_All", "All"), lineCountFor(LINE_KIND_ALL)));
-            $filters.append(filterChip(LINE_KIND_RECEIPT, msg("VAS_292_Receipts", "Receipts"), lineCountFor(LINE_KIND_RECEIPT)));
-            $filters.append(filterChip(LINE_KIND_PAYMENT, msg("VAS_292_PaymentsCharges", "Payments / Charges"), lineCountFor(LINE_KIND_PAYMENT)));
+            $filters.append(filterChip(LINE_KIND_ALL, msg("VAS_292_All", "All"), lineCountFor(LINE_KIND_ALL), "VAS_292_All"));
+            $filters.append(filterChip(LINE_KIND_RECEIPT, msg("VAS_292_Receipts", "Receipts"), lineCountFor(LINE_KIND_RECEIPT), "VAS_292_Receipts"));
+            $filters.append(filterChip(LINE_KIND_PAYMENT, msg("VAS_292_PaymentsCharges", "Payments / Charges"), lineCountFor(LINE_KIND_PAYMENT), "VAS_292_PaymentsCharges"));
             $bar.append($filters);
             return $bar;
         }
 
-        function filterChip(kind, label, count) {
+        function filterChip(kind, label, count, labelKey) {
             var text = label + " " + count;
             var $b = $('<button type="button" class="' + CLS + 'filterBtn' + (kind === linesKind ? " " + CLS + "isActive" : "") + '"></button>')
                 .attr("data-action", "lines-filter")
                 .attr("data-kind", kind)
                 .attr("aria-pressed", kind === linesKind ? "true" : "false")
                 .attr("title", text)
+                .attr("data-msgkey", labelKey || null)
                 .text(text);
             return $b;
         }
@@ -1221,8 +1249,13 @@
             return (+line.StmtAmt || 0) >= 0 ? msg("VAS_292_Receipt", "Receipt") : msg("VAS_292_Payment", "Payment");
         }
 
-        function pill(label, tone) {
-            return $('<span class="' + CLS + 'pill ' + CLS + 'tone-' + tone + '"></span>').text(label).attr("title", label);
+        function lineKindKey(line) {
+            if (+line.C_Charge_ID > 0 && !(+line.C_Payment_ID > 0)) return "VAS_292_BankCharge";
+            return (+line.StmtAmt || 0) >= 0 ? "VAS_292_Receipt" : "VAS_292_Payment";
+        }
+
+        function pill(label, tone, msgKey) {
+            return $('<span class="' + CLS + 'pill ' + CLS + 'tone-' + tone + '"></span>').text(label).attr("title", label).attr("data-msgkey", msgKey || null);
         }
 
         /* "Debit accounts → credit accounts" of the line's Actual posting, or ""
@@ -1248,13 +1281,14 @@
                 .attr("data-action", "line-toggle")
                 .attr("data-line", id)
                 .attr("aria-expanded", isOpen ? "true" : "false")
-                .attr("title", isOpen ? msg("VAS_292_HideDetails", "Hide details") : msg("VAS_292_ShowDetails", "Show details"));
+                .attr("title", isOpen ? msg("VAS_292_HideDetails", "Hide details") : msg("VAS_292_ShowDetails", "Show details"))
+                .attr("data-msgkey", isOpen ? "VAS_292_HideDetails" : "VAS_292_ShowDetails");
 
             var $left = $('<div class="' + CLS + 'txnLeft"></div>');
             var $top = $('<div class="' + CLS + 'txnTop"></div>');
-            $top.append($('<span class="' + CLS + 'txnKind"></span>').text(lineKindLabel(line)));
+            $top.append($('<span class="' + CLS + 'txnKind"></span>').text(lineKindLabel(line)).attr("data-msgkey", lineKindKey(line)));
             var lineMeta = joinBits([fmt(msg("VAS_292_LineNo", "Line {0}"), line.Line), fmtDate(line.StatementLineDate)]);
-            $top.append($('<span class="' + CLS + 'txnLine"></span>').text(lineMeta).attr("title", lineMeta));
+            $top.append($('<span class="' + CLS + 'txnLine"></span>').text(lineMeta).attr("title", lineMeta).attr("data-msgkey", "VAS_292_LineNo"));
             $left.append($top);
             var party = line.BPartnerName || line.ChargeName || line.Description || "—";
             $left.append($('<div class="' + CLS + 'txnParty"></div>').text(party).attr("title", party));
@@ -1271,7 +1305,8 @@
             $amt.append($('<span class="' + CLS + 'txnChevron"></span>').append(icon("chevron")));
             $right.append($amt);
             var $statuses = $('<div class="' + CLS + 'txnStatuses"></div>');
-            $statuses.append(pill(line.IsMatched ? msg("VAS_292_Matched", "Matched") : msg("VAS_292_Unmatched", "Unmatched"), line.IsMatched ? "success" : "warning"));
+            $statuses.append(pill(line.IsMatched ? msg("VAS_292_Matched", "Matched") : msg("VAS_292_Unmatched", "Unmatched"), line.IsMatched ? "success" : "warning",
+                line.IsMatched ? "VAS_292_Matched" : "VAS_292_Unmatched"));
             $right.append($statuses);
             $head.append($right);
             $card.append($head);
@@ -1288,38 +1323,40 @@
                  Payment method   | Contra type
                  Voucher no.      | Difference type            */
             var cells = [];
-            cells.push([msg("VAS_292_AccountingDate", "Accounting date"), fmtDate(line.DateAcct)]);
-            cells.push([msg("VAS_292_StatementLineDate", "Statement line date"), fmtDate(line.StatementLineDate)]);
-            cells.push([msg("VAS_292_VoucherType", "Voucher type"), line.VoucherTypeName]);
+            cells.push([msg("VAS_292_AccountingDate", "Accounting date"), fmtDate(line.DateAcct), "VAS_292_AccountingDate"]);
+            cells.push([msg("VAS_292_StatementLineDate", "Statement line date"), fmtDate(line.StatementLineDate), "VAS_292_StatementLineDate"]);
+            cells.push([msg("VAS_292_VoucherType", "Voucher type"), line.VoucherTypeName, "VAS_292_VoucherType"]);
             /* Payment / receipt reference is a link into the payment when the
                matching window resolved; plain text otherwise. */
             if (line.PaymentDocumentNo) {
                 cells.push([line.IsReceipt ? msg("VAS_292_ReceiptReference", "Receipt reference") : msg("VAS_292_PaymentReference", "Payment reference"),
-                    canZoomPayment(line) ? linkValue("line-payment", id, line.PaymentDocumentNo) : line.PaymentDocumentNo]);
+                    canZoomPayment(line) ? linkValue("line-payment", id, line.PaymentDocumentNo) : line.PaymentDocumentNo,
+                    line.IsReceipt ? "VAS_292_ReceiptReference" : "VAS_292_PaymentReference"]);
             }
-            cells.push([msg("VAS_292_Charge", "Charge"), line.ChargeName]);
-            cells.push([msg("VAS_292_Tax", "Tax"), joinBits([line.TaxName, (+line.TaxAmt || 0) !== 0 ? amount(line.TaxAmt) : ""])]);
+            cells.push([msg("VAS_292_Charge", "Charge"), line.ChargeName, "VAS_292_Charge"]);
+            cells.push([msg("VAS_292_Tax", "Tax"), joinBits([line.TaxName, (+line.TaxAmt || 0) !== 0 ? amount(line.TaxAmt) : ""]), "VAS_292_Tax"]);
             /* Cash line the bank line settles - only when there is one. */
             if (+line.C_CashLine_ID > 0) {
                 var cashText = joinBits([line.CashDocumentNo || line.CashName, line.CashLineNo ? fmt(msg("VAS_292_LineNo", "Line {0}"), line.CashLineNo) : ""]);
-                cells.push([msg("VAS_292_CashJournal", "Cash journal"), canZoomCash(line) ? linkValue("line-cash", id, cashText) : cashText]);
-                cells.push([msg("VAS_292_CashBook", "Cash book"), joinBits([line.CashBookName, line.CashLineAmt ? amount(line.CashLineAmt) : ""])]);
+                var cashKey = line.CashLineNo ? "VAS_292_LineNo" : null;
+                cells.push([msg("VAS_292_CashJournal", "Cash journal"), canZoomCash(line) ? linkValue("line-cash", id, cashText, cashKey) : cashText, "VAS_292_CashJournal", cashKey]);
+                cells.push([msg("VAS_292_CashBook", "Cash book"), joinBits([line.CashBookName, line.CashLineAmt ? amount(line.CashLineAmt) : ""]), "VAS_292_CashBook"]);
             }
             /* VA009 payment method (line's, else payment's), tender type as fallback
                - the server already resolved that chain. */
-            cells.push([msg("VAS_292_PaymentMethod", "Payment method"), line.PaymentMethodName || line.TenderTypeName || line.TenderType]);
-            cells.push([msg("VAS_292_ContraType", "Contra type"), line.ContraTypeName]);
-            cells.push([msg("VAS_292_VoucherNo", "Voucher no."), line.VoucherNo]);
-            cells.push([msg("VAS_292_DifferenceType", "Difference type"), line.DifferenceTypeName]);
+            cells.push([msg("VAS_292_PaymentMethod", "Payment method"), line.PaymentMethodName || line.TenderTypeName || line.TenderType, "VAS_292_PaymentMethod"]);
+            cells.push([msg("VAS_292_ContraType", "Contra type"), line.ContraTypeName, "VAS_292_ContraType"]);
+            cells.push([msg("VAS_292_VoucherNo", "Voucher no."), line.VoucherNo, "VAS_292_VoucherNo"]);
+            cells.push([msg("VAS_292_DifferenceType", "Difference type"), line.DifferenceTypeName, "VAS_292_DifferenceType"]);
             for (var c = 0; c < cells.length; c++) {
-                if (hasValue(cells[c][1])) $grid.append(detailCell(cells[c][0], cells[c][1]));
+                if (hasValue(cells[c][1])) $grid.append(detailCell(cells[c][0], cells[c][1], false, cells[c][2], cells[c][3]));
             }
             var acct = lineAccountingText(line);
-            if (acct) $grid.append(detailCell(msg("VAS_292_AccountingImpact", "Accounting impact"), acct, true));
+            if (acct) $grid.append(detailCell(msg("VAS_292_AccountingImpact", "Accounting impact"), acct, true, "VAS_292_AccountingImpact"));
             $detail.append($grid);
 
             var $desc = $('<div class="' + CLS + 'txnDescription"></div>');
-            $desc.append(detailCell(msg("VAS_292_Description", "Description"), line.Description));
+            $desc.append(detailCell(msg("VAS_292_Description", "Description"), line.Description, false, "VAS_292_Description"));
             $detail.append($desc);
             $card.append($detail);
 
@@ -1336,14 +1373,14 @@
 
         /* Label + value pair of the card detail; the value may be text or an
            element (a link). A blank value reads as an em dash. */
-        function detailCell(label, value, wide) {
+        function detailCell(label, value, wide, labelKey, valueKey) {
             var $c = $('<div class="' + CLS + 'txnCell' + (wide ? " " + CLS + "txnWide" : "") + '"></div>');
-            $c.append($('<div class="' + CLS + 'txnLabel"></div>').text(label));
+            $c.append($('<div class="' + CLS + 'txnLabel"></div>').text(label).attr("data-msgkey", labelKey || null));
             var $v = $('<div class="' + CLS + 'txnValue"></div>');
             if (value && typeof value === "object" && value.jquery) $v.append(value);
             else {
                 var t = (value === null || value === undefined || value === "") ? "—" : String(value);
-                $v.text(t).attr("title", t);
+                $v.text(t).attr("title", t).attr("data-msgkey", (t !== "—" && valueKey) || null);
             }
             $c.append($v);
             return $c;
@@ -1351,12 +1388,13 @@
 
         /* A detail value drawn as an inline link (a real <button>) that zooms to
            the referenced record. */
-        function linkValue(action, lineId, text) {
+        function linkValue(action, lineId, text, msgKey) {
             var t = (text === null || text === undefined || text === "") ? "—" : String(text);
             return $('<button type="button" class="' + CLS + 'txnLinkValue"></button>')
                 .attr("data-action", action)
                 .attr("data-line", lineId)
                 .attr("title", t)
+                .attr("data-msgkey", msgKey || null)
                 .text(t);
         }
 
@@ -1419,23 +1457,25 @@
                dragged out of the pair and "1–20" would read "20–1". The wording
                around it stays prose and lays itself out in the UI direction. */
             var showing = msg("VAS_292_Showing", "Showing") + " " + ltrToken(from + "–" + to) + " " + of + " " + total;
-            $p.append($('<span class="' + CLS + 'pgInfo"></span>').text(showing).attr("title", showing));
+            $p.append($('<span class="' + CLS + 'pgInfo"></span>').text(showing).attr("title", showing).attr("data-msgkey", "VAS_292_Showing, VAS_292_Of"));
 
             var $nav = $('<div class="' + CLS + 'pgNav"></div>');
             var $prev = $('<button type="button" class="' + CLS + 'pgBtn"></button>')
                 .attr("data-action", prevAction)
                 .attr("title", msg("VAS_292_Previous", "Previous page"))
                 .attr("aria-label", msg("VAS_292_Previous", "Previous page"))
+                .attr("data-msgkey", "VAS_292_Previous")
                 .prop("disabled", page <= 0);
             $prev.append(icon("prev"));
             var $next = $('<button type="button" class="' + CLS + 'pgBtn"></button>')
                 .attr("data-action", nextAction)
                 .attr("title", msg("VAS_292_Next", "Next page"))
                 .attr("aria-label", msg("VAS_292_Next", "Next page"))
+                .attr("data-msgkey", "VAS_292_Next")
                 .prop("disabled", page >= pageCount - 1);
             $next.append(icon("next"));
             $nav.append($prev);
-            $nav.append($('<span class="' + CLS + 'pgLabel"></span>').text((page + 1) + " " + of + " " + pageCount));
+            $nav.append($('<span class="' + CLS + 'pgLabel"></span>').text((page + 1) + " " + of + " " + pageCount).attr("data-msgkey", "VAS_292_Of"));
             $nav.append($next);
             $p.append($nav);
             return $p;
@@ -1538,7 +1578,8 @@
             $card.toggleClass(CLS + "isOpen", open);
             $card.children("." + CLS + "txnHead")
                 .attr("aria-expanded", open ? "true" : "false")
-                .attr("title", open ? msg("VAS_292_HideDetails", "Hide details") : msg("VAS_292_ShowDetails", "Show details"));
+                .attr("title", open ? msg("VAS_292_HideDetails", "Hide details") : msg("VAS_292_ShowDetails", "Show details"))
+                .attr("data-msgkey", open ? "VAS_292_HideDetails" : "VAS_292_ShowDetails");
         }
 
         /* Accounting impact - metric grid + account data grid, paged --------- */
@@ -1560,23 +1601,28 @@
             if (!isPosted() && !isCompletedOrClosed()) return null;
 
             var postedText = isPosted() ? msg("VAS_292_Posted", "Posted") : msg("VAS_292_Unposted", "Unposted");
+            var postedKey = isPosted() ? "VAS_292_Posted" : "VAS_292_Unposted";
             var $sec = section("accounting");
             /* Title only - the posting status sits in the metric grid below. */
-            $sec.append(sectionHeader(msg("VAS_292_AccountingImpact", "Accounting impact"), "", null));
+            $sec.append(sectionHeader(msg("VAS_292_AccountingImpact", "Accounting impact"), "", null, "VAS_292_AccountingImpact"));
 
             if (!hasFacts()) {
-                $sec.append($('<div class="' + CLS + 'secEmpty"></div>').text(msg("VAS_292_NoEntries", "No accounting entries posted yet.")));
+                $sec.append($('<div class="' + CLS + 'secEmpty"></div>').text(msg("VAS_292_NoEntries", "No accounting entries posted yet.")).attr("data-msgkey", "VAS_292_NoEntries"));
                 return $sec;
             }
 
             var entries = fmt(msg("VAS_292_EntryCount", "{0} accounting entries"), +data.EntryCount || 0);
             var $card = detailCard();
-            $card.grid.append(metric(msg("VAS_292_TotalDebit", "Total debit"), money(data.TotalDebit), entries));
-            $card.grid.append(metric(msg("VAS_292_TotalCredit", "Total credit"), money(data.TotalCredit), entries));
+            $card.grid.append(metric(msg("VAS_292_TotalDebit", "Total debit"), money(data.TotalDebit), entries, undefined,
+                { label: "VAS_292_TotalDebit", meta: "VAS_292_EntryCount" }));
+            $card.grid.append(metric(msg("VAS_292_TotalCredit", "Total credit"), money(data.TotalCredit), entries, undefined,
+                { label: "VAS_292_TotalCredit", meta: "VAS_292_EntryCount" }));
             $card.grid.append(metric(msg("VAS_292_Difference", "Difference"), money((+data.TotalDebit || 0) - (+data.TotalCredit || 0)),
                 isPostingBalanced() ? msg("VAS_292_Balanced", "Balanced") : msg("VAS_292_PostingImbalance", "Posting imbalance"),
-                isPostingBalanced() ? "" : "risk"));
-            $card.grid.append(metric(msg("VAS_292_PostingStatus", "Posting status"), postedText, ""));
+                isPostingBalanced() ? "" : "risk",
+                { label: "VAS_292_Difference", meta: isPostingBalanced() ? "VAS_292_Balanced" : "VAS_292_PostingImbalance" }));
+            $card.grid.append(metric(msg("VAS_292_PostingStatus", "Posting status"), postedText, "", undefined,
+                { label: "VAS_292_PostingStatus", value: postedKey }));
             $sec.append($card);
 
             if (!accountCount()) return $sec;   // never an empty account grid
@@ -1588,9 +1634,9 @@
             var $grid = $('<div class="' + CLS + 'dg ' + CLS + 'dgAccounts"></div>');
             var $head = $('<div class="' + CLS + 'dgHead"></div>');
             $head.append($('<span aria-hidden="true"></span>'));
-            $head.append(cell("dgH", msg("VAS_292_Account", "Account")));
-            $head.append(cell("dgH " + CLS + "right", msg("VAS_292_Debit", "Debit")));
-            $head.append(cell("dgH " + CLS + "right", msg("VAS_292_Credit", "Credit")));
+            $head.append(cell("dgH", msg("VAS_292_Account", "Account"), null, "VAS_292_Account"));
+            $head.append(cell("dgH " + CLS + "right", msg("VAS_292_Debit", "Debit"), null, "VAS_292_Debit"));
+            $head.append(cell("dgH " + CLS + "right", msg("VAS_292_Credit", "Credit"), null, "VAS_292_Credit"));
             $grid.append($head);
 
             var accounts = currentAccounts();
@@ -1665,7 +1711,8 @@
             var $r = $('<div class="' + CLS + 'dgRow' + (isLast ? " " + CLS + "last" : "") + '"></div>');
 
             var $ic = $('<span class="' + CLS + 'dgIcon ' + CLS + 'is-' + side + '"></span>')
-                .attr("title", side === "inflow" ? msg("VAS_292_NetDebit", "Net debit") : (side === "outflow" ? msg("VAS_292_NetCredit", "Net credit") : ""));
+                .attr("title", side === "inflow" ? msg("VAS_292_NetDebit", "Net debit") : (side === "outflow" ? msg("VAS_292_NetCredit", "Net credit") : ""))
+                .attr("data-msgkey", side === "inflow" ? "VAS_292_NetDebit" : (side === "outflow" ? "VAS_292_NetCredit" : null));
             $ic.append(icon(side));
             $r.append($ic);
 
@@ -1739,6 +1786,7 @@
 
             steps.push({
                 title: msg("VAS_292_Drafted", "Drafted"),
+                titleKey: "VAS_292_Drafted",
                 meta: joinBits([data.CreatedByName, fmtStamp(data.Created)]),
                 state: "done"
             });
@@ -1746,11 +1794,11 @@
             var prep = findDocActivity("PR");
             var moved = data.DocStatus === "IP" || isCompletedOrClosed();
             if (prep && prep.WFState === "CC") {
-                steps.push({ title: msg("VAS_292_InProgress", "In progress"), meta: joinBits([prep.ActorName, fmtStamp(prep.Updated)]), state: "done" });
+                steps.push({ title: msg("VAS_292_InProgress", "In progress"), titleKey: "VAS_292_InProgress", meta: joinBits([prep.ActorName, fmtStamp(prep.Updated)]), state: "done" });
             } else if (moved) {
-                steps.push({ title: msg("VAS_292_InProgress", "In progress"), meta: data.DocStatus === "IP" ? joinBits([data.UpdatedByName, fmtStamp(data.Updated)]) : "", state: "done" });
+                steps.push({ title: msg("VAS_292_InProgress", "In progress"), titleKey: "VAS_292_InProgress", meta: data.DocStatus === "IP" ? joinBits([data.UpdatedByName, fmtStamp(data.Updated)]) : "", state: "done" });
             } else {
-                steps.push({ title: msg("VAS_292_InProgress", "In progress"), meta: data.DocStatusName || "", state: isReversedOrVoided() ? "pending" : "active" });
+                steps.push({ title: msg("VAS_292_InProgress", "In progress"), titleKey: "VAS_292_InProgress", meta: data.DocStatusName || "", state: isReversedOrVoided() ? "pending" : "active" });
             }
 
             var appr = findApprovalActivity();
@@ -1758,14 +1806,15 @@
                 var st = wfStepState(appr);
                 steps.push({
                     title: msg("VAS_292_Approved", "Approved"),
+                    titleKey: "VAS_292_Approved",
                     meta: joinBits([appr.NodeName, appr.ActorName, fmtStamp(st === "done" ? (appr.Updated || appr.Created) : appr.Created), st === "done" ? "" : appr.WFStateName]),
                     state: st
                 });
             } else if (data.IsApproved) {
-                steps.push({ title: msg("VAS_292_Approved", "Approved"), meta: joinBits([data.UpdatedByName, fmtStamp(data.Updated)]), state: "done" });
+                steps.push({ title: msg("VAS_292_Approved", "Approved"), titleKey: "VAS_292_Approved", meta: joinBits([data.UpdatedByName, fmtStamp(data.Updated)]), state: "done" });
             } else if (!isCompletedOrClosed() && !isReversedOrVoided() && !isPosted()) {
                 /* Still open and not yet approved: the step is ahead of the user. */
-                steps.push({ title: msg("VAS_292_Approved", "Approved"), meta: msg("VAS_292_AwaitingApproval", "awaiting approval"), state: "active" });
+                steps.push({ title: msg("VAS_292_Approved", "Approved"), titleKey: "VAS_292_Approved", meta: msg("VAS_292_AwaitingApproval", "awaiting approval"), metaKey: "VAS_292_AwaitingApproval", state: "active" });
             }
             /* A completed journal that never carried an approval simply has no
                Approved step - nothing is invented for it. */
@@ -1776,15 +1825,15 @@
             } else if (isCompletedOrClosed()) {
                 var actor = (comp && comp.WFState === "CC") ? comp.ActorName : data.UpdatedByName;
                 var when = (comp && comp.WFState === "CC") ? comp.Updated : data.Updated;
-                steps.push({ title: msg("VAS_292_Completed", "Completed"), meta: joinBits([actor, fmtStamp(when)]), state: "done" });
+                steps.push({ title: msg("VAS_292_Completed", "Completed"), titleKey: "VAS_292_Completed", meta: joinBits([actor, fmtStamp(when)]), state: "done" });
             } else {
-                steps.push({ title: msg("VAS_292_Completed", "Completed"), meta: msg("VAS_292_AwaitingCompletion", "awaiting completion"), state: "active" });
+                steps.push({ title: msg("VAS_292_Completed", "Completed"), titleKey: "VAS_292_Completed", meta: msg("VAS_292_AwaitingCompletion", "awaiting completion"), metaKey: "VAS_292_AwaitingCompletion", state: "active" });
             }
 
             if (isPosted()) {
-                steps.push({ title: msg("VAS_292_Posted", "Posted"), meta: joinBits([data.PostedByName, fmtStamp(data.PostedOn)]), state: "done" });
+                steps.push({ title: msg("VAS_292_Posted", "Posted"), titleKey: "VAS_292_Posted", meta: joinBits([data.PostedByName, fmtStamp(data.PostedOn)]), state: "done" });
             } else {
-                steps.push({ title: msg("VAS_292_Posted", "Posted"), meta: msg("VAS_292_NotPostedYet", "not posted yet"), state: "active" });
+                steps.push({ title: msg("VAS_292_Posted", "Posted"), titleKey: "VAS_292_Posted", meta: msg("VAS_292_NotPostedYet", "not posted yet"), metaKey: "VAS_292_NotPostedYet", state: "active" });
             }
 
             /* One active step at most: the first one that is still open. Once a
@@ -1812,7 +1861,8 @@
 
             var $sec = section("audit");
             $sec.append(sectionHeader(msg("VAS_292_Audit", "Audit"),
-                fmt(msg("VAS_292_StepsComplete", "{0} of {1} complete"), done, steps.length), null));
+                fmt(msg("VAS_292_StepsComplete", "{0} of {1} complete"), done, steps.length), null,
+                "VAS_292_Audit", "VAS_292_StepsComplete"));
 
             var $rail = $('<div class="' + CLS + 'vsteps"></div>');
             for (var j = 0; j < steps.length; j++) {
@@ -1831,8 +1881,8 @@
                 $step.append($r);
 
                 var $c = $('<div class="' + CLS + 'vc"></div>');
-                $c.append($('<div class="' + CLS + 'st"></div>').text(st.title).attr("title", st.title));
-                if (st.meta) $c.append($('<div class="' + CLS + 'mt"></div>').text(st.meta).attr("title", st.meta));
+                $c.append($('<div class="' + CLS + 'st"></div>').text(st.title).attr("title", st.title).attr("data-msgkey", st.titleKey || null));
+                if (st.meta) $c.append($('<div class="' + CLS + 'mt"></div>').text(st.meta).attr("title", st.meta).attr("data-msgkey", st.metaKey || null));
                 $step.append($c);
 
                 $rail.append($step);

@@ -337,8 +337,8 @@
                 '</div>'
             );
 
-            $card.find('.vas-256-title').text(title).attr('title', title);
-            $card.find('.vas-256-body').attr('aria-label', title);
+            $card.find('.vas-256-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_256_UnBudgetedActual');
+            $card.find('.vas-256-body').attr('aria-label', title).attr('data-msgkey', 'VAS_256_UnBudgetedActual');
 
             $yearBtn = $card.find('.vas-256-year');
             $list = $card.find('.vas-256-list');
@@ -396,19 +396,19 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_256_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_256_CouldntLoad', "Couldn't load"), 'VAS_256_CouldntLoad');
                         return;
                     }
 
                     /* A configuration gap is a different answer from a failed read, and it
                        says which piece of setup is missing rather than "couldn't load". */
                     if (data.ErrorCode) {
-                        renderState(errorLabel(data.ErrorCode));
+                        renderState(errorLabel(data.ErrorCode), errorKey(data.ErrorCode));
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_256_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_256_CouldntLoad', "Couldn't load"), 'VAS_256_CouldntLoad');
                         return;
                     }
 
@@ -438,7 +438,7 @@
                     /* The overlay comes down on failure too - a spinner left running over
                        an error the user cannot see is the worst of both. */
                     hideBusyIndicator();
-                    renderState(label('VAS_256_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_256_CouldntLoad', "Couldn't load"), 'VAS_256_CouldntLoad');
                 }
             });
         }
@@ -458,9 +458,18 @@
         /* A load failure or a missing configuration takes the card over. Having nothing
            unbudgeted does NOT - that is handled inside the list, so the header, the
            subtitle and the column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-256-body').addClass('vas-256-hidden');
             $state.removeClass('vas-256-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
+        }
+
+        /* The message key errorLabel() translates for the same code. */
+        function errorKey(code) {
+            if (code === 'NOCALENDAR') { return 'VAS_256_NoCalendar'; }
+            if (code === 'NOACCTSCHEMA') { return 'VAS_256_NoAcctSchema'; }
+            if (code === 'NOYEAR') { return 'VAS_256_NoYears'; }
+            return 'VAS_256_CouldntLoad';
         }
 
         function errorLabel(code) {
@@ -495,13 +504,13 @@
             var text = compactAmount(_totalAmount) + ' ' +
                 label('VAS_256_NoMatchingBudget', 'posted to expense accounts with no budget line');
 
-            $card.find('.vas-256-subtitle').text(text).attr('title', text);
+            $card.find('.vas-256-subtitle').text(text).attr('title', text).attr('data-msgkey', 'VAS_256_NoMatchingBudget');
         }
 
         function paintYearLabel() {
             var text = _fiscalYear || yearNameOf(_yearId);
             $yearBtn.find('.vas-256-year-label').text(text);
-            $yearBtn.attr('title', label('VAS_256_FinancialYear', 'Financial year') + ': ' + text);
+            $yearBtn.attr('title', label('VAS_256_FinancialYear', 'Financial year') + ': ' + text).attr('data-msgkey', 'VAS_256_FinancialYear');
         }
 
         function yearNameOf(id) {
@@ -518,13 +527,13 @@
            every label would sit over the wrong column. */
         function paintHead() {
             $card.find('.vas-256-ghead').html(
-                '<span role="columnheader">' + escapeHtml(label('VAS_256_Account', 'Account')) + '</span>' +
-                '<span role="columnheader">' +
+                '<span role="columnheader"' + mk('VAS_256_Account') + '>' + escapeHtml(label('VAS_256_Account', 'Account')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_256_OrganizationUnit') + '>' +
                     escapeHtml(label('VAS_256_OrganizationUnit', 'Organization Unit')) + '</span>' +
                 /* Amount is right-aligned - the one column a reader scans vertically. */
-                '<span class="vas-256-num" role="columnheader">' +
+                '<span class="vas-256-num" role="columnheader"' + mk('Amount') + '>' +
                     escapeHtml(label('Amount', 'Amount')) + '</span>' +
-                '<span class="vas-256-num" role="columnheader">' +
+                '<span class="vas-256-num" role="columnheader"' + mk('VAS_256_LastPosted') + '>' +
                     escapeHtml(label('VAS_256_LastPosted', 'Last posted')) + '</span>'
             );
         }
@@ -536,7 +545,7 @@
             if (!_rows || _rows.length === 0) {
                 /* Nothing unbudgeted is GOOD news, not an error - and with no rows there is
                    nothing to page, so the footer goes too. */
-                $list.html('<div class="vas-256-empty">' +
+                $list.html('<div class="vas-256-empty"' + mk('VAS_256_NoUnbudgeted') + '>' +
                     escapeHtml(label('VAS_256_NoUnbudgeted',
                         'No unbudgeted actuals found for the selected financial year.')) + '</div>');
                 $foot.empty();
@@ -563,7 +572,8 @@
             var orgUnit = orgUnitText(item);
 
             return '<button type="button" class="vas-256-brow vas-256-row" role="row" ' +
-                        'data-index="' + index + '" ' +
+                        'data-index="' + index + '"' +
+                        mk('VAS_256_Transactions', 'VAS_256_OrganizationUnit', 'Amount', 'VAS_256_LastPosted') + ' ' +
                         'aria-label="' + escapeHtml(rowAriaLabel(account)) + '" ' +
                         'title="' + escapeHtml(rowTooltip(item, account, orgUnit)) + '">' +
                 bodyCell('vas-256-account', account) +
@@ -643,14 +653,14 @@
 
             $foot.html(
                 '<div class="vas-256-pager">' +
-                    '<span class="vas-256-pager-info" title="' + escapeHtml(showing) + '">' +
+                    '<span class="vas-256-pager-info"' + mk('VAS_256_Showing', 'VAS_256_Of') + ' title="' + escapeHtml(showing) + '">' +
                         escapeHtml(showing) + '</span>' +
                     '<div class="vas-256-pager-nav">' +
-                        '<button type="button" class="vas-256-pgbtn vas-256-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-256-pgbtn vas-256-pg-prev"' + mk('VAS_256_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_256_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-256-pager-label">' + _page + ' ' +
+                        '<span class="vas-256-pager-label"' + mk('VAS_256_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_256_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-256-pgbtn vas-256-pg-next" aria-label="' +
+                        '<button type="button" class="vas-256-pgbtn vas-256-pg-next"' + mk('VAS_256_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_256_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -721,7 +731,7 @@
         /* Financial year picker - anchored under the pill, on <body>    */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-256-pp vas-256-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-256-pp vas-256-hidden" role="listbox"' + mk('VAS_256_FinancialYear') + ' aria-label="' +
                 escapeHtml(label('VAS_256_FinancialYear', 'Financial year')) + '"></div>');
             $('body').append($picker);
 
@@ -733,11 +743,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-256-pp-h">' +
+            var html = '<div class="vas-256-pp-h"' + mk('VAS_256_FinancialYear') + '>' +
                 escapeHtml(label('VAS_256_FinancialYear', 'Financial year')) + '</div>';
 
             if (_years.length === 0) {
-                html += '<div class="vas-256-pp-empty">' +
+                html += '<div class="vas-256-pp-empty"' + mk('VAS_256_NoYears') + '>' +
                     escapeHtml(label('VAS_256_NoYears', 'No financial years available')) + '</div>';
             }
 
@@ -879,7 +889,7 @@
                                 '<div class="vas-256-modal-title" id="' + modalTitleId() + '"></div>' +
                                 '<div class="vas-256-modal-sub"></div>' +
                             '</div>' +
-                            '<button type="button" class="vas-256-modal-close" aria-label="' +
+                            '<button type="button" class="vas-256-modal-close"' + mk('VAS_256_Close') + ' aria-label="' +
                                 escapeHtml(label('VAS_256_Close', 'Close')) + '">' + ICONS.close + '</button>' +
                         '</div>' +
                         '<div class="vas-256-modal-body"></div>' +
@@ -1038,12 +1048,12 @@
                     var data = parseResponse(raw);
 
                     if (!data || data.error) {
-                        renderModalState(label('VAS_256_CouldntLoad', "Couldn't load"), true);
+                        renderModalState(label('VAS_256_CouldntLoad', "Couldn't load"), true, 'VAS_256_CouldntLoad');
                         return;
                     }
 
                     if (data.ErrorCode) {
-                        renderModalState(errorLabel(data.ErrorCode), true);
+                        renderModalState(errorLabel(data.ErrorCode), true, errorKey(data.ErrorCode));
                         return;
                     }
 
@@ -1054,7 +1064,7 @@
                 },
                 error: function () {
                     if (mySeq !== _detailSeq) { return; }
-                    renderModalState(label('VAS_256_CouldntLoad', "Couldn't load"), true);
+                    renderModalState(label('VAS_256_CouldntLoad', "Couldn't load"), true, 'VAS_256_CouldntLoad');
                 },
                 complete: function () {
                     /* Only the newest request may clear the indicator - an overtaken
@@ -1067,9 +1077,9 @@
         /* Empty / error takeover of the body. The footer keeps its pager row (with the
            controls disabled) rather than collapsing, so the dialog holds the same height
            in every state. */
-        function renderModalState(text, isError) {
+        function renderModalState(text, isError, msgKey) {
             $modalBody.html('<div class="vas-256-modal-state' + (isError ? ' vas-256-modal-state-error' : '') +
-                '">' + escapeHtml(text) + '</div>');
+                '"' + mk(msgKey) + '>' + escapeHtml(text) + '</div>');
             renderModalPager({ Total: 0, PageSize: MODAL_PAGE_SIZE, Page: 1, Rows: [] });
         }
 
@@ -1086,13 +1096,13 @@
            would push the columns that always carry a value out to the right. */
         function modalColumns() {
             return [
-                [label('Date', 'Date'), false],
-                [label('VAS_256_Screen', 'Screen'), false],
-                [label('VAS_256_Description', 'Description'), false],
-                [label('VAS_256_BusinessPartner', 'Business partner'), false],
-                [label('VAS_256_Debit', 'Debit'), true],
-                [label('VAS_256_Credit', 'Credit'), true],
-                [label('VAS_256_NetAmount', 'Net amount'), true]
+                [label('Date', 'Date'), false, 'Date'],
+                [label('VAS_256_Screen', 'Screen'), false, 'VAS_256_Screen'],
+                [label('VAS_256_Description', 'Description'), false, 'VAS_256_Description'],
+                [label('VAS_256_BusinessPartner', 'Business partner'), false, 'VAS_256_BusinessPartner'],
+                [label('VAS_256_Debit', 'Debit'), true, 'VAS_256_Debit'],
+                [label('VAS_256_Credit', 'Credit'), true, 'VAS_256_Credit'],
+                [label('VAS_256_NetAmount', 'Net amount'), true, 'VAS_256_NetAmount']
             ];
         }
 
@@ -1100,7 +1110,7 @@
             var rows = data.Rows || [];
 
             if (rows.length === 0) {
-                renderModalState(label('VAS_256_NoTransactions', 'No transactions found.'), false);
+                renderModalState(label('VAS_256_NoTransactions', 'No transactions found.'), false, 'VAS_256_NoTransactions');
                 return;
             }
 
@@ -1108,7 +1118,7 @@
 
             var head = '<div class="vas-256-dhead">';
             for (var c = 0; c < captions.length; c++) {
-                head += modalCell(captions[c][0], captions[c][1] ? 'vas-256-dcell-num' : '', true);
+                head += modalCell(captions[c][0], captions[c][1] ? 'vas-256-dcell-num' : '', true, captions[c][2]);
             }
             head += '</div>';
 
@@ -1125,12 +1135,12 @@
         /* One cell of the drill-down grid. An empty value renders the missing-value dash -
            the dialog and the card answer a missing value the same way. `isHead` keeps a column
            caption printing as a caption even in the (impossible) case of a blank label. */
-        function modalCell(text, extraClass, isHead) {
+        function modalCell(text, extraClass, isHead, msgKey) {
             var cls = 'vas-256-dcell' + (extraClass ? ' ' + extraClass : '');
 
             if (!isHead && isBlank(text)) { return nilCell('span', cls, ''); }
 
-            return '<span class="' + cls + '" title="' + escapeHtml(text) + '">' +
+            return '<span class="' + cls + '"' + mk(msgKey) + ' title="' + escapeHtml(text) + '">' +
                 escapeHtml(text) + '</span>';
         }
 
@@ -1227,13 +1237,13 @@
             var nextDis = (rows === 0 || pageNo >= totalPages) ? ' disabled' : '';
 
             $modalPager.html(
-                '<span class="vas-256-pager-info" title="' + escapeHtml(showing) + '">' +
+                '<span class="vas-256-pager-info"' + mk('VAS_256_Showing', 'VAS_256_Of') + ' title="' + escapeHtml(showing) + '">' +
                     escapeHtml(showing) + '</span>' +
                 '<span class="vas-256-pager-nav">' +
-                    '<button type="button" class="vas-256-pgbtn" data-dir="prev" aria-label="' +
+                    '<button type="button" class="vas-256-pgbtn" data-dir="prev"' + mk('VAS_256_Prev') + ' aria-label="' +
                         escapeHtml(label('VAS_256_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                    '<span class="vas-256-pager-label">' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-256-pgbtn" data-dir="next" aria-label="' +
+                    '<span class="vas-256-pager-label"' + mk('VAS_256_Of') + '>' + pageNo + ' ' + escapeHtml(ofTxt) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-256-pgbtn" data-dir="next"' + mk('VAS_256_Next') + ' aria-label="' +
                         escapeHtml(label('VAS_256_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                 '</span>'
             );
@@ -1381,6 +1391,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

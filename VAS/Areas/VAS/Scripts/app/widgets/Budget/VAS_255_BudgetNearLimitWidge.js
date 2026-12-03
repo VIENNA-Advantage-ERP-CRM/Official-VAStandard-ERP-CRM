@@ -294,8 +294,8 @@
                 '</div>'
             );
 
-            $card.find('.vas-255-title').text(title).attr('title', title);
-            $card.find('.vas-255-list').attr('aria-label', title);
+            $card.find('.vas-255-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_255_BudgetsNearLimit');
+            $card.find('.vas-255-list').attr('aria-label', title).attr('data-msgkey', 'VAS_255_BudgetsNearLimit');
 
             $yearBtn = $card.find('.vas-255-year');
             $list = $card.find('.vas-255-list');
@@ -322,14 +322,14 @@
            sit over the wrong column. */
         function paintHead() {
             $card.find('.vas-255-ghead').html(
-                '<span role="columnheader">' + escapeHtml(label('VAS_255_Account', 'Account')) + '</span>' +
+                '<span role="columnheader"' + mk('VAS_255_Account') + '>' + escapeHtml(label('VAS_255_Account', 'Account')) + '</span>' +
                 /* The three figure columns are right-aligned - they are what a reader scans
                    vertically, and a column of numbers is read against its own edge. */
-                '<span class="vas-255-num" role="columnheader">' +
+                '<span class="vas-255-num" role="columnheader"' + mk('VAS_255_Budget') + '>' +
                     escapeHtml(label('VAS_255_Budget', 'Budget')) + '</span>' +
-                '<span class="vas-255-num" role="columnheader">' +
+                '<span class="vas-255-num" role="columnheader"' + mk('VAS_255_Actual') + '>' +
                     escapeHtml(label('VAS_255_Actual', 'Actual')) + '</span>' +
-                '<span class="vas-255-num" role="columnheader">' +
+                '<span class="vas-255-num" role="columnheader"' + mk('VAS_255_Used') + '>' +
                     escapeHtml(label('VAS_255_Used', 'Used')) + '</span>'
             );
         }
@@ -357,19 +357,19 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error) {
-                        renderState(label('VAS_255_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_255_CouldntLoad', "Couldn't load"), 'VAS_255_CouldntLoad');
                         return;
                     }
 
                     /* A configuration gap is a different answer from a failed read, and it
                        says which piece of setup is missing rather than "couldn't load". */
                     if (data.ErrorCode) {
-                        renderState(errorLabel(data.ErrorCode));
+                        renderState(errorLabel(data.ErrorCode), errorKey(data.ErrorCode));
                         return;
                     }
 
                     if (!data.Loaded) {
-                        renderState(label('VAS_255_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_255_CouldntLoad', "Couldn't load"), 'VAS_255_CouldntLoad');
                         return;
                     }
 
@@ -400,7 +400,7 @@
                        error the user cannot see is the worst of both. And no stale row is left
                        standing as though it were current: renderState takes the body over. */
                     hideBusyIndicator();
-                    renderState(label('VAS_255_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_255_CouldntLoad', "Couldn't load"), 'VAS_255_CouldntLoad');
                 }
             });
         }
@@ -420,9 +420,17 @@
         /* A load failure or a missing configuration takes the card over. Having nothing near
            the limit does NOT - that is handled inside the list, so the header, the subtitle
            and the column labels stay put. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $card.find('.vas-255-body').addClass('vas-255-hidden');
             $state.removeClass('vas-255-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
+        }
+
+        function errorKey(code) {
+            if (code === 'NOCALENDAR') { return 'VAS_255_NoCalendar'; }
+            if (code === 'NOACCTSCHEMA') { return 'VAS_255_NoAcctSchema'; }
+            if (code === 'NOYEAR') { return 'VAS_255_NoYears'; }
+            return 'VAS_255_CouldntLoad';
         }
 
         function errorLabel(code) {
@@ -448,7 +456,7 @@
         function paintSubtitle() {
             var $sub = $card.find('.vas-255-subtitle');
 
-            if (_threshold <= 0) { $sub.text('').attr('title', ''); return; }
+            if (_threshold <= 0) { $sub.text('').attr('title', '').removeAttr('data-msgkey'); return; }
 
             var text = _totalRows + ' ' +
                 label('VAS_255_AccountsBetween', 'accounts between') + ' ' +
@@ -458,13 +466,13 @@
             /* The subtitle truncates in a 3-column cell that is already sharing its header row
                with the year pill, so the full sentence also goes on the title attribute - it
                moves to the tooltip rather than being lost. */
-            $sub.text(text).attr('title', text);
+            $sub.text(text).attr('title', text).attr('data-msgkey', msgKeys('VAS_255_AccountsBetween', 'VAS_255_AndFullBudget'));
         }
 
         function paintYearLabel() {
             var text = _fiscalYear || yearNameOf(_yearId);
             $yearBtn.find('.vas-255-year-label').text(text);
-            $yearBtn.attr('title', label('VAS_255_FinancialYear', 'Financial year') + ': ' + text);
+            $yearBtn.attr('title', label('VAS_255_FinancialYear', 'Financial year') + ': ' + text).attr('data-msgkey', 'VAS_255_FinancialYear');
         }
 
         function yearNameOf(id) {
@@ -482,7 +490,7 @@
                 /* Nothing near its limit is GOOD news, not an error - and with no rows there
                    is nothing to page, so the footer goes too. No sample or demo rows are ever
                    drawn in place of real ones. */
-                $list.html('<div class="vas-255-empty">' +
+                $list.html('<div class="vas-255-empty"' + mk('VAS_255_NoNearLimit') + '>' +
                     escapeHtml(label('VAS_255_NoNearLimit',
                         'No budgets are near the configured limit.')) + '</div>');
                 $foot.empty();
@@ -511,7 +519,8 @@
                the reading never rests on colour alone. */
             var usedCls = used >= RISK_PCT ? 'vas-255-used vas-255-risk' : 'vas-255-used';
 
-            return '<div class="vas-255-brow vas-255-row" role="row" title="' +
+            return '<div class="vas-255-brow vas-255-row" role="row"' +
+                        mk('VAS_255_Budget', 'VAS_255_Actual', 'VAS_255_Used') + ' title="' +
                         escapeHtml(rowTooltip(item, account)) + '">' +
                 bodyCell('vas-255-account', account) +
                 bodyCell('vas-255-fig vas-255-num', compactAmount(Number(item.Budget) || 0)) +
@@ -578,14 +587,14 @@
 
             $foot.html(
                 '<div class="vas-255-pager">' +
-                    '<span class="vas-255-pager-info" title="' + escapeHtml(showing) + '">' +
+                    '<span class="vas-255-pager-info"' + mk('VAS_255_Showing', 'VAS_255_Of') + ' title="' + escapeHtml(showing) + '">' +
                         escapeHtml(showing) + '</span>' +
                     '<div class="vas-255-pager-nav">' +
-                        '<button type="button" class="vas-255-pgbtn vas-255-pg-prev" aria-label="' +
+                        '<button type="button" class="vas-255-pgbtn vas-255-pg-prev"' + mk('VAS_255_Prev') + ' aria-label="' +
                             escapeHtml(label('VAS_255_Prev', 'Previous')) + '"' + prevDis + '>' + ICONS.prev + '</button>' +
-                        '<span class="vas-255-pager-label">' + _page + ' ' +
+                        '<span class="vas-255-pager-label"' + mk('VAS_255_Of') + '>' + _page + ' ' +
                             escapeHtml(label('VAS_255_Of', 'of')) + ' ' + _totalPages + '</span>' +
-                        '<button type="button" class="vas-255-pgbtn vas-255-pg-next" aria-label="' +
+                        '<button type="button" class="vas-255-pgbtn vas-255-pg-next"' + mk('VAS_255_Next') + ' aria-label="' +
                             escapeHtml(label('VAS_255_Next', 'Next')) + '"' + nextDis + '>' + ICONS.next + '</button>' +
                     '</div>' +
                 '</div>'
@@ -657,7 +666,7 @@
         /* Financial year picker - anchored under the pill, on <body>    */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-255-pp vas-255-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-255-pp vas-255-hidden" role="listbox"' + mk('VAS_255_FinancialYear') + ' aria-label="' +
                 escapeHtml(label('VAS_255_FinancialYear', 'Financial year')) + '"></div>');
             $('body').append($picker);
 
@@ -669,11 +678,11 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-255-pp-h">' +
+            var html = '<div class="vas-255-pp-h"' + mk('VAS_255_FinancialYear') + '>' +
                 escapeHtml(label('VAS_255_FinancialYear', 'Financial year')) + '</div>';
 
             if (_years.length === 0) {
-                html += '<div class="vas-255-pp-empty">' +
+                html += '<div class="vas-255-pp-empty"' + mk('VAS_255_NoYears') + '>' +
                     escapeHtml(label('VAS_255_NoYears', 'No financial years available')) + '</div>';
             }
 
@@ -896,6 +905,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

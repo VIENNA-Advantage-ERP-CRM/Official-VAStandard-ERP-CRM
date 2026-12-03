@@ -22,6 +22,10 @@
         return VIS.Msg.getMsg(key);
     }
 
+    /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+    function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+    function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"' : ""; }
+
     /* Keep --dash-inline-size on :root equal to the dashboard container's current
        pixel width so the em-anchor clamps resolve against the dashboard's visible
        width, not the viewport. One document-level ResizeObserver serves every widget;
@@ -142,7 +146,7 @@
             var hasData = !!(data && data.Categories && data.Categories.length);
 
             var html = '<div class="vas-sbcwdg-header">'
-                +   '<div class="vas-sbcwdg-title">'
+                +   '<div class="vas-sbcwdg-title"' + mk('VAS_022_SpendByCategoryMTD') + '>'
                 +     '<svg class="vas-sbcwdg-title-icon" viewBox="0 0 24 24" fill="none"'
                 +         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                 +       '<rect x="2" y="3" width="4" height="18"/>'
@@ -152,10 +156,10 @@
                 +     msg('VAS_022_SpendByCategoryMTD', 'Spend by Category (MTD)')
                 +   '</div>'
                 +   '<div class="vas-sbcwdg-tabs">'
-                +     '<button class="vas-sbcwdg-tab vas-sbcwdg-tab-active" data-view="bar">'
+                +     '<button class="vas-sbcwdg-tab vas-sbcwdg-tab-active" data-view="bar"' + mk('VAS_022_Bar') + '>'
                 +       msg('VAS_022_Bar', 'Bar')
                 +     '</button>'
-                +     '<button class="vas-sbcwdg-tab" data-view="pie">'
+                +     '<button class="vas-sbcwdg-tab" data-view="pie"' + mk('VAS_022_Donut') + '>'
                 +       msg('VAS_022_Donut', 'Donut')
                 +     '</button>'
                 +   '</div>'
@@ -163,7 +167,7 @@
                 + '<div class="vas-sbcwdg-chart-wrap">'
                 +   (hasData
                         ? '<canvas class="vas-sbcwdg-canvas" id="vas_sbcwdg_cv_' + widgetID + '"></canvas>'
-                        : '<div class="vas-sbcwdg-nodata">' + msg('VIS_NoDataFound', 'No Data Found') + '</div>')
+                        : '<div class="vas-sbcwdg-nodata"' + mk('VIS_NoDataFound') + '>' + msg('VIS_NoDataFound', 'No Data Found') + '</div>')
                 + '</div>';
 
             $container.html(html);

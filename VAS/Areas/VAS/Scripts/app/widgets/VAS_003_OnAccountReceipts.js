@@ -119,6 +119,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -201,7 +205,7 @@
             lastTotal = 0;
             lastCount = 0;
             if ($metricEl) { $metricEl.html(formatMetric(0, lastSymbol, lastIso, lastPrecision)); }
-            if ($detailEl) { $detailEl.text(detailText(0)); }
+            if ($detailEl) { $detailEl.text(detailText(0)).attr("data-msgkey", detailTextKey(0)); }
         }
 
         function getStdPrecision() {
@@ -233,6 +237,11 @@
             return n + ' ' + noun;
         }
 
+        /* Message key behind detailText's noun. */
+        function detailTextKey(count) {
+            return Number(count || 0) === 1 ? "VAS_003_UnappliedAdvance" : "VAS_003_UnappliedAdvances";
+        }
+
         function renderMetric(data) {
             lastTotal = Number(data.onAccountAmount || 0);
             lastSymbol = data.symbol || "";
@@ -244,7 +253,7 @@
                 ? getStdPrecision() : Number(data.stdPrecision);
 
             if ($metricEl) { $metricEl.html(formatMetric(lastTotal, lastSymbol, lastIso, lastPrecision)); }
-            if ($detailEl) { $detailEl.text(detailText(lastCount)); }
+            if ($detailEl) { $detailEl.text(detailText(lastCount)).attr("data-msgkey", detailTextKey(lastCount)); }
 
             if ($dialog && $dialog.is(':visible')) { loadRows(); }
         }
@@ -277,7 +286,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-oar-dialog-empty" colspan="6">' +
+                    '<tr><td class="vas-oar-dialog-empty" colspan="6"' + mk("VAS_003_NoOnAccountReceipts") + '>' +
                     escapeHtml(lbl("VAS_003_NoOnAccountReceipts", "No on-account receipts")) +
                     '</td></tr>'
                 );
@@ -344,15 +353,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_003_Receipt" : "VAS_003_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VAS_Of" : null);
             }
             if ($pagerPrev) { $pagerPrev.prop("disabled", rowsLoading || pageNo <= 1); }
             if ($pagerNext) { $pagerNext.prop("disabled", rowsLoading || totalPages <= 1 || pageNo >= totalPages); }
@@ -389,10 +398,10 @@
                 '<div class="vas-oar-dialog-header">' +
                 '<div class="vas-oar-dialog-icon">' + cardIconSvg() + '</div>' +
                 '<div class="vas-oar-dialog-title-group">' +
-                '<div class="vas-oar-dialog-title">' + escapeHtml(lbl("VAS_003_OnAccountReceipts", "On-account receipts")) + '</div>' +
-                '<div class="vas-oar-dialog-subtitle">' + escapeHtml(lbl("VAS_003_AdvancesSubtitle", "Advances and on-account payments not yet matched to invoices")) + '</div>' +
+                '<div class="vas-oar-dialog-title"' + mk("VAS_003_OnAccountReceipts") + '>' + escapeHtml(lbl("VAS_003_OnAccountReceipts", "On-account receipts")) + '</div>' +
+                '<div class="vas-oar-dialog-subtitle"' + mk("VAS_003_AdvancesSubtitle") + '>' + escapeHtml(lbl("VAS_003_AdvancesSubtitle", "Advances and on-account payments not yet matched to invoices")) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-oar-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-oar-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -401,12 +410,12 @@
                 '<div class="vas-oar-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="vas-oar-dialog-table">' +
                 '<thead><tr>' +
-                '<th class="vas-oar-th-date" title="' + escapeHtml(lbl("VAS_003_Date", "Date")) + '">' + escapeHtml(lbl("VAS_003_Date", "Date")) + '</th>' +
-                '<th class="vas-oar-th-doc" title="' + escapeHtml(lbl("VAS_003_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_003_ReceiptNo", "Receipt No.")) + '</th>' +
-                '<th class="vas-oar-th-customer" title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
-                '<th class="vas-oar-th-bank" title="' + escapeHtml(lbl("VAS_003_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_003_BankAccount", "Bank account")) + '</th>' +
-                '<th class="vas-oar-th-currency" title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
-                '<th class="vas-oar-th-amount" title="' + escapeHtml(lbl("VAS_003_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_003_Amount", "Amount")) + '</th>' +
+                '<th class="vas-oar-th-date"' + mk("VAS_003_Date") + ' title="' + escapeHtml(lbl("VAS_003_Date", "Date")) + '">' + escapeHtml(lbl("VAS_003_Date", "Date")) + '</th>' +
+                '<th class="vas-oar-th-doc"' + mk("VAS_003_ReceiptNo") + ' title="' + escapeHtml(lbl("VAS_003_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(lbl("VAS_003_ReceiptNo", "Receipt No.")) + '</th>' +
+                '<th class="vas-oar-th-customer"' + mk("VAS_Customer") + ' title="' + escapeHtml(lbl("VAS_Customer", "Customer")) + '">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
+                '<th class="vas-oar-th-bank"' + mk("VAS_003_BankAccount") + ' title="' + escapeHtml(lbl("VAS_003_BankAccount", "Bank account")) + '">' + escapeHtml(lbl("VAS_003_BankAccount", "Bank account")) + '</th>' +
+                '<th class="vas-oar-th-currency"' + mk("VAS_PaymentCurrency") + ' title="' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '">' + escapeHtml(lbl("VAS_PaymentCurrency", "Currency")) + '</th>' +
+                '<th class="vas-oar-th-amount"' + mk("VAS_003_Amount") + ' title="' + escapeHtml(lbl("VAS_003_Amount", "Amount")) + '">' + escapeHtml(lbl("VAS_003_Amount", "Amount")) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="vas-oar-dialog-tbody"></tbody>' +
                 '</table>' +
@@ -415,11 +424,11 @@
                 '<div class="vas-oar-dialog-footer">' +
                 '<span class="vas-oar-pager-helper"></span>' +
                 '<div class="vas-oar-pager">' +
-                '<button type="button" class="vas-oar-pager-btn vas-oar-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-oar-pager-btn vas-oar-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-oar-pager-text"></span>' +
-                '<button type="button" class="vas-oar-pager-btn vas-oar-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-oar-pager-btn vas-oar-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -464,8 +473,8 @@
                 '<div class="vas-oar-head-left">' +
                 '<div class="vas-oar-icon">' + cardIconSvg() + '</div>' +
                 '<div class="vas-oar-label-group">' +
-                '<span class="vas-oar-label">' + escapeHtml(lbl("VAS_003_OnAccount", "On-account")) + '</span>' +
-                '<span class="vas-oar-subtitle">' + escapeHtml(lbl("VAS_003_TotalUnallocatedReceipts", "Total Unallocated Receipts")) + '</span>' +
+                '<span class="vas-oar-label"' + mk("VAS_003_OnAccount") + '>' + escapeHtml(lbl("VAS_003_OnAccount", "On-account")) + '</span>' +
+                '<span class="vas-oar-subtitle"' + mk("VAS_003_TotalUnallocatedReceipts") + '>' + escapeHtml(lbl("VAS_003_TotalUnallocatedReceipts", "Total Unallocated Receipts")) + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +

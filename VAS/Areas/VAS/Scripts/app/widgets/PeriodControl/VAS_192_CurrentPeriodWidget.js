@@ -90,6 +90,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function parseResponse(res) {
             var data = res;
             if (typeof data === 'string') { data = JSON.parse(data); }
@@ -150,7 +154,8 @@
                 .removeClass('vas-192-pill-ok vas-192-pill-warn vas-192-pill-plain vas-192-pill-dark vas-192-pill-muted')
                 .addClass('vas-192-pill-' + status.tone)
                 .text(text)
-                .attr('title', text);
+                .attr('title', text)
+                .attr('data-msgkey', status.key);
         }
 
         function renderPeriod(data) {
@@ -159,16 +164,16 @@
                    Say so plainly - do not substitute the latest period, the previous
                    period, the first open period, or the calendar month. */
                 var noPeriod = label("VAS_192_NoPeriodFound", "No Period Found");
-                $valueEl.text(noPeriod).attr('title', noPeriod);
+                $valueEl.text(noPeriod).attr('title', noPeriod).attr('data-msgkey', "VAS_192_NoPeriodFound");
                 setPill('NOPERIOD');
 
                 var hint = label("VAS_192_CheckCalendarSetup", "Check accounting calendar setup");
-                $metaEl.text(hint).attr('title', hint);
+                $metaEl.text(hint).attr('title', hint).attr('data-msgkey', "VAS_192_CheckCalendarSetup");
                 return;
             }
 
             var periodName = data.PeriodName || '';
-            $valueEl.text(periodName).attr('title', periodName);
+            $valueEl.text(periodName).attr('title', periodName).removeAttr('data-msgkey');
             setPill(data.StatusCode);
 
             /* Calendar Name · Year Name (C_Year.FiscalYear) · Period NN.
@@ -182,24 +187,26 @@
             }
 
             var meta = parts.join(' · ');
+            var metaKey = data.PeriodNoDisplay ? "VAS_192_Period" : "";
             $metaEl.text(meta).attr('title', meta);
+            if (metaKey) { $metaEl.attr('data-msgkey', metaKey); } else { $metaEl.removeAttr('data-msgkey'); }
 
             /* An overlapping-period configuration is a data problem, not something
                to hide behind a silently chosen record. */
             $card.toggleClass('vas-192-warn-overlap', !!data.HasOverlap);
             if (data.HasOverlap) {
                 var warn = label("VAS_192_OverlappingPeriods", "Overlapping periods configured");
-                $metaEl.attr('title', meta + ' · ' + warn);
+                $metaEl.attr('title', meta + ' · ' + warn).attr('data-msgkey', msgKeys(metaKey, "VAS_192_OverlappingPeriods"));
             }
         }
 
         function setError() {
             var dash = '—';
-            $valueEl.text(dash).removeAttr('title');
+            $valueEl.text(dash).removeAttr('title').removeAttr('data-msgkey');
             setPill('NOTCONFIG');
 
             var msg = label("VAS_192_CouldntLoad", "Couldn't load");
-            $metaEl.text(msg).attr('title', msg);
+            $metaEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_192_CouldntLoad");
             $card.removeClass('vas-192-warn-overlap');
         }
 
@@ -209,9 +216,9 @@
             /* Three-part stack, same shape as VAS_018: header / value row / meta,
                distributed by the card's space-between. */
             $card = $(
-                '<div class="vas-192-card vas-widget-bg" role="group" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-192-card vas-widget-bg"' + mk("VAS_192_CurrentPeriod") + ' role="group" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-192-header">' +
-                '<div class="vas-192-label">' + escapeHtml(title) + '</div>' +
+                '<div class="vas-192-label"' + mk("VAS_192_CurrentPeriod") + '>' + escapeHtml(title) + '</div>' +
                 '</div>' +
                 '<div class="vas-192-valrow">' +
                 '<span class="vas-192-value">—</span>' +

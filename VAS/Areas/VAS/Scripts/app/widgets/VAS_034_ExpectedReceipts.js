@@ -130,6 +130,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
             $busy[0].style.visibility = show ? 'visible' : 'hidden';
@@ -197,7 +201,7 @@
 
             if ($listBody) {
                 $listBody.html(
-                    '<div class="vas-er-nodata">' +
+                    '<div class="vas-er-nodata"' + mk("VAS_034_NoData") + '>' +
                     lbl("VAS_034_NoData", "No Data Found") +
                     '</div>'
                 );
@@ -253,7 +257,7 @@
                 '<span class="vas-er-bar ' + barClass + '"></span>' +
                 '<div class="vas-er-info">' +
                 '<div class="vas-er-row-title"></div>' +
-                '<div class="vas-er-meta" title="' + escapeHtml(metaParts.join(' · ')) + '">' +
+                '<div class="vas-er-meta"' + mk(normalizeMethodKey(row.PayMethod)) + ' title="' + escapeHtml(metaParts.join(' · ')) + '">' +
                 escapeHtml(metaParts.join(' · ')) +
                 '</div>' +
                 '</div>' +
@@ -279,7 +283,7 @@
             }
 
             var $link = $('<a class="vas-er-doclink" role="link" tabindex="0">')
-                .attr('title', lbl("VAS_034_Zoom", "Zoom") + ': ' + documentNo)
+                .attr('title', lbl("VAS_034_Zoom", "Zoom") + ': ' + documentNo).attr("data-msgkey", "VAS_034_Zoom")
                 .text(documentNo);
 
             $link.on('click', function (e) {
@@ -371,6 +375,17 @@
             return n;
         }
 
+        /* Message key behind normalizeMethodName (none for a method name shown as sent). */
+        function normalizeMethodKey(name) {
+            if (!name) { return "VAS_034_Expected"; }
+            var n = name.toString().trim();
+            if (n === "Bank Transfer") { return "VAS_034_NEFTExpected"; }
+            if (n === "Direct Debit") { return "VAS_034_UPIAutoDebit"; }
+            if (n === "Cheque" || n === "Check") { return "VAS_034_ChequeExpected"; }
+            if (n === "On Credit") { return "VAS_034_CreditExpected"; }
+            return "";
+        }
+
         function getBarClass(methodName, index, windowType) {
             var value = (methodName || "").toLowerCase();
 
@@ -448,7 +463,7 @@
         function updatePager() {
             /* Right pager: "X of N" between the arrows. */
             if ($pageText) {
-                $pageText.text(totalPages > 1 ? (pageNo + " " + lbl("VAS_Of", "of") + " " + totalPages) : "");
+                $pageText.text(totalPages > 1 ? (pageNo + " " + lbl("VAS_Of", "of") + " " + totalPages) : "").attr("data-msgkey", totalPages > 1 ? "VAS_Of" : null);
             }
 
             /* Left helper: "Showing X–Y of Z" result range. */
@@ -456,10 +471,10 @@
                 if (totalRecords > 0) {
                     var from = (pageNo - 1) * pageSize + 1;
                     var to = Math.min(pageNo * pageSize, totalRecords);
-                    $pageInfo.text(lbl("VAS_Showing", "Showing") + " " + from + "–" + to + " " + lbl("VAS_Of", "of") + " " + totalRecords);
+                    $pageInfo.text(lbl("VAS_Showing", "Showing") + " " + from + "–" + to + " " + lbl("VAS_Of", "of") + " " + totalRecords).attr("data-msgkey", "VAS_Showing, VAS_Of");
                 }
                 else {
-                    $pageInfo.text("");
+                    $pageInfo.text("").removeAttr("data-msgkey");
                 }
             }
 
@@ -533,16 +548,16 @@
                 '</svg>' +
                 '</span>' +
                 '<div class="vas-er-title-group">' +
-                '<span class="vas-er-title">' +
+                '<span class="vas-er-title"' + mk("VAS_034_ExpectedReceipts") + '>' +
                 lbl("VAS_034_ExpectedReceipts", "Expected Receipts") +
                 '</span>' +
-                '<span class="vas-er-subtitle">' +
+                '<span class="vas-er-subtitle"' + mk("VAS_034_ReceiptsExpectedSoon") + '>' +
                 lbl("VAS_034_ReceiptsExpectedSoon", "Receipts Expected Soon") +
                 '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-er-filter-icon-btn" aria-label="' + lbl("VAS_034_Filter", "Filter") + '">' +
+                '<button type="button" class="vas-er-filter-icon-btn"' + mk("VAS_034_Filter") + ' aria-label="' + lbl("VAS_034_Filter", "Filter") + '">' +
                 funnel +
                 '</button>' +
                 '</div>' +
@@ -553,9 +568,9 @@
                 '<div class="vas-er-footer" style="display:none;">' +
                 '<span class="vas-er-footer-info"></span>' +
                 '<div class="vas-er-pager">' +
-                '<button type="button" class="vas-er-page-btn vas-er-prev" aria-label="' + lbl("VAS_Previous", "Previous") + '">' + chevL + '</button>' +
+                '<button type="button" class="vas-er-page-btn vas-er-prev"' + mk("VAS_Previous") + ' aria-label="' + lbl("VAS_Previous", "Previous") + '">' + chevL + '</button>' +
                 '<span class="vas-er-page-text"></span>' +
-                '<button type="button" class="vas-er-page-btn vas-er-next" aria-label="' + lbl("VAS_Next", "Next") + '">' + chevR + '</button>' +
+                '<button type="button" class="vas-er-page-btn vas-er-next"' + mk("VAS_Next") + ' aria-label="' + lbl("VAS_Next", "Next") + '">' + chevR + '</button>' +
                 '</div>' +
                 '</div>' +
 
@@ -625,7 +640,7 @@
             $typeInner.append($typeWrap);
             $typeWrap
                 .append(vDocTypeList.getControl().attr('placeholder', ' ').attr('data-placeholder', '').attr('data-hasbtn', ' '))
-                .append('<label style="top:-9px;background-color:#FFFFFF;background-image:linear-gradient(rgba(var(--v-c-on-secondary),.03),rgba(var(--v-c-on-secondary),.03));color:black;">' + lbl("VAS_034_DocTypeExPayDiv", "Type") + '</label>');
+                .append('<label style="top:-9px;background-color:#FFFFFF;background-image:linear-gradient(rgba(var(--v-c-on-secondary),.03),rgba(var(--v-c-on-secondary),.03));color:black;"' + mk("VAS_034_DocTypeExPayDiv") + '>' + lbl("VAS_034_DocTypeExPayDiv", "Type") + '</label>');
             typeDiv.append($typeInner);
 
             /* Financial period list. */
@@ -637,7 +652,7 @@
             $fpInner.append($fpWrap);
             $fpWrap
                 .append(vFinancialPeriodList.getControl().attr('placeholder', ' ').attr('data-placeholder', '').attr('data-hasbtn', ' '))
-                .append('<label style="top:-9px;background-color:#FFFFFF;background-image:linear-gradient(rgba(var(--v-c-on-secondary),.03),rgba(var(--v-c-on-secondary),.03));color:black;">' + lbl("VAS_034_FinancialPeriodDiv", "Financial Period") + '</label>');
+                .append('<label style="top:-9px;background-color:#FFFFFF;background-image:linear-gradient(rgba(var(--v-c-on-secondary),.03),rgba(var(--v-c-on-secondary),.03));color:black;"' + mk("VAS_034_FinancialPeriodDiv") + '>' + lbl("VAS_034_FinancialPeriodDiv", "Financial Period") + '</label>');
             fpDiv.append($fpInner);
 
             /* Customer search. */
@@ -652,7 +667,7 @@
             $bpInner.append($bpWrap);
             $bpWrap
                 .append(vSearchBPartner.getControl().attr('placeholder', ' ').attr('data-placeholder', '').attr('data-hasbtn', ' '))
-                .append('<label class="vas-exinvd-bpLabel" style="color:#000; left: 9px;">' + lbl("VAS_034_CustomerPartner", "Customer") + '</label>');
+                .append('<label class="vas-exinvd-bpLabel" style="color:#000; left: 9px;"' + mk("VAS_034_CustomerPartner") + '>' + lbl("VAS_034_CustomerPartner", "Customer") + '</label>');
             $bpBtnWrap.append(vSearchBPartner.getBtn(0));
             $bpInner.append($bpBtnWrap);
             bpDiv.append($bpInner);
@@ -668,7 +683,7 @@
             $fromInner.append($fromWrap);
             $fromWrap
                 .append($FromDate.getControl().attr('placeholder', ' ').attr('data-placeholder', ''))
-                .append('<label class="vas-expay-lablels" style="color:black;">' + lbl("VAS_034_FromDate", "From Date") + '</label>');
+                .append('<label class="vas-expay-lablels" style="color:black;"' + mk("VAS_034_FromDate") + '>' + lbl("VAS_034_FromDate", "From Date") + '</label>');
             fromDiv.append($fromInner);
 
             var toDiv = $('<div class="vas-expay-dateWidth vas-todateDiv">');
@@ -678,7 +693,7 @@
             $toInner.append($toWrap);
             $toWrap
                 .append($ToDate.getControl().attr('placeholder', ' ').attr('data-placeholder', ''))
-                .append('<label class="vas-expay-lablels" style="color:black;">' + lbl("VAS_034_ToDate", "To Date") + '</label>');
+                .append('<label class="vas-expay-lablels" style="color:black;"' + mk("VAS_034_ToDate") + '>' + lbl("VAS_034_ToDate", "To Date") + '</label>');
             toDiv.append($toInner);
 
             var $datesDiv = $('<div class="vas-expay-datefilter">');
@@ -686,8 +701,8 @@
 
             /* Clear / Apply. */
             var $btnDiv = $('<div class="vas-expay-btndiv">');
-            var $clear = $('<button type="button" class="VIS_Pref_btn-2 vas-expay-filtbtn vas-er-clear-btn">' + lbl("VAS_034_Clear", "Clear") + '</button>');
-            var $apply = $('<button type="button" class="VIS_Pref_btn-2 vas-expay-filtbtn vas-er-apply-btn">' + lbl("VAS_034_Apply", "Apply") + '</button>');
+            var $clear = $('<button type="button" class="VIS_Pref_btn-2 vas-expay-filtbtn vas-er-clear-btn"' + mk("VAS_034_Clear") + '>' + lbl("VAS_034_Clear", "Clear") + '</button>');
+            var $apply = $('<button type="button" class="VIS_Pref_btn-2 vas-expay-filtbtn vas-er-apply-btn"' + mk("VAS_034_Apply") + '>' + lbl("VAS_034_Apply", "Apply") + '</button>');
             $btnDiv.append($clear).append($apply);
 
             $filterPanel

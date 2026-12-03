@@ -120,6 +120,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadKpi();
@@ -289,7 +293,7 @@
             }
 
             if ($dialogSubtitle) {
-                $dialogSubtitle.text(lbl("VIS_AllReceiptsPostedIn", "All receipts posted in") + ' ' + lastPeriod);
+                $dialogSubtitle.text(lbl("VIS_AllReceiptsPostedIn", "All receipts posted in") + ' ' + lastPeriod).attr("data-msgkey", "VIS_AllReceiptsPostedIn");
             }
 
             /* If the dialog is already open (e.g. data refresh while drilled
@@ -316,7 +320,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-tarm-dialog-empty" colspan="7">' +
+                    '<tr><td class="vas-tarm-dialog-empty" colspan="7"' + mk("VIS_NoReceiptsThisPeriod") + '>' +
                     lbl("VIS_NoReceiptsThisPeriod", "No receipts in this period") +
                     '</td></tr>'
                 );
@@ -335,12 +339,13 @@
                 var allocatedLabel = row.allocated
                     ? lbl("VIS_Allocated", "Allocated")
                     : lbl("VIS_NotAllocated", "Not allocated");
+                var allocatedKey = row.allocated ? "VIS_Allocated" : "VIS_NotAllocated";
 
                 var allocatedCell = row.allocated
-                    ? '<span class="vas-tarm-check vas-tarm-check-on" aria-label="' + escapeHtml(allocatedLabel) + '">' +
+                    ? '<span class="vas-tarm-check vas-tarm-check-on"' + mk(allocatedKey) + ' aria-label="' + escapeHtml(allocatedLabel) + '">' +
                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
                       '</span>'
-                    : '<span class="vas-tarm-check vas-tarm-check-off" aria-label="' + escapeHtml(allocatedLabel) + '"></span>';
+                    : '<span class="vas-tarm-check vas-tarm-check-off"' + mk(allocatedKey) + ' aria-label="' + escapeHtml(allocatedLabel) + '"></span>';
 
                 /* Every cell gets a `title` attribute carrying its full value so
                    hovering reveals anything the column's fixed width has clipped
@@ -359,7 +364,7 @@
                     '</td>' +
                     '<td class="vas-tarm-td-currency" title="' + escapeHtml(currencyCode) + '">' + escapeHtml(currencyCode) + '</td>' +
                     '<td class="vas-tarm-td-amount" title="' + escapeHtml(amountText) + '">' + escapeHtml(amountText) + '</td>' +
-                    '<td class="vas-tarm-td-allocated" title="' + escapeHtml(allocatedLabel) + '">' + allocatedCell + '</td>' +
+                    '<td class="vas-tarm-td-allocated"' + mk(allocatedKey) + ' title="' + escapeHtml(allocatedLabel) + '">' + allocatedCell + '</td>' +
                     '</tr>'
                 );
 
@@ -398,15 +403,15 @@
                         lbl("VIS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VIS_Of", "of") + ' ' + totalRecords + ' ' + rcptLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VIS_Showing", "VIS_Of", totalRecords === 1 ? "VIS_Receipt" : "VIS_Receipts"));
                 }
                 else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VIS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VIS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VIS_Of" : null);
             }
 
             if ($pagerPrev) {
@@ -453,10 +458,10 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-tarm-dialog-title-group">' +
-                '<div class="vas-tarm-dialog-title">' + lbl("VIS_ReceivedThisMonth", "Received this month") + '</div>' +
-                '<div class="vas-tarm-dialog-subtitle">' + lbl("VIS_AllReceiptsPostedIn", "All receipts posted in") + '</div>' +
+                '<div class="vas-tarm-dialog-title"' + mk("VIS_ReceivedThisMonth") + '>' + lbl("VIS_ReceivedThisMonth", "Received this month") + '</div>' +
+                '<div class="vas-tarm-dialog-subtitle"' + mk("VIS_AllReceiptsPostedIn") + '>' + lbl("VIS_AllReceiptsPostedIn", "All receipts posted in") + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-tarm-dialog-close" aria-label="' + escapeHtml(lbl("VIS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-tarm-dialog-close"' + mk("VIS_Close") + ' aria-label="' + escapeHtml(lbl("VIS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -468,13 +473,13 @@
                    "Payment Currency" on hover (matches the cell title pattern). */
                 '<thead>' +
                 '<tr>' +
-                '<th class="vas-tarm-th-date" title="' + escapeHtml(lbl("VIS_Date", "Date")) + '">' + lbl("VIS_Date", "Date") + '</th>' +
-                '<th class="vas-tarm-th-doc" title="' + escapeHtml(lbl("VIS_ReceiptNo", "Receipt No.")) + '">' + lbl("VIS_ReceiptNo", "Receipt No.") + '</th>' +
-                '<th class="vas-tarm-th-customer" title="' + escapeHtml(lbl("VIS_Customer", "Customer")) + '">' + lbl("VIS_Customer", "Customer") + '</th>' +
-                '<th class="vas-tarm-th-bank" title="' + escapeHtml(lbl("VIS_BankAccount", "Bank account")) + '">' + lbl("VIS_BankAccount", "Bank account") + '</th>' +
-                '<th class="vas-tarm-th-currency" title="' + escapeHtml(lbl("VIS_PaymentCurrency", "Payment Currency")) + '">' + lbl("VIS_PaymentCurrency", "Payment Currency") + '</th>' +
-                '<th class="vas-tarm-th-amount" title="' + escapeHtml(lbl("VIS_Amount", "Amount")) + '">' + lbl("VIS_Amount", "Amount") + '</th>' +
-                '<th class="vas-tarm-th-allocated" title="' + escapeHtml(lbl("VIS_Allocated", "Allocated")) + '">' + lbl("VIS_Allocated", "Allocated") + '</th>' +
+                '<th class="vas-tarm-th-date"' + mk("VIS_Date") + ' title="' + escapeHtml(lbl("VIS_Date", "Date")) + '">' + lbl("VIS_Date", "Date") + '</th>' +
+                '<th class="vas-tarm-th-doc"' + mk("VIS_ReceiptNo") + ' title="' + escapeHtml(lbl("VIS_ReceiptNo", "Receipt No.")) + '">' + lbl("VIS_ReceiptNo", "Receipt No.") + '</th>' +
+                '<th class="vas-tarm-th-customer"' + mk("VIS_Customer") + ' title="' + escapeHtml(lbl("VIS_Customer", "Customer")) + '">' + lbl("VIS_Customer", "Customer") + '</th>' +
+                '<th class="vas-tarm-th-bank"' + mk("VIS_BankAccount") + ' title="' + escapeHtml(lbl("VIS_BankAccount", "Bank account")) + '">' + lbl("VIS_BankAccount", "Bank account") + '</th>' +
+                '<th class="vas-tarm-th-currency"' + mk("VIS_PaymentCurrency") + ' title="' + escapeHtml(lbl("VIS_PaymentCurrency", "Payment Currency")) + '">' + lbl("VIS_PaymentCurrency", "Payment Currency") + '</th>' +
+                '<th class="vas-tarm-th-amount"' + mk("VIS_Amount") + ' title="' + escapeHtml(lbl("VIS_Amount", "Amount")) + '">' + lbl("VIS_Amount", "Amount") + '</th>' +
+                '<th class="vas-tarm-th-allocated"' + mk("VIS_Allocated") + ' title="' + escapeHtml(lbl("VIS_Allocated", "Allocated")) + '">' + lbl("VIS_Allocated", "Allocated") + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody class="vas-tarm-dialog-tbody"></tbody>' +
@@ -485,11 +490,11 @@
                 '<div class="vas-tarm-dialog-footer">' +
                 '<span class="vas-tarm-pager-helper"></span>' +
                 '<div class="vas-tarm-pager">' +
-                '<button type="button" class="vas-tarm-pager-btn vas-tarm-pager-prev" aria-label="' + escapeHtml(lbl("VIS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-tarm-pager-btn vas-tarm-pager-prev"' + mk("VIS_Previous") + ' aria-label="' + escapeHtml(lbl("VIS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-tarm-pager-text"></span>' +
-                '<button type="button" class="vas-tarm-pager-btn vas-tarm-pager-next" aria-label="' + escapeHtml(lbl("VIS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-tarm-pager-btn vas-tarm-pager-next"' + mk("VIS_Next") + ' aria-label="' + escapeHtml(lbl("VIS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -545,15 +550,15 @@
                 '</svg>' +
                 '</div>' +
                 '<div class="vas-tarm-label-group">' +
-                '<span class="vas-tarm-label">' + lbl("VIS_ReceivedThisMonth", "Received this month") + '</span>' +
-                '<span class="vas-tarm-subtitle">' + lbl("VAS_005_TotalCustomerReceipts", "Total Customer Receipts") + '</span>' +
+                '<span class="vas-tarm-label"' + mk("VIS_ReceivedThisMonth") + '>' + lbl("VIS_ReceivedThisMonth", "Received this month") + '</span>' +
+                '<span class="vas-tarm-subtitle"' + mk("VAS_005_TotalCustomerReceipts") + '>' + lbl("VAS_005_TotalCustomerReceipts", "Total Customer Receipts") + '</span>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
 
                 '<div class="vas-tarm-metric">—</div>' +
 
-                '<span class="vas-tarm-detail-text">' +
+                '<span class="vas-tarm-detail-text"' + mk("VIS_CustomerCollectionsSoFar") + '>' +
                 lbl("VIS_CustomerCollectionsSoFar", "Customer collections so far") +
                 '</span>' +
 

@@ -169,6 +169,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function formatAmount(amount, symbol, precision, isoCode) {
             var raw = Number(amount || 0);
             /* With an ISO code the browser culture places sign, minus and currency sign (VAS.formatAmountByBrowser). */
@@ -244,7 +248,7 @@
 
             if ($listBody) {
                 $listBody.html(
-                    '<div class="vas-msug-nodata">' +
+                    '<div class="vas-msug-nodata"' + mk("VAS_035_NoSuggestions") + '>' +
                     escapeHtml(lbl("VAS_035_NoSuggestions", "No match suggestions")) +
                     '</div>'
                 );
@@ -282,6 +286,8 @@
                 : (row.Confidence === 'REVIEW' ? 'vas-msug-tag-review' : 'vas-msug-tag-low');
             var tagText = row.Confidence === 'HIGH' ? lbl("VAS_035_High", "High")
                 : (row.Confidence === 'REVIEW' ? lbl("VAS_035_Review", "Review") : lbl("VAS_035_Low", "Low"));
+            var tagKey = row.Confidence === 'HIGH' ? "VAS_035_High"
+                : (row.Confidence === 'REVIEW' ? "VAS_035_Review" : "VAS_035_Low");
             var receiptAmt = formatAmount(row.ReceiptAmount, row.ReceiptCurrencySymbol, row.ReceiptPrecision, row.ReceiptCurrency);
             /* Invoice open amount arrives already converted to the receipt
                currency at the payment date — same symbol/precision as the receipt. */
@@ -297,15 +303,15 @@
                 '<span class="vas-msug-row-sep">·</span>' +
                 '<span class="vas-msug-row-amount">' + escapeHtml(receiptAmt) + '</span>' +
                 '</div>' +
-                '<div class="vas-msug-meta">' +
-                '<span class="vas-msug-doc" title="' + escapeHtml(lbl("VAS_035_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(row.ReceiptNo) + '</span>' +
+                '<div class="vas-msug-meta"' + mk("VAS_035_Due") + '>' +
+                '<span class="vas-msug-doc"' + mk("VAS_035_ReceiptNo") + ' title="' + escapeHtml(lbl("VAS_035_ReceiptNo", "Receipt No.")) + '">' + escapeHtml(row.ReceiptNo) + '</span>' +
                 ' → ' +
-                '<span class="vas-msug-doc" title="' + escapeHtml(lbl("VAS_035_InvoiceDetails", "Invoice details")) + '">' + escapeHtml(row.InvoiceNo) + '</span>' +
+                '<span class="vas-msug-doc"' + mk("VAS_035_InvoiceDetails") + ' title="' + escapeHtml(lbl("VAS_035_InvoiceDetails", "Invoice details")) + '">' + escapeHtml(row.InvoiceNo) + '</span>' +
                 ' · ' + escapeHtml(openAmt) +
                 ' · ' + escapeHtml(lbl("VAS_035_Due", "due")) + ' ' + escapeHtml(formatShortDate(row.DueDate)) +
                 '</div>' +
                 '</div>' +
-                '<span class="vas-msug-tag ' + confClass + '">' +
+                '<span class="vas-msug-tag ' + confClass + '"' + mk(tagKey) + '>' +
                 '<span class="vas-msug-tag-dot"></span>' + escapeHtml(tagText) +
                 '</span>' +
                 '<span class="vas-msug-chevron">' +
@@ -339,15 +345,15 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         from + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + sugLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_035_Suggestion" : "VAS_035_Suggestions"));
                 }
                 else {
-                    $footerInfo.text("");
+                    $footerInfo.text("").removeAttr("data-msgkey");
                 }
             }
 
             if ($pageText) {
-                $pageText.text(totalPages > 1 ? (pageNo + " " + lbl("VAS_Of", "of") + " " + totalPages) : "");
+                $pageText.text(totalPages > 1 ? (pageNo + " " + lbl("VAS_Of", "of") + " " + totalPages) : "").attr("data-msgkey", totalPages > 1 ? "VAS_Of" : null);
             }
             if ($prevBtn) { $prevBtn.prop("disabled", pageNo <= 1 || totalPages <= 1); }
             if ($nextBtn) { $nextBtn.prop("disabled", totalPages <= 1 || pageNo >= totalPages); }
@@ -381,7 +387,7 @@
             $('body').addClass('vas-msug-body-lock');
             $dialogBody.empty();
             $dialogBanner.attr('class', 'vas-msug-banner').empty();
-            $dialogFooterApply.prop('disabled', true).text(lbl("VAS_035_ApplyAllocation", "Apply allocation"));
+            $dialogFooterApply.prop('disabled', true).text(lbl("VAS_035_ApplyAllocation", "Apply allocation")).attr("data-msgkey", "VAS_035_ApplyAllocation");
 
             showDialogBusy(true);
 
@@ -411,15 +417,15 @@
 
         function renderDetailEmpty() {
             $dialogBody.html(
-                '<div class="vas-msug-nodata">' +
+                '<div class="vas-msug-nodata"' + mk("VAS_035_NoSuggestions") + '>' +
                 escapeHtml(lbl("VAS_035_NoSuggestions", "No match suggestions")) +
                 '</div>'
             );
         }
 
-        function paneRow(label, value, valueClass) {
+        function paneRow(label, value, valueClass, labelKey) {
             return '<div class="vas-msug-pane-row">' +
-                '<span class="vas-msug-pane-label">' + escapeHtml(label) + '</span>' +
+                '<span class="vas-msug-pane-label"' + mk(labelKey) + '>' + escapeHtml(label) + '</span>' +
                 '<span class="vas-msug-pane-value' + (valueClass ? ' ' + valueClass : '') + '">' + escapeHtml(value || '—') + '</span>' +
                 '</div>';
         }
@@ -436,15 +442,15 @@
             return "";
         }
 
-        function checkRow(ok, title, detail) {
+        function checkRow(ok, title, detail, titleKey, detailKey) {
             var okIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
             var crossIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 
             return '<div class="vas-msug-check ' + (ok ? 'vas-msug-check-ok' : 'vas-msug-check-warn') + '">' +
                 '<span class="vas-msug-check-icon">' + (ok ? okIcon : crossIcon) + '</span>' +
                 '<div class="vas-msug-check-text">' +
-                '<div class="vas-msug-check-title">' + escapeHtml(title) + '</div>' +
-                '<div class="vas-msug-check-detail">' + escapeHtml(detail) + '</div>' +
+                '<div class="vas-msug-check-title"' + mk(titleKey) + '>' + escapeHtml(title) + '</div>' +
+                '<div class="vas-msug-check-detail"' + mk(detailKey) + '>' + escapeHtml(detail) + '</div>' +
                 '</div>' +
                 '</div>';
         }
@@ -469,12 +475,14 @@
                 : (data.Confidence === 'REVIEW' ? 'vas-msug-banner-review' : 'vas-msug-banner-low');
             var verdict = data.Confidence === 'HIGH' ? lbl("VAS_035_HighConfidenceMatch", "High confidence match")
                 : (data.Confidence === 'REVIEW' ? lbl("VAS_035_NeedsReview", "Needs review") : lbl("VAS_035_LowConfidence", "Low confidence match"));
+            var verdictKey = data.Confidence === 'HIGH' ? "VAS_035_HighConfidenceMatch"
+                : (data.Confidence === 'REVIEW' ? "VAS_035_NeedsReview" : "VAS_035_LowConfidence");
 
             $dialogBanner
                 .attr('class', 'vas-msug-banner ' + bannerClass)
                 .html(
                     '<span class="vas-msug-banner-score">' + Number(data.Score || 0) + '%</span>' +
-                    '<span class="vas-msug-banner-verdict">' + escapeHtml(verdict) + '</span>'
+                    '<span class="vas-msug-banner-verdict"' + mk(verdictKey) + '>' + escapeHtml(verdict) + '</span>'
                 );
 
             /* 2 — two-pane compare with a link arrow between them. */
@@ -487,30 +495,30 @@
 
             var paymentPane =
                 '<div class="vas-msug-pane">' +
-                '<div class="vas-msug-pane-head">' + escapeHtml(lbl("VAS_035_PaymentReceipt", "Payment · Receipt")) +
+                '<div class="vas-msug-pane-head"' + mk("VAS_035_PaymentReceipt") + '>' + escapeHtml(lbl("VAS_035_PaymentReceipt", "Payment · Receipt")) +
                 '<span class="vas-msug-pane-doc">' + escapeHtml(data.ReceiptNo || '') + '</span></div>' +
-                paneRow(lbl("VAS_035_DocumentType", "Document Type"), data.ReceiptDocType) +
-                paneRow(lbl("VAS_035_ReceiptDate", "Receipt Date"), formatDate(data.ReceiptDate)) +
-                paneRow(lbl("VAS_Customer", "Customer"), data.ReceiptCustomer) +
-                paneRow(lbl("VAS_035_PaymentMethod", "Payment Method"), data.PaymentMethod) +
-                paneRow(lbl("VAS_035_Reference", "Reference"), data.Reference) +
-                paneRow(lbl("VAS_035_BankAccount", "Bank Account"), formatBankAccount(data)) +
-                paneRow(lbl("VAS_PaymentCurrency", "Currency"), data.ReceiptCurrency) +
-                paneRow(lbl("VAS_035_AmountReceived", "Amount Received"), receiptAmt, 'vas-msug-amount-received') +
+                paneRow(lbl("VAS_035_DocumentType", "Document Type"), data.ReceiptDocType, null, "VAS_035_DocumentType") +
+                paneRow(lbl("VAS_035_ReceiptDate", "Receipt Date"), formatDate(data.ReceiptDate), null, "VAS_035_ReceiptDate") +
+                paneRow(lbl("VAS_Customer", "Customer"), data.ReceiptCustomer, null, "VAS_Customer") +
+                paneRow(lbl("VAS_035_PaymentMethod", "Payment Method"), data.PaymentMethod, null, "VAS_035_PaymentMethod") +
+                paneRow(lbl("VAS_035_Reference", "Reference"), data.Reference, null, "VAS_035_Reference") +
+                paneRow(lbl("VAS_035_BankAccount", "Bank Account"), formatBankAccount(data), null, "VAS_035_BankAccount") +
+                paneRow(lbl("VAS_PaymentCurrency", "Currency"), data.ReceiptCurrency, null, "VAS_PaymentCurrency") +
+                paneRow(lbl("VAS_035_AmountReceived", "Amount Received"), receiptAmt, 'vas-msug-amount-received', "VAS_035_AmountReceived") +
                 '</div>';
 
             var invoicePane =
                 '<div class="vas-msug-pane">' +
-                '<div class="vas-msug-pane-head">' + escapeHtml(lbl("VAS_035_SuggestedInvoice", "Suggested Invoice")) +
+                '<div class="vas-msug-pane-head"' + mk("VAS_035_SuggestedInvoice") + '>' + escapeHtml(lbl("VAS_035_SuggestedInvoice", "Suggested Invoice")) +
                 '<span class="vas-msug-pane-doc">' + escapeHtml(data.InvoiceNo || '') + '</span></div>' +
-                paneRow(lbl("VAS_035_DocumentType", "Document Type"), data.InvoiceDocType) +
-                paneRow(lbl("VAS_035_InvoiceDate", "Invoice Date"), formatDate(data.InvoiceDate)) +
-                paneRow(lbl("VAS_Customer", "Customer"), data.InvoiceCustomer) +
-                paneRow(lbl("VAS_035_PaymentTerms", "Payment Terms"), data.PaymentTerms) +
-                paneRow(lbl("VAS_035_DueDate", "Due Date"), formatDate(data.DueDate)) +
-                paneRow(lbl("VAS_035_GrandTotal", "Grand Total"), grandTotal) +
-                paneRow(lbl("VAS_035_InvCurrency", "Currency"), data.InvoiceCurrency) +
-                paneRow(lbl("VAS_035_OpenAmount", "Open Amount"), openAmt, 'vas-msug-amount-open') +
+                paneRow(lbl("VAS_035_DocumentType", "Document Type"), data.InvoiceDocType, null, "VAS_035_DocumentType") +
+                paneRow(lbl("VAS_035_InvoiceDate", "Invoice Date"), formatDate(data.InvoiceDate), null, "VAS_035_InvoiceDate") +
+                paneRow(lbl("VAS_Customer", "Customer"), data.InvoiceCustomer, null, "VAS_Customer") +
+                paneRow(lbl("VAS_035_PaymentTerms", "Payment Terms"), data.PaymentTerms, null, "VAS_035_PaymentTerms") +
+                paneRow(lbl("VAS_035_DueDate", "Due Date"), formatDate(data.DueDate), null, "VAS_035_DueDate") +
+                paneRow(lbl("VAS_035_GrandTotal", "Grand Total"), grandTotal, null, "VAS_035_GrandTotal") +
+                paneRow(lbl("VAS_035_InvCurrency", "Currency"), data.InvoiceCurrency, null, "VAS_035_InvCurrency") +
+                paneRow(lbl("VAS_035_OpenAmount", "Open Amount"), openAmt, 'vas-msug-amount-open', "VAS_035_OpenAmount") +
                 '</div>';
 
             var compare =
@@ -528,19 +536,19 @@
             var balanceStrip;
             if (isShort) {
                 /* Receipt is short — the difference stays open on the schedule. */
-                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-short">' +
+                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-short"' + mk("VAS_035_StillOpen") + '>' +
                     escapeHtml(balanceAmt + ' ' + lbl("VAS_035_StillOpen", "still open after apply")) +
                     '</div>';
             }
             else if (isOver) {
                 /* Receipt exceeds the open amount — the difference stays
                    unallocated on the receipt after the schedule settles. */
-                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-short">' +
+                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-short"' + mk("VAS_035_RemainsOnReceipt") + '>' +
                     escapeHtml(balanceAmt + ' ' + lbl("VAS_035_RemainsOnReceipt", "remains unallocated on the receipt after apply")) +
                     '</div>';
             }
             else {
-                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-exact">' +
+                balanceStrip = '<div class="vas-msug-balance vas-msug-balance-exact"' + mk("VAS_035_FullySettles") + '>' +
                     escapeHtml(formatAmount(0, data.ReceiptCurrencySymbol, data.ReceiptPrecision, data.ReceiptCurrency) + ' ' + lbl("VAS_035_FullySettles", "balance — fully settles the invoice")) +
                     '</div>';
             }
@@ -552,21 +560,27 @@
 
             var checks =
                 '<div class="vas-msug-why">' +
-                '<div class="vas-msug-why-title">' + escapeHtml(lbl("VAS_035_WhyThisMatch", "Why this match")) + '</div>' +
+                '<div class="vas-msug-why-title"' + mk("VAS_035_WhyThisMatch") + '>' + escapeHtml(lbl("VAS_035_WhyThisMatch", "Why this match")) + '</div>' +
                 checkRow(!!data.PartnerOk,
                     lbl("VAS_035_PartnerMatches", "Partner matches"),
-                    lbl("VAS_035_PartnerMatchesDetail", "Receipt and invoice belong to the same customer")) +
+                    lbl("VAS_035_PartnerMatchesDetail", "Receipt and invoice belong to the same customer"),
+                    "VAS_035_PartnerMatches", "VAS_035_PartnerMatchesDetail") +
                 checkRow(!!data.AmountOk,
                     data.AmountOk ? lbl("VAS_035_AmountMatches", "Amount matches") : lbl("VAS_035_AmountDiffers", "Amount differs"),
-                    receiptAmt + ' ' + lbl("VAS_035_Vs", "vs") + ' ' + openAmtPay) +
+                    receiptAmt + ' ' + lbl("VAS_035_Vs", "vs") + ' ' + openAmtPay,
+                    data.AmountOk ? "VAS_035_AmountMatches" : "VAS_035_AmountDiffers", "VAS_035_Vs") +
                 checkRow(!!data.RefOk,
                     data.RefOk ? lbl("VAS_035_ReferenceCited", "Reference cited") : lbl("VAS_035_NoReferenceCited", "No reference cited"),
                     data.RefOk
                         ? lbl("VAS_035_ReferenceCitedDetail", "Invoice number found in the receipt reference")
-                        : lbl("VAS_035_NoReferenceCitedDetail", "Invoice number not found in the receipt reference")) +
+                        : lbl("VAS_035_NoReferenceCitedDetail", "Invoice number not found in the receipt reference"),
+                    data.RefOk ? "VAS_035_ReferenceCited" : "VAS_035_NoReferenceCited",
+                    data.RefOk ? "VAS_035_ReferenceCitedDetail" : "VAS_035_NoReferenceCitedDetail") +
                 checkRow(!!data.DateOk,
                     data.DateOk ? lbl("VAS_035_WithinDueWindow", "Within due window") : lbl("VAS_035_OutsideDueWindow", "Outside due window"),
-                    gapText) +
+                    gapText,
+                    data.DateOk ? "VAS_035_WithinDueWindow" : "VAS_035_OutsideDueWindow",
+                    Number(data.DateGapDays) >= 0 ? "VAS_035_DaysFromDueDate" : "") +
                 '</div>';
 
             $dialogBody.html(compare + balanceStrip + checks);
@@ -576,6 +590,7 @@
                 .text(isShort
                     ? lbl("VAS_035_ApplyPartPayment", "Apply as part-payment")
                     : lbl("VAS_035_ApplyAllocation", "Apply allocation"))
+                .attr("data-msgkey", isShort ? "VAS_035_ApplyPartPayment" : "VAS_035_ApplyAllocation")
                 .prop('disabled', false);
         }
 
@@ -628,8 +643,8 @@
                 '<div class="vas-msug-dialog-card">' +
 
                 '<div class="vas-msug-dialog-header">' +
-                '<div class="vas-msug-dialog-title">' + escapeHtml(lbl("VAS_035_MatchReview", "Match review")) + '</div>' +
-                '<button type="button" class="vas-msug-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<div class="vas-msug-dialog-title"' + mk("VAS_035_MatchReview") + '>' + escapeHtml(lbl("VAS_035_MatchReview", "Match review")) + '</div>' +
+                '<button type="button" class="vas-msug-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -642,8 +657,8 @@
                 '</div>' +
 
                 '<div class="vas-msug-dialog-footer">' +
-                '<button type="button" class="vas-msug-btn-skip">' + escapeHtml(lbl("VAS_035_Skip", "Skip")) + '</button>' +
-                '<button type="button" class="vas-msug-btn-apply">' + escapeHtml(lbl("VAS_035_ApplyAllocation", "Apply allocation")) + '</button>' +
+                '<button type="button" class="vas-msug-btn-skip"' + mk("VAS_035_Skip") + '>' + escapeHtml(lbl("VAS_035_Skip", "Skip")) + '</button>' +
+                '<button type="button" class="vas-msug-btn-apply"' + mk("VAS_035_ApplyAllocation") + '>' + escapeHtml(lbl("VAS_035_ApplyAllocation", "Apply allocation")) + '</button>' +
                 '</div>' +
 
                 '</div>' +
@@ -686,12 +701,12 @@
                 '<div class="vas-msug-head-left">' +
                 '<span class="vas-msug-icon">' + linkIcon + '</span>' +
                 '<div class="vas-msug-title-group">' +
-                '<span class="vas-msug-title">' + escapeHtml(lbl("VAS_035_MatchSuggestions", "Match Suggestions")) + '</span>' +
-                '<span class="vas-msug-subtitle">' + escapeHtml(lbl("VAS_035_Subtitle", "Unallocated receipts paired with their best-fit invoice")) + '</span>' +
+                '<span class="vas-msug-title"' + mk("VAS_035_MatchSuggestions") + '>' + escapeHtml(lbl("VAS_035_MatchSuggestions", "Match Suggestions")) + '</span>' +
+                '<span class="vas-msug-subtitle"' + mk("VAS_035_Subtitle") + '>' + escapeHtml(lbl("VAS_035_Subtitle", "Unallocated receipts paired with their best-fit invoice")) + '</span>' +
                 '</div>' +
                 '</div>' +
                 /* Header right: open-form link (image_2). */
-                '<a href="javascript:void(0)" class="vas-msug-openform" style="display:none;">' +
+                '<a href="javascript:void(0)" class="vas-msug-openform" style="display:none;"' + mk("VAS_035_OpenAllocationForm") + '>' +
                 escapeHtml(lbl("VAS_035_OpenAllocationForm", "Open Allocation Form")) + ' ' + arrowR +
                 '</a>' +
                 '</div>' +
@@ -703,9 +718,9 @@
                 '<div class="vas-msug-footer" style="display:none;">' +
                 '<span class="vas-msug-footer-info"></span>' +
                 '<div class="vas-msug-pager" style="display:none;">' +
-                '<button type="button" class="vas-msug-page-btn vas-msug-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' + chevL + '</button>' +
+                '<button type="button" class="vas-msug-page-btn vas-msug-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' + chevL + '</button>' +
                 '<span class="vas-msug-page-text"></span>' +
-                '<button type="button" class="vas-msug-page-btn vas-msug-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' + chevR + '</button>' +
+                '<button type="button" class="vas-msug-page-btn vas-msug-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' + chevR + '</button>' +
                 '</div>' +
                 '</div>' +
 

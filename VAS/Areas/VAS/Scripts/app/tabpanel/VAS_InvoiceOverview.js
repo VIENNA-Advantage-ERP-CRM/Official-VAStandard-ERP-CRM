@@ -23,11 +23,14 @@
         var $emptyState;
         var data = null;
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+
         this.init = function () {
             $root = $('<div class="vas-invovw-root"></div>');
             $body = $('<div class="vas-invovw-body"></div>');
             $emptyState = $('<div class="vas-invovw-empty" style="display:none;"></div>');
-            $emptyState.text(VIS.Msg.getMsg("VAS_NoData"));
+            $emptyState.text(VIS.Msg.getMsg("VAS_NoData")).attr("data-msgkey", "VAS_NoData");
             $root.append($body).append($emptyState);
             createBusyIndicator();
         };
@@ -191,11 +194,11 @@
                 '</div>'
             );
 
-            $card.find(".vas-invovw-title").text(VIS.Msg.getMsg("VAS_InvoiceOverview"));
+            $card.find(".vas-invovw-title").text(VIS.Msg.getMsg("VAS_InvoiceOverview")).attr("data-msgkey", "VAS_InvoiceOverview");
             $card.find(".js-doc-no").text(data.DocumentNo || "");
             var issuedDate = formatDate(data.DateInvoiced);
             if (issuedDate) {
-                $card.find(".js-doc-date").text(VIS.Msg.getMsg("VAS_Issued") + " " + issuedDate);
+                $card.find(".js-doc-date").text(VIS.Msg.getMsg("VAS_Issued") + " " + issuedDate).attr("data-msgkey", "VAS_Issued");
             } else {
                 $card.find(".js-doc-date").hide();
                 $card.find(".vas-invovw-sublineDot").hide();
@@ -207,11 +210,11 @@
 
             $card.find(".js-bp-name").text(data.BPName || "");
             $card.find(".js-open-count").text(data.OpenInvoiceCount || 0);
-            $card.find(".js-open-label").text(VIS.Msg.getMsg("VAS_CustomerOpenInvoices"));
+            $card.find(".js-open-label").text(VIS.Msg.getMsg("VAS_CustomerOpenInvoices")).attr("data-msgkey", "VAS_CustomerOpenInvoices");
 
             renderActions($card.find(".vas-invovw-actionsRow"));
 
-            $card.find(".js-cust-label").text(VIS.Msg.getMsg("Customer"));
+            $card.find(".js-cust-label").text(VIS.Msg.getMsg("Customer")).attr("data-msgkey", "Customer");
             $card.find(".js-cust-name").text(data.BPName || "");
 
             var contact = data.ContactName || "";
@@ -225,24 +228,24 @@
                 $card.find(".vas-invovw-detailMeta").first().hide();
             }
 
-            $card.find(".js-due-label").text(VIS.Msg.getMsg("DueDate"));
+            $card.find(".js-due-label").text(VIS.Msg.getMsg("DueDate")).attr("data-msgkey", "DueDate");
             $card.find(".js-due-date").text(formatDate(data.DueDate));
 
             var $duePill = $card.find(".js-due-pill");
             if (data.DueDate) {
                 var diff = data.DaysDifference || 0;
                 if (data.IsOverdue) {
-                    $duePill.text(diff + " " + VIS.Msg.getMsg("VAS_DaysOverdue"));
+                    $duePill.text(diff + " " + VIS.Msg.getMsg("VAS_DaysOverdue")).attr("data-msgkey", "VAS_DaysOverdue");
                     $duePill.addClass("tone-overdue");
                 } else {
-                    $duePill.text(diff + " " + VIS.Msg.getMsg("VAS_DaysRemaining"));
+                    $duePill.text(diff + " " + VIS.Msg.getMsg("VAS_DaysRemaining")).attr("data-msgkey", "VAS_DaysRemaining");
                     $duePill.addClass("tone-remaining");
                 }
             } else {
                 $duePill.hide();
             }
 
-            $card.find(".js-out-label").text(VIS.Msg.getMsg("VAS_Outstanding"));
+            $card.find(".js-out-label").text(VIS.Msg.getMsg("VAS_Outstanding")).attr("data-msgkey", "VAS_Outstanding");
             $card.find(".js-out-amt").text(formatAmount(
                 +(data.Outstanding || 0),
                 data.CurSymbol, data.ISO_Code, data.StdPrecision));
@@ -252,7 +255,7 @@
             var $outMeta = $card.find(".js-out-meta");
             if (grand > 0) {
                 var pct = Math.round((outAmt / grand) * 100);
-                $outMeta.text(pct + "% " + VIS.Msg.getMsg("VAS_OfTotal"));
+                $outMeta.text(pct + "% " + VIS.Msg.getMsg("VAS_OfTotal")).attr("data-msgkey", "VAS_OfTotal");
             } else {
                 $outMeta.hide();
             }
@@ -273,53 +276,59 @@
             var level = (data && data.PaymentRiskLevel) || "none";
             var bp    = (data && data.BPName) || VIS.Msg.getMsg("Customer");
 
-            var titleText, subText, badgeText, subKey;
+            var bpKey = (data && data.BPName) ? null : "Customer";
+
+            var titleText, subText, badgeText, subKey, titleKey, badgeKey;
             if (level === "none") {
-                titleText = VIS.Msg.getMsg("VAS_NoPaymentHistoryTitle").replace("{0}", bp);
-                subText   = VIS.Msg.getMsg("VAS_NoPreviousPaidInvoicesFound");
-                badgeText = VIS.Msg.getMsg("VAS_NoHistory");
+                titleKey  = "VAS_NoPaymentHistoryTitle";
+                titleText = VIS.Msg.getMsg(titleKey).replace("{0}", bp);
+                subKey    = "VAS_NoPreviousPaidInvoicesFound";
+                subText   = VIS.Msg.getMsg(subKey);
+                badgeKey  = "VAS_NoHistory";
+                badgeText = VIS.Msg.getMsg(badgeKey);
             } else {
                 var days = +data.AvgDaysToPay || 0;
-                titleText = VIS.Msg.getMsg("VAS_CustomerPaysInDaysOnAverage")
+                titleKey  = "VAS_CustomerPaysInDaysOnAverage";
+                titleText = VIS.Msg.getMsg(titleKey)
                     .replace("{0}", bp)
                     .replace("{1}", days);
 
                 if (level === "low") {
                     subKey    = "VAS_LikelyToClearBeforeDueDate";
-                    badgeText = VIS.Msg.getMsg("VAS_LowRisk");
+                    badgeKey  = "VAS_LowRisk";
                 } else if (level === "medium") {
                     subKey    = "VAS_UsuallyPaysShortlyAfterDueDate";
-                    badgeText = VIS.Msg.getMsg("VAS_MediumRisk");
+                    badgeKey  = "VAS_MediumRisk";
                 } else {
                     subKey    = "VAS_FrequentlyPaysLate";
-                    badgeText = VIS.Msg.getMsg("VAS_HighRisk");
+                    badgeKey  = "VAS_HighRisk";
                 }
+                badgeText = VIS.Msg.getMsg(badgeKey);
                 subText = VIS.Msg.getMsg(subKey);
             }
 
             $section.addClass("tone-" + level);
-            $section.find(".js-risk-title").text(titleText);
-            $section.find(".js-risk-sub").text(subText);
-            $section.find(".js-risk-badge").text(badgeText);
+            $section.find(".js-risk-title").text(titleText).attr("data-msgkey", msgKeys(titleKey, bpKey));
+            $section.find(".js-risk-sub").text(subText).attr("data-msgkey", subKey);
+            $section.find(".js-risk-badge").text(badgeText).attr("data-msgkey", badgeKey);
         }
 
         function renderNotes($section) {
             var notes = (data && data.Notes) || [];
             var visiblePdf = (data && data.VisibleOnPDFCount) || 0;
 
-            $section.find(".js-notes-title").text(VIS.Msg.getMsg("Notes"));
-            $section.find(".js-notes-add").text(VIS.Msg.getMsg("VAS_AddNote"));
+            $section.find(".js-notes-title").text(VIS.Msg.getMsg("Notes")).attr("data-msgkey", "Notes");
+            $section.find(".js-notes-add").text(VIS.Msg.getMsg("VAS_AddNote")).attr("data-msgkey", "VAS_AddNote");
 
             // Header meta line: "<n> notes · <m> visible on invoice PDF"
             var $meta = $section.find(".js-notes-meta").empty();
-            var notesLabel = (notes.length === 1)
-                ? VIS.Msg.getMsg("VAS_NoteCountOne")
-                : VIS.Msg.getMsg("VAS_NoteCountMany");
-            $meta.append($('<span></span>').text(notes.length + " " + notesLabel));
+            var notesLabelKey = (notes.length === 1) ? "VAS_NoteCountOne" : "VAS_NoteCountMany";
+            var notesLabel = VIS.Msg.getMsg(notesLabelKey);
+            $meta.append($('<span></span>').text(notes.length + " " + notesLabel).attr("data-msgkey", notesLabelKey));
             if (notes.length > 0) {
                 $meta.append($('<span class="vas-invovw-notesDot"></span>').text("·"));
                 $meta.append($('<span></span>').text(
-                    visiblePdf + " " + VIS.Msg.getMsg("VAS_VisibleOnInvoicePDF")));
+                    visiblePdf + " " + VIS.Msg.getMsg("VAS_VisibleOnInvoicePDF")).attr("data-msgkey", "VAS_VisibleOnInvoicePDF"));
             }
 
             // Add-note click handler — open the platform chat popup.
@@ -334,7 +343,7 @@
 
             if (!notes.length) {
                 $list.hide();
-                $empty.text(VIS.Msg.getMsg("VAS_NoNotes")).show();
+                $empty.text(VIS.Msg.getMsg("VAS_NoNotes")).attr("data-msgkey", "VAS_NoNotes").show();
                 return;
             }
             $empty.hide();
@@ -401,19 +410,21 @@
             $row.find(".vas-invovw-noteAuthor").text(headTitle);
 
             var dateLabel = "";
+            var dateKey = null;
             if (n.IsEdited && n.Updated) {
-                dateLabel = VIS.Msg.getMsg("VAS_Edited") + " " + formatDateTime(n.Updated);
+                dateKey = "VAS_Edited";
+                dateLabel = VIS.Msg.getMsg(dateKey) + " " + formatDateTime(n.Updated);
             } else if (n.Created) {
                 dateLabel = formatDateTime(n.Created);
             }
-            $row.find(".vas-invovw-noteDate").text(dateLabel);
+            $row.find(".vas-invovw-noteDate").text(dateLabel).attr("data-msgkey", dateKey);
 
             var $pill = $row.find(".vas-invovw-notePill");
             if (n.IsVisibleToCustomer) {
-                $pill.text(VIS.Msg.getMsg("VAS_VisibleToCustomer"))
+                $pill.text(VIS.Msg.getMsg("VAS_VisibleToCustomer")).attr("data-msgkey", "VAS_VisibleToCustomer")
                      .addClass("tone-public");
             } else {
-                $pill.text(VIS.Msg.getMsg("VAS_Internal"))
+                $pill.text(VIS.Msg.getMsg("VAS_Internal")).attr("data-msgkey", "VAS_Internal")
                      .addClass("tone-internal");
             }
 
@@ -462,42 +473,42 @@
             $section.show();
             $section.toggleClass("is-empty", eligible <= 0);
 
-            $section.find(".js-eligible-title").text(VIS.Msg.getMsg("VAS_EligibleToMakeRecurring"));
+            $section.find(".js-eligible-title").text(VIS.Msg.getMsg("VAS_EligibleToMakeRecurring")).attr("data-msgkey", "VAS_EligibleToMakeRecurring");
 
             var $sub = $section.find(".js-eligible-sub").empty();
             if (eligible <= 0) {
                 $sub.append($('<span></span>').text(
-                    VIS.Msg.getMsg("VAS_NoLinesEligibleForRecurring")));
+                    VIS.Msg.getMsg("VAS_NoLinesEligibleForRecurring")).attr("data-msgkey", "VAS_NoLinesEligibleForRecurring"));
                 if (physical > 0) {
                     $sub.append($('<span class="vas-invovw-eligibleDot"></span>').text("·"));
                     $sub.append($('<span></span>').text(
                         VIS.Msg.getMsg("VAS_PhysicalItemsDetected")
-                            .replace("{0}", physical)));
+                            .replace("{0}", physical)).attr("data-msgkey", "VAS_PhysicalItemsDetected"));
                 }
             } else if (physical === 0 && eligible === totalRec) {
                 $sub.append($('<span></span>').text(
                     VIS.Msg.getMsg("VAS_AllLinesAreServicesOrExpenses")
-                        .replace("{0}", totalRec)));
+                        .replace("{0}", totalRec)).attr("data-msgkey", "VAS_AllLinesAreServicesOrExpenses"));
                 $sub.append($('<span class="vas-invovw-eligibleDot"></span>').text("·"));
                 $sub.append($('<span></span>').text(
-                    VIS.Msg.getMsg("VAS_NoPhysicalItemsDetected")));
+                    VIS.Msg.getMsg("VAS_NoPhysicalItemsDetected")).attr("data-msgkey", "VAS_NoPhysicalItemsDetected"));
             } else {
                 $sub.append($('<span></span>').text(
                     VIS.Msg.getMsg("VAS_LinesEligibleForRecurring")
                         .replace("{0}", eligible)
-                        .replace("{1}", totalRec)));
+                        .replace("{1}", totalRec)).attr("data-msgkey", "VAS_LinesEligibleForRecurring"));
                 if (physical > 0) {
                     $sub.append($('<span class="vas-invovw-eligibleDot"></span>').text("·"));
                     $sub.append($('<span></span>').text(
                         VIS.Msg.getMsg("VAS_PhysicalItemsDetected")
-                            .replace("{0}", physical)));
+                            .replace("{0}", physical)).attr("data-msgkey", "VAS_PhysicalItemsDetected"));
                 }
             }
 
             var $btn = $section.find(".js-eligible-btn");
             if (eligible > 0) {
                 $btn.show();
-                $btn.text(VIS.Msg.getMsg("VAS_SetUpRecurring"));
+                $btn.text(VIS.Msg.getMsg("VAS_SetUpRecurring")).attr("data-msgkey", "VAS_SetUpRecurring");
                 $btn.off("click.vasInvOvwRec").on("click.vasInvOvwRec", function () {
                     var info = (VIS && VIS.ADialog && VIS.ADialog.info)
                         ? VIS.ADialog.info
@@ -512,7 +523,7 @@
 
         function renderLines($section) {
             var lines = (data && data.Lines) || [];
-            $section.find(".js-lines-title").text(VIS.Msg.getMsg("VAS_LineItems"));
+            $section.find(".js-lines-title").text(VIS.Msg.getMsg("VAS_LineItems")).attr("data-msgkey", "VAS_LineItems");
 
             if (!lines.length) {
                 $section.find(".js-lines-thead").empty();
@@ -528,15 +539,15 @@
             var $thead = $section.find(".js-lines-thead").empty();
             $thead
                 .append($('<th class="vas-invovw-thDesc"></th>')
-                    .text(VIS.Msg.getMsg("Description")))
+                    .text(VIS.Msg.getMsg("Description")).attr("data-msgkey", "Description"))
                 .append($('<th class="vas-invovw-thType"></th>')
-                    .text(VIS.Msg.getMsg("Type")))
+                    .text(VIS.Msg.getMsg("Type")).attr("data-msgkey", "Type"))
                 .append($('<th class="vas-invovw-thQty"></th>')
-                    .text(VIS.Msg.getMsg("Quantity")))
+                    .text(VIS.Msg.getMsg("Quantity")).attr("data-msgkey", "Quantity"))
                 .append($('<th class="vas-invovw-thRate"></th>')
-                    .text(VIS.Msg.getMsg("VAS_Rate")))
+                    .text(VIS.Msg.getMsg("VAS_Rate")).attr("data-msgkey", "VAS_Rate"))
                 .append($('<th class="vas-invovw-thAmt"></th>')
-                    .text(VIS.Msg.getMsg("Amount")));
+                    .text(VIS.Msg.getMsg("Amount")).attr("data-msgkey", "Amount"));
 
             var $tbody = $section.find(".js-lines-body").empty();
             for (var i = 0; i < lines.length; i++) {
@@ -595,7 +606,7 @@
                 var row = rows[i];
                 var $row = $('<div class="vas-invovw-totalRow"></div>').addClass(row.cssClass);
                 $row.append($('<span class="vas-invovw-totalLabel"></span>')
-                    .text(VIS.Msg.getMsg(row.msgKey)));
+                    .text(VIS.Msg.getMsg(row.msgKey)).attr("data-msgkey", row.msgKey));
                 $row.append($('<span class="vas-invovw-totalValue"></span>')
                     .text(formatAmount(row.value, data.CurSymbol, data.ISO_Code, precision)));
                 $container.append($row);
@@ -632,7 +643,7 @@
             $row.find(".vas-invovw-btn").each(function () {
                 var $b = $(this);
                 var key = $b.attr("data-action");
-                $b.text(VIS.Msg.getMsg(labels[key]));
+                $b.text(VIS.Msg.getMsg(labels[key])).attr("data-msgkey", labels[key]);
             });
 
             // Disable when no invoice context.
@@ -726,7 +737,7 @@
             $sub.append($('<span class="vas-invovw-rpDot"></span>').text("·"));
             $sub.append($('<span></span>').text(
                 VIS.Msg.getMsg("VAS_Outstanding") + " " +
-                formatAmount(outstanding, meta.CurSymbol, meta.ISO_Code, precision)));
+                formatAmount(outstanding, meta.CurSymbol, meta.ISO_Code, precision)).attr("data-msgkey", "VAS_Outstanding"));
             $form.append($sub);
 
             // ---- Amount Received --------------------------------------------
@@ -753,9 +764,9 @@
                     '<div class="vas-invovw-rpAmtError js-rp-amt-error" style="display:none;"></div>' +
                 '</div>'
             );
-            $amtBlock.find(".vas-invovw-rpLabel").text(VIS.Msg.getMsg("VAS_AmountReceived"));
-            $amtBlock.find(".vas-invovw-rpRadio").eq(0).find("span").text(VIS.Msg.getMsg("VAS_Full"));
-            $amtBlock.find(".vas-invovw-rpRadio").eq(1).find("span").text(VIS.Msg.getMsg("VAS_Partial"));
+            $amtBlock.find(".vas-invovw-rpLabel").text(VIS.Msg.getMsg("VAS_AmountReceived")).attr("data-msgkey", "VAS_AmountReceived");
+            $amtBlock.find(".vas-invovw-rpRadio").eq(0).find("span").text(VIS.Msg.getMsg("VAS_Full")).attr("data-msgkey", "VAS_Full");
+            $amtBlock.find(".vas-invovw-rpRadio").eq(1).find("span").text(VIS.Msg.getMsg("VAS_Partial")).attr("data-msgkey", "VAS_Partial");
 
             var $amt    = $amtBlock.find(".vas-invovw-rpAmt");
             var $amtCur = $amtBlock.find(".vas-invovw-rpAmtCur");
@@ -830,9 +841,9 @@
                 '</div>'
             );
             $row1.find(".vas-invovw-rpField").eq(0).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_PaymentDate"));
+                .text(VIS.Msg.getMsg("VAS_PaymentDate")).attr("data-msgkey", "VAS_PaymentDate");
             $row1.find(".vas-invovw-rpField").eq(1).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_PaymentMethod"));
+                .text(VIS.Msg.getMsg("VAS_PaymentMethod")).attr("data-msgkey", "VAS_PaymentMethod");
 
             var $date    = $row1.find(".vas-invovw-rpDate");
             var $method  = $row1.find(".vas-invovw-rpMethod");
@@ -862,9 +873,9 @@
                 '</div>'
             );
             $row2.find(".vas-invovw-rpField").eq(0).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_ReferenceTrxId"));
+                .text(VIS.Msg.getMsg("VAS_ReferenceTrxId")).attr("data-msgkey", "VAS_ReferenceTrxId");
             $row2.find(".vas-invovw-rpField").eq(1).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_DepositTo"));
+                .text(VIS.Msg.getMsg("VAS_DepositTo")).attr("data-msgkey", "VAS_DepositTo");
 
             var $ref  = $row2.find(".vas-invovw-rpRef");
             var $bank = $row2.find(".vas-invovw-rpBank");
@@ -893,9 +904,9 @@
                 '</div>'
             );
             $row3.find(".vas-invovw-rpField").eq(0).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_CurrencyType"));
+                .text(VIS.Msg.getMsg("VAS_CurrencyType")).attr("data-msgkey", "VAS_CurrencyType");
             $row3.find(".js-check-no-cell").find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("CheckNo"));
+                .text(VIS.Msg.getMsg("CheckNo")).attr("data-msgkey", "CheckNo");
 
             var $conv      = $row3.find(".vas-invovw-rpConv");
             var $checkNo   = $row3.find(".vas-invovw-rpCheckNo");
@@ -919,7 +930,7 @@
                 '</div>'
             );
             $checkDateRow.find(".vas-invovw-rpField").eq(0).find(".vas-invovw-rpLabel")
-                .text(VIS.Msg.getMsg("VAS_CheckDate"));
+                .text(VIS.Msg.getMsg("VAS_CheckDate")).attr("data-msgkey", "VAS_CheckDate");
             var $checkDate = $checkDateRow.find(".vas-invovw-rpCheckDate");
             $form.append($checkDateRow);
 
@@ -942,7 +953,7 @@
                     '<button type="button" class="vas-invovw-btn is-primary js-rp-record"></button>' +
                 '</div>'
             );
-            $footer.find(".js-rp-cancel").text(VIS.Msg.getMsg("Cancel"));
+            $footer.find(".js-rp-cancel").text(VIS.Msg.getMsg("Cancel")).attr("data-msgkey", "Cancel");
             var $btnRecord = $footer.find(".js-rp-record");
             $form.append($footer);
 
@@ -962,7 +973,7 @@
                 var $err = $amtBlock.find(".js-rp-amt-error");
                 var exceeds = (amt > outstanding);
                 if (exceeds) {
-                    $err.text(VIS.Msg.getMsg("VAS_PaymentExceedsOutstanding"));
+                    $err.text(VIS.Msg.getMsg("VAS_PaymentExceedsOutstanding")).attr("data-msgkey", "VAS_PaymentExceedsOutstanding");
                     $err.show();
                     $amt.addClass("is-error");
                 } else {
@@ -971,7 +982,7 @@
                 }
 
                 $btnRecord.text(VIS.Msg.getMsg("VAS_RecordPayment") + " " +
-                                formatAmount(amt, cc.CurSymbol, cc.ISO_Code, precision));
+                                formatAmount(amt, cc.CurSymbol, cc.ISO_Code, precision)).attr("data-msgkey", "VAS_RecordPayment");
                 $btnRecord.prop("disabled", !(amt > 0) || exceeds);
             }
             $amt.on("input", updateRecordButton);
@@ -1142,14 +1153,16 @@
                     date:   data.IsFullyPaid ? formatDateShort(data.PaidDate) : "",
                     pendingText: data.DueDate
                                  ? VIS.Msg.getMsg("VAS_Due") + " " + formatDateShort(data.DueDate)
-                                 : ""
+                                 : "",
+                    pendingKey: data.DueDate ? "VAS_Due" : null
                 },
                 {
                     msgKey: "VAS_Closed",
                     done:   !!data.IsClosed,
                     name:   "",
                     date:   "",
-                    pendingText: VIS.Msg.getMsg("Pending")
+                    pendingText: VIS.Msg.getMsg("Pending"),
+                    pendingKey: "Pending"
                 }
             ];
 
@@ -1172,14 +1185,14 @@
                 $step.toggleClass("is-done",    s.done);
                 $step.toggleClass("is-pending", !s.done);
                 $step.toggleClass("is-active",  isActive);
-                $step.find(".vas-invovw-tlLabel").text(VIS.Msg.getMsg(s.msgKey));
+                $step.find(".vas-invovw-tlLabel").text(VIS.Msg.getMsg(s.msgKey)).attr("data-msgkey", s.msgKey);
 
                 var $sub = $step.find(".vas-invovw-tlSub");
                 if (s.done && isActive && s.activeUsesSince) {
                     var bits = [];
                     if (s.date) bits.push(VIS.Msg.getMsg("VAS_Since") + " " + s.date);
                     bits.push(VIS.Msg.getMsg("Active"));
-                    $sub.text(bits.join(" · "));
+                    $sub.text(bits.join(" · ")).attr("data-msgkey", msgKeys(s.date ? "VAS_Since" : null, "Active"));
                 } else if (s.done) {
                     var parts = [];
                     if (s.name) parts.push(s.name);
@@ -1190,7 +1203,7 @@
                             $('<i class="fa fa-check vas-invovw-tlCheck" aria-hidden="true"></i>'));
                     }
                 } else {
-                    $sub.text(s.pendingText || " ");
+                    $sub.text(s.pendingText || " ").attr("data-msgkey", (s.pendingText && s.pendingKey) || null);
                 }
 
                 $container.append($step);

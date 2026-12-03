@@ -70,6 +70,10 @@
             });
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -130,7 +134,8 @@
             var isHighRisk = daysOverdue > 0;
             var cls   = isHighRisk ? 'vas-td-chip-risk' : 'vas-td-chip-ontrack';
             var label = isHighRisk ? lbl("VAS_061_HighRisk", 'HIGH RISK') : lbl("VAS_061_OnTrack", 'ON TRACK');
-            return '<span class="vas-td-chip ' + cls + '">' + label + '</span>';
+            var labelKey = isHighRisk ? "VAS_061_HighRisk" : "VAS_061_OnTrack";
+            return '<span class="vas-td-chip ' + cls + '"' + mk(labelKey) + '>' + label + '</span>';
         }
 
         /* ── Overdue label ──
@@ -140,7 +145,8 @@
             var text = Number(daysOverdue) > 0
                 ? lbl("VAS_061_OldestOverdueDays", 'Oldest Overdue Days') + daysOverdue
                 : (statusText || lbl("VAS_061_NotYetOverdue", 'Not yet overdue'));
-            return '<span class="vas-td-overdue-label">' + escapeHtml(text) + '</span>';
+            var textKey = Number(daysOverdue) > 0 ? "VAS_061_OldestOverdueDays" : (statusText ? "" : "VAS_061_NotYetOverdue");
+            return '<span class="vas-td-overdue-label"' + mk(textKey) + '>' + escapeHtml(text) + '</span>';
         }
 
         /* ── Render rows ── */
@@ -150,7 +156,7 @@
 
             if (!rows || rows.length === 0) {
                 $listBody.append(
-                    '<div class="vas-td-nodata">' +
+                    '<div class="vas-td-nodata"' + mk("VAS_061_NoData") + '>' +
                         lbl("VAS_061_NoData", 'No data') +
                     '</div>'
                 );
@@ -203,10 +209,10 @@
                             '</svg>' +
                         '</div>' +
                         '<div>' +
-                            '<div class="vas-td-title">' +
+                            '<div class="vas-td-title"' + mk("VAS_061_TopDebtors") + '>' +
                                 lbl("VAS_061_TopDebtors", 'Highest Debtors') +
                             '</div>' +
-                            '<div class="vas-td-subtitle">' +
+                            '<div class="vas-td-subtitle"' + mk("VAS_061_LargestUnpaidBalances") + '>' +
                                 lbl("VAS_061_LargestUnpaidBalances", 'LARGEST UNPAID BALANCES') +
                             '</div>' +
                         '</div>' +
