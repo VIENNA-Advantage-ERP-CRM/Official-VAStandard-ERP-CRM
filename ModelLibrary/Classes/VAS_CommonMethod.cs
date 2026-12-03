@@ -92,6 +92,8 @@ namespace ModelLibrary.Classes
                         oldAttachment = new MMailAttachment1(ctx, mailAttachmentIDs[i], trx);
                         newAttachment = new MMailAttachment1(ctx, 0, trx);
                         oldAttachment.CopyTo(newAttachment);
+                        // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                        newAttachment.SetClientOrg(oldAttachment);
                         newAttachment.Set_ValueNoCheck("Created", oldAttachment.GetCreated());
                         if (ToRecordID != 0)
                             newAttachment.SetRecord_ID(ToRecordID);
@@ -117,6 +119,8 @@ namespace ModelLibrary.Classes
                         oldAppointment = new MAppointmentsInfo(ctx, historyRecordIDs[i], trx);
                         newAppointment = new MAppointmentsInfo(ctx, 0, trx);
                         oldAppointment.CopyTo(newAppointment);
+                        // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                        newAppointment.SetClientOrg(oldAppointment);
                         //VAI052-Start/End date may be empty; .Value would throw and stop the whole copy
                         if (oldAppointment.GetStartDate().HasValue)
                             newAppointment.SetStartDate(oldAppointment.GetStartDate().Value.ToLocalTime());
@@ -155,6 +159,7 @@ namespace ModelLibrary.Classes
                                 PO fromTranscript = tbl.GetPO(ctx, AppointmentTranscriptIDs[j], trx);
                                 PO toTranscript = tbl.GetPO(ctx, 0, trx);
                                 fromTranscript.CopyTo(toTranscript);
+                                toTranscript.SetClientOrg(fromTranscript);
                                 toTranscript.Set_ValueNoCheck("Created", fromTranscript.GetCreated());
                                 toTranscript.Set_ValueNoCheck("AppointmentsInfo_ID", newAppointment.GetAppointmentsInfo_ID());
                                 if (!toTranscript.Save())
@@ -191,6 +196,8 @@ namespace ModelLibrary.Classes
                     MChat oldChat = new MChat(ctx, chatIDs[0], trx);
                     MChat newChat = new MChat(ctx, 0, trx);
                     oldChat.CopyTo(newChat);
+                    // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                    newChat.SetClientOrg(oldChat);
                     newChat.Set_ValueNoCheck("Created", oldChat.GetCreated());
                     if (ToRecordID != 0)
                         newChat.SetRecord_ID(ToRecordID);
@@ -210,6 +217,7 @@ namespace ModelLibrary.Classes
                                 oldChatEntry = new MChatEntry(ctx, chatEntryID, trx);
                                 newChatEntry = new MChatEntry(ctx, 0, trx);
                                 oldChatEntry.CopyTo(newChatEntry);
+                                newChatEntry.SetClientOrg(oldChatEntry);
                                 newChatEntry.SetCM_Chat_ID(newChat.GetCM_Chat_ID());
                                 newChatEntry.SetCharacterData(oldChatEntry.GetCharacterData());
                                 newChatEntry.Set_ValueNoCheck("Created", oldChatEntry.GetCreated());
@@ -242,6 +250,8 @@ namespace ModelLibrary.Classes
                             PO FromRecord = tbl.GetPO(ctx, Util.GetValueOfInt(dsChat.Tables[0].Rows[i]["VA048_CallDetails_ID"]), trx);
                             PO ToRecord = tbl.GetPO(ctx, 0, trx);
                             FromRecord.CopyTo(ToRecord);
+                            // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                            ToRecord.SetClientOrg(FromRecord);
                             ToRecord.Set_ValueNoCheck("Created", FromRecord.GetCreated());
                             if (ToRecordID != 0)
                                 ToRecord.Set_Value("Record_ID", ToRecordID);
