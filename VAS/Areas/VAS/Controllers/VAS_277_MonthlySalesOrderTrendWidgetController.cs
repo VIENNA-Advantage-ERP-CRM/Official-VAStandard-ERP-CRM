@@ -330,7 +330,7 @@ namespace VAS.Controllers
                    AND EXISTS (SELECT 1 FROM C_DocType dt WHERE dt.C_DocType_ID = o.C_DocTypeTarget_ID AND dt.DocSubTypeSO IN ('SO', 'WR', 'BO'))
                    AND o.DocStatus NOT IN ('VO', 'RE')
                    AND o.DateOrdered >= @From_Date
-                   AND o.DateOrdered < @To_Date";
+                   AND o.DateOrdered < @Range_End"; // VAS163 2026-12-03: was @To_Date - the PostgreSQL converter rewrites TO_DATE to TO_TIMESTAMP, also inside the parameter name
 
             baseOrdersSql = MRole.GetDefault(ctx).AddAccessSQL(baseOrdersSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -355,7 +355,7 @@ namespace VAS.Controllers
                 {
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
                     new SqlParameter("@From_Date", fromDate),
-                    new SqlParameter("@To_Date", toDate)
+                    new SqlParameter("@Range_End", toDate)
                 });
 
                 while (dr != null && dr.Read())

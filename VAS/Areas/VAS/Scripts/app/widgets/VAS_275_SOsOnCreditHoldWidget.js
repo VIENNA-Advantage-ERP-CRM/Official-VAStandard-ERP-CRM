@@ -672,7 +672,7 @@
         ];
 
         function drawDocumentsTable() {
-            var el = document.getElementById('vas275-docstbl');
+            var el = ($mask ? $mask.find('#vas275-docstbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el) { return; }
             var tpl = DOC_COLS.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
             var pages = Math.max(1, Math.ceil(docsState.total / docsState.size));

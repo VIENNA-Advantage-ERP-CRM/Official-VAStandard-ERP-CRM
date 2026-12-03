@@ -1010,7 +1010,7 @@ namespace VASLogic.Models
                                           bo.DocumentNo  AS BlanketNo
                                      FROM C_Order o
                                      INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = o.C_Order_Blanket)
+                                            ON (bo.C_Order_ID = CAST(o.C_Order_Blanket AS INTEGER))
                                     WHERE o.C_Order_ID = @C_Order_ID
                                       AND COALESCE(bo.IsActive, 'Y') = 'Y'";
                     DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);

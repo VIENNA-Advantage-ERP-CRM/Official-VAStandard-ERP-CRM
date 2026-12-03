@@ -54,7 +54,7 @@
  * VAS163 2026-11-27 (Sr 54-62):
  * 27 | Confirmed / Scrapped Quantity cannot be greater than Target Quantity. | VAS_090_ConfirmedAboveTarget / VAS_090_ScrappedAboveTarget (reused)
  * 28 | Quantity should not be greater than Target Quantity | VAS_172_ConfScrapExceedsTarget (reused)
- * 29 | Quantity exceeds the decimal places allowed for this UOM: (precision appended) | VAS_155_WC_QtyPrecision (new)
+ * 29 | Quantity exceeds the decimal places allowed for this UOM: (precision appended) | VAS_155_WC_QtyPrecision (new; 2026-12-02 Sr 57: server safety net only, inputs restrict decimals)
  * 30 | Confirmed / Scrapped quantity must be zero or a positive number. | VAS_155_WC_InvalidConfirmedQty / VAS_155_WC_InvalidScrappedQty
  * 31 | Quality Control / Test Parameter / Acceptable Value / Actual Value | VAS_090_QualityControl / VAS_104_TestParameter / VAS_104_AcceptableValue / VAS_104_ActualValue (reused)
  * 32 | Select / Save                                    | VAS_Select / VAS_Save (reused)
@@ -231,15 +231,75 @@
             return s.substring(i + 1).replace(/0+$/, '').length;
         }
 
+        // VAS163 2026-12-02: Sr 57 culture-neutral, non-negative number string from pasted / dropped text, cut to
+        // 'precision' decimals ('' when the text is no number). The browser culture's decimal mark is the decimal
+        // mark (a '.' too when the text has no culture mark); other separators and spaces are thousands marks.
+        function sanitizeQtyText(text, precision) {
+            var s = String(text == null ? '' : text).replace(/[\s  ']/g, '');
+            var cultureMark = '.';
+            try { cultureMark = (1.5).toLocaleString(window.navigator.language).replace(/\d/g, '').charAt(0) || '.'; } catch (ignored) { }
+            var mark = s.indexOf(cultureMark) >= 0 ? cultureMark : (s.indexOf('.') >= 0 ? '.' : '');
+            var lastSep = mark ? s.lastIndexOf(mark) : -1;
+            var intPart = lastSep >= 0 ? s.substring(0, lastSep) : s;
+            var decPart = lastSep >= 0 ? s.substring(lastSep + 1) : '';
+            intPart = intPart.replace(/[.,]/g, '');
+            if (!/^\d*$/.test(intPart) || !/^\d*$/.test(decPart) || (intPart + decPart) === '') { return ''; }
+            decPart = decPart.substring(0, precision);
+            return (intPart || '0') + (decPart.length ? '.' + decPart : '');
+        }
+
+        // VAS163 2026-12-02: Sr 57 restrict a quantity input to the line UOM's StdPrecision while typing and on
+        // paste / drop: no decimal mark when precision is 0, no extra decimals, no sign / exponent characters.
+        function restrictQtyInput(input, precision, onChange) {
+            var lastValid = decimalPlaces(input.value) > precision ? sanitizeQtyText(input.value, precision) : input.value;
+            input.value = lastValid;
+
+            input.addEventListener('keydown', function (e) {
+                if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+                var k = e.key;
+                if (k === 'e' || k === 'E' || k === '+' || k === '-') { e.preventDefault(); return; }
+                if (precision === 0 && (k === '.' || k === ',' || k === 'Decimal')) { e.preventDefault(); }
+            });
+
+            function insertText(text) {
+                var clean = sanitizeQtyText(text, precision);
+                if (clean === '') { return; }
+                input.value = clean;
+                lastValid = clean;
+                if (onChange) { onChange(); }
+            }
+            input.addEventListener('paste', function (e) {
+                var cd = e.clipboardData || window.clipboardData;
+                if (!cd) { return; }
+                e.preventDefault();
+                insertText(cd.getData('text'));
+            });
+            input.addEventListener('drop', function (e) {
+                if (!e.dataTransfer) { return; }
+                e.preventDefault();
+                insertText(e.dataTransfer.getData('text'));
+            });
+
+            // Typed value with too many decimals (or a decimal when precision is 0): keep the previous value.
+            input.addEventListener('input', function () {
+                var v = input.value;
+                var dot = v.indexOf('.');
+                var typedDecimals = dot < 0 ? 0 : v.length - dot - 1;
+                if (v !== '' && (typedDecimals > precision || (precision === 0 && dot >= 0) || Number(v) < 0)) {
+                    input.value = lastValid;
+                } else if (v !== '' || !(input.validity && input.validity.badInput)) {
+                    lastValid = v;
+                }
+            });
+        }
+
         // VAS163 2026-11-27: Sr 54-57 quantity rules of the Review Confirmation Line form; '' when valid.
         function validateLineQty(line, confirmedText, scrappedText) {
             var target = Number(line.targetQty) || 0;
-            var precision = Math.max(0, Number(line.uomPrecision) || 0);
             var c = parseFloat(confirmedText) || 0;
             var s = parseFloat(scrappedText) || 0;
-            if (decimalPlaces(confirmedText) > precision || decimalPlaces(scrappedText) > precision) {
-                return lbl('VAS_155_WC_QtyPrecision', 'Quantity exceeds the decimal places allowed for this UOM:') + ' ' + precision;
-            }
+            // VAS163 2026-12-02: Sr 57 no precision message any more - the inputs only accept the UOM's decimals
+            // (restrictQtyInput); the server keeps its precision check as a safety net.
             if (c < 0) { return lbl('VAS_155_WC_InvalidConfirmedQty', 'Confirmed quantity must be zero or a positive number.'); }
             if (s < 0) { return lbl('VAS_155_WC_InvalidScrappedQty', 'Scrapped quantity must be zero or a positive number.'); }
             if (c > target) { return lbl('VAS_090_ConfirmedAboveTarget', 'Confirmed Quantity cannot be greater than Target Quantity.'); }
@@ -877,6 +937,9 @@
                 showQtyInfo(message);
                 return message;
             }
+            // VAS163 2026-12-02: Sr 57 restriction listeners first, so updateDiff sees the restricted value.
+            restrictQtyInput(confirmedInput, precision, updateDiff);
+            restrictQtyInput(scrappedInput, precision, updateDiff);
             confirmedInput.addEventListener('input', updateDiff);
             scrappedInput.addEventListener('input', updateDiff);
             locatorSelect.addEventListener('change', function () {

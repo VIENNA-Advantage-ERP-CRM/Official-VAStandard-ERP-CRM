@@ -137,6 +137,8 @@
 /* VAS163 2026-11-30: Sr 85 the selects size to their text (was min-width 7.5em / 5.2em). */
 .MPC-dow-month {
     min-width: 0;
+    /* VAS163 2026-12-02: Sr 112 width set from the longest month name (JS sizeMonthSelect); never capped. */
+    max-width: none;
 }
 
 .MPC-dow-year {

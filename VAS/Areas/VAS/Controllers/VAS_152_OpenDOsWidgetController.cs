@@ -27,6 +27,7 @@ namespace VAS.Controllers
     /// Widget number 152.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-22 Created
+    ///   VAS163      2026-12-02 Sr 45 open = DR/IP customer shipments (MovementType 'C-'), IsReturnTrx flag not used.
     /// </summary>
     public class VAS_152_OpenDOsWidgetController : Controller
     {
@@ -45,15 +46,18 @@ namespace VAS.Controllers
 
             Ctx ctx = Session["ctx"] as Ctx;
 
+            // VAS163 2026-12-02: Sr 45 a Delivery Order is what the Delivery Order window shows: customer shipment
+            // MovementType 'C-' (customer returns are 'C+'). The IsReturnTrx flag is not used: shipment 590008 (IP)
+            // carries IsReturnTrx 'Y' with MovementType 'C-' and is listed in the Delivery Order window but was
+            // missing from the count. Open = Drafted or In Progress.
             string sql = @"
                 SELECT
-                    COUNT(*) AS Open_Do_Count
+                    COUNT(1) AS Open_Do_Count
                 FROM M_InOut io
                 WHERE io.IsActive = 'Y'
                   AND io.IsSOTrx = 'Y'
-                  AND io.IsReturnTrx = 'N'
                   AND io.MovementType = 'C-'
-                  AND io.DocStatus IN ('DR', 'IP', 'WC')";
+                  AND io.DocStatus IN ('DR', 'IP')";
 
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 

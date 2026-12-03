@@ -32,6 +32,7 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-21 Created
     ///   VAS163      2026-11-27 Sr 44 stock per product + warehouse (all attribute set instances), item products only.
+    ///   VAS163      2026-12-02 Sr 44 real sales orders only (no quotations/blanket/returns), line warehouse stock.
     /// </summary>
     public class VAS_142_BackordersWidgetController : Controller
     {
@@ -57,26 +58,36 @@ namespace VAS.Controllers
             // The role access (AddAccessSQL) is applied to the order-line fragment only: applied to the whole
             // statement it also added a record-access check on the M_Storage subquery (M_Storage has no single key
             // column -> ORA-00904 "S"."M_STORAGE_ID"). Stock and product are joined outside the filtered fragment.
+            // VAS163 2026-12-02: Sr 44 only real sales orders (DocBaseType SOO, not a quotation / proposal: subtype not
+            // ON/OB and IsSalesQuotation 'N'; blanket orders BOO and returns excluded) and the stock of the line
+            // warehouse (fallback: order warehouse). Stock figure = QtyOnHand (reserved qty is not subtracted: the
+            // reservation already contains the pending qty of the line itself, so on-hand minus reserved counted
+            // lines like SO 50254 "4 mm screws" whose stock covers the pending qty).
             string openLinesSql = @"
                 SELECT
-                    o.M_Warehouse_ID AS M_Warehouse_ID,
+                    COALESCE(ol.M_Warehouse_ID, o.M_Warehouse_ID) AS M_Warehouse_ID,
                     ol.M_Product_ID AS M_Product_ID,
+                    o.C_DocType_ID AS C_DocType_ID,
                     COALESCE(ol.QtyOrdered, 0) - COALESCE(ol.QtyDelivered, 0) AS Qty_Pending
                 FROM C_Order o
                 INNER JOIN C_OrderLine ol ON (ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y')
                 WHERE o.IsActive = 'Y'
                   AND o.IsSOTrx = 'Y'
-                  AND o.IsReturnTrx = 'N'
+                  AND COALESCE(o.IsReturnTrx, 'N') = 'N'
+                  AND COALESCE(o.IsSalesQuotation, 'N') = 'N'
                   AND o.DocStatus = 'CO'
-                  AND o.M_Warehouse_ID IS NOT NULL
+                  AND (ol.M_Warehouse_ID IS NOT NULL OR o.M_Warehouse_ID IS NOT NULL)
                   AND ol.M_Product_ID IS NOT NULL
                   AND COALESCE(ol.QtyOrdered, 0) - COALESCE(ol.QtyDelivered, 0) > 0";
             openLinesSql = MRole.GetDefault(ctx).AddAccessSQL(openLinesSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-12-02: Sr 44 document type checked outside the access-filtered fragment; client id bound.
             string orderSql = @"
                 SELECT
                     COUNT(1) AS Backorder_Line_Count
                 FROM (" + openLinesSql + @") bl
+                INNER JOIN C_DocType dt ON (dt.C_DocType_ID = bl.C_DocType_ID AND dt.DocBaseType = 'SOO'
+                     AND COALESCE(dt.DocSubTypeSO, ' ') NOT IN ('ON', 'OB') AND COALESCE(dt.IsReturnTrx, 'N') = 'N')
                 INNER JOIN M_Product p ON (p.M_Product_ID = bl.M_Product_ID AND p.IsActive = 'Y'
                      AND p.IsStocked = 'Y' AND p.ProductType = 'I')
                 LEFT OUTER JOIN (
@@ -86,14 +97,15 @@ namespace VAS.Controllers
                         SUM(COALESCE(s.QtyOnHand, 0)) AS Qty_On_Hand
                     FROM M_Locator l
                     INNER JOIN M_Storage s ON (s.M_Locator_ID = l.M_Locator_ID AND s.IsActive = 'Y')
-                    WHERE l.IsActive = 'Y' AND s.AD_Client_ID = " + ctx.GetAD_Client_ID() + @"
+                    WHERE l.IsActive = 'Y' AND s.AD_Client_ID = @adClientId
                     GROUP BY l.M_Warehouse_ID, s.M_Product_ID
                 ) sw ON (sw.M_Warehouse_ID = bl.M_Warehouse_ID AND sw.M_Product_ID = bl.M_Product_ID)
                 WHERE bl.Qty_Pending > COALESCE(sw.Qty_On_Hand, 0)";
 
             try
             {
-                int count = Util.GetValueOfInt(DB.ExecuteScalar(orderSql, new SqlParameter[0], null));
+                SqlParameter[] param = new SqlParameter[] { new SqlParameter("@adClientId", ctx.GetAD_Client_ID()) };
+                int count = Util.GetValueOfInt(DB.ExecuteScalar(orderSql, param, null));
                 return Ok(new { backorderLineCount = count });
             }
             catch (Exception ex)

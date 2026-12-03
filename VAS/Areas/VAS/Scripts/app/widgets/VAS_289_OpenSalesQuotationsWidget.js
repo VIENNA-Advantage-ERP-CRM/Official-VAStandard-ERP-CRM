@@ -995,7 +995,7 @@
         }
 
         function drawLineSelTable() {
-            var el = document.getElementById('vas289-linesel-tbl');
+            var el = ($mask ? $mask.find('#vas289-linesel-tbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el || !wizard) { return; }
 
             if (!wizard.formOptionsWarehouses) {
@@ -1567,7 +1567,7 @@
         ];
 
         function drawLineReviewTable() {
-            var el = document.getElementById('vas289-linerev-tbl');
+            var el = ($mask ? $mask.find('#vas289-linerev-tbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el || !wizard) { return; }
 
             var taxes = (wizard.formOptions && wizard.formOptions.Taxes) || [];
@@ -1692,7 +1692,7 @@
                 var t = taxes.filter(function (x) { return x.Id === l.taxId; })[0];
                 if (t) { tax += roundTo(lineNet * (Number(t.Rate) || 0) / 100, 2); }
             });
-            var $t = document.getElementById('vas289-totline');
+            var $t = ($mask ? $mask.find('#vas289-totline')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!$t) { return; }
             $t.innerHTML =
                 '<span>' + escapeHtml(label('VAS_289_TotalsSubtotal', 'Subtotal')) + '</span><b>' + escapeHtml(formatAmount(subtotal)) + '</b>' +

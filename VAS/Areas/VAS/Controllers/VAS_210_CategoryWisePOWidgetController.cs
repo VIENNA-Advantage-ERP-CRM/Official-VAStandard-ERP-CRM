@@ -235,6 +235,9 @@ namespace VAS.Areas.VAS.Controllers
                     });
                 }
 
+                // VAS163 2026-12-02: Sr 201 shares to 2 decimals from the exact values, residue to the largest segment
+                ApplyRoundedShares(displayList, monthTotal);
+
                 var result = new
                 {
                     categories = displayList,
@@ -252,6 +255,37 @@ namespace VAS.Areas.VAS.Controllers
                 _log.Severe("GetCategoryWisePO: " + ex.Message);
                 return Json(JsonConvert.SerializeObject(new { error = ex.Message, success = false }), JsonRequestBehavior.AllowGet);
             }
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-02: Sr 201 rounds each segment's share to 2 decimals from its exact value and assigns
+        /// the rounding residue to the largest segment, so the shares sum to exactly 100 (as
+        /// VAS_281_CategoryWiseSOWidgetController.ApplyRoundedPercentages).
+        /// </summary>
+        /// <param name="segments">Displayed donut segments (top categories + Other)</param>
+        /// <param name="totalValue">Exact total of all segment values</param>
+        private static void ApplyRoundedShares(List<CategoryDisplayItem> segments, decimal totalValue)
+        {
+            if (segments == null || segments.Count == 0) { return; }
+            if (totalValue <= 0)
+            {
+                foreach (CategoryDisplayItem s in segments) { s.Share = 0m; }
+                return;
+            }
+
+            decimal sum = 0m;
+            int largestIndex = 0;
+            decimal largestValue = decimal.MinValue;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                decimal pct = Math.Round((segments[i].CategoryValue / totalValue) * 100m, 2, MidpointRounding.AwayFromZero);
+                segments[i].Share = pct;
+                sum += pct;
+                if (segments[i].CategoryValue > largestValue) { largestValue = segments[i].CategoryValue; largestIndex = i; }
+            }
+
+            decimal residue = 100m - sum;
+            if (residue != 0m) { segments[largestIndex].Share += residue; }
         }
 
         /// <summary>

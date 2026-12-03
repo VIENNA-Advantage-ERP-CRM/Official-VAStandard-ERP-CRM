@@ -598,7 +598,11 @@
                     refreshSummary();
                     // Loaded while another user's document action holds the order: say why
                     // the lines are read-only (not again on a page change).
-                    if (!isPageChange && parent && parent.IsProcessingByOther) showLockedByOtherToast();
+                    // VAS163 2026-12-03: same for an order waiting on an approver; skipped when
+                    // render() has just announced the lock.
+                    var sameOrderInApproval = !!prevParent && !!parent && +prevParent.C_Order_ID === +parent.C_Order_ID && !!prevParent.IsAwaitingApproval;
+                    if (!isPageChange && !lockNoticeShown && parent
+                        && (parent.IsProcessingByOther || (parent.IsAwaitingApproval && !sameOrderInApproval))) showLockNotice();
                     // re-price the unsaved panel lines against the new header
                     var finish = function () { flushLoadWaiters(true); };
                     if (pricingChanged && hasPanelChanges()) repriceUnsavedLines(currencyChanged, finish);
@@ -1126,7 +1130,14 @@
             // show a not-allowed cursor via their (enabled) parent cell - a disabled
             // control ignores its own `cursor` in Chromium, so the cell shows it instead.
             var locked = !panelEditable();
+            // VAS163 2026-12-03: the same order just went from editable to locked (Complete,
+            // sent for approval, ...) - tell the user, whichever path repainted (tab status
+            // event or a reload of the same order).
+            var lockOrderId = +parent.C_Order_ID || 0;
+            lockNoticeShown = locked && lastLockState === false && lastLockOrderId === lockOrderId;
+            lastLockOrderId = lockOrderId;
             lastLockState = locked;   // what this paint reflects - see onTabDataStatus
+            if (lockNoticeShown) showLockNotice();
             $body.toggleClass("vas-so304-locked", locked);
             // The keep-every-column layout is the stylesheet's only layout now (quotations
             // included since 18-Sep-2026 - opening the right panel narrowed the grid past
@@ -1354,6 +1365,9 @@
             // Another user's document action holds the order (C_Order.Processing = 'Y',
             // 26-Oct-2026): read-only until it finishes, whatever DocStatus still reads.
             if (parent.IsProcessingByOther) return false;
+            // VAS163 2026-12-03: sent for approval (the server's IsAwaitingApproval, refreshed
+            // by checkProcessingLock) - read-only until the approver acts, whatever DocStatus reads.
+            if (parent.IsAwaitingApproval) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
@@ -1416,6 +1430,8 @@
         /* Lock state the panel was last PAINTED for (set by render), so a data-status
            event only repaints on a real transition. */
         var lastLockState = null;
+        // VAS163 2026-12-03: order the last paint was for, and whether that paint showed the lock notice.
+        var lastLockOrderId = 0, lockNoticeShown = false;
 
         /* The hosting tab's data status changed - a doc action (Complete / Close / Void /
            Reverse / Re-activate) is the case that matters here, because it flips the
@@ -1452,9 +1468,9 @@
             checkProcessingLock();
         }
 
-        /* Repaints on a real lock transition. The "no longer editable" notice is shown
-           ONLY when another user's document action has locked the order (C_Order.Processing
-           = 'Y', 26-Oct-2026) - the user's own Complete / Close / Void needs no telling. */
+        /* Repaints on a real lock transition. The "no longer editable" notice is shown by
+           render() whenever the same order moves from editable to locked (VAS163 2026-12-03:
+           the user's own Complete / Close / Void is announced too, as the tester asked). */
         function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
@@ -1463,12 +1479,19 @@
             closeDialogs();
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
-            render();                                // rebuilds rows + toolbar for the new state
-            if (locked && parent.IsProcessingByOther) showLockedByOtherToast();
+            render();                                // rebuilds rows + toolbar + lock notice
         }
-        function showLockedByOtherToast() {
+        // VAS163 2026-12-03: one notice for every lock reason - pending approval gets its own
+        // wording, everything else (completed, closed, voided, another user's doc action) the
+        // "no longer editable" one. Text lives in AD_Message; the fallbacks match it.
+        function showLockNotice() {
+            if (parent && parent.IsAwaitingApproval) {
+                showToast(docMsg("VAS_107_DocAwaitingApproval",
+                    "This {0} is awaiting approval - the lines are read only until it is approved."));
+                return;
+            }
             showToast(docMsg("VAS_107_DocLockedNow",
-                "This {0} is no longer editable - the lines are now read-only"));
+                "This {0} is no longer editable- the lines are now read only."));
         }
 
         /* C_Order.Processing is not on the tab, so on a data-status event (refresh,
@@ -1489,9 +1512,12 @@
                     success: function (raw) {
                         if (mySeq !== lockCheckSeq || !parent || parent.C_Order_ID !== id) return;
                         var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
-                        v = (v === true);
-                        if (!!parent.IsProcessingByOther === v) return;
-                        parent.IsProcessingByOther = v;
+                        // VAS163 2026-12-03: { Processing, Approval } (a bare bool from an older server).
+                        var proc = (v === true) || !!(v && v.Processing === true);
+                        var appr = !!(v && v.Approval === true);
+                        if (!!parent.IsProcessingByOther === proc && !!parent.IsAwaitingApproval === appr) return;
+                        parent.IsProcessingByOther = proc;
+                        parent.IsAwaitingApproval = appr;
                         applyLockState();
                     },
                     error: function (err) { if (window.console) console.log(err); }
@@ -5302,7 +5328,8 @@
                 // No per-line info (e.g. a batch-level exception) - still show it in place on
                 // the first row, and toast as a safety net.
                 var detail = (res && res.ErrorDetail) ? res.ErrorDetail : "";
-                var msg = lbl((res && res.ErrorKey) || "VAS_107_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
+                // VAS163 2026-12-03: docMsg - server keys such as VAS_107_DocAwaitingApproval carry {0}.
+                var msg = docMsg((res && res.ErrorKey) || "VAS_107_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
                 if (batch.length) batch[0]._error = msg; else showToast(msg);
             }
             render();
@@ -5409,7 +5436,7 @@
                     showBusy(false);
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_107_LinesDeleted", "Lines deleted")); if (linesTotal === 0) { taxSummary = null; renderTotals(); } refreshSummary(); refreshHeaderRecord(); }
-                    else showToast(lbl((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));
+                    else showToast(docMsg((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
                 },
                 error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_DeleteFailed", "Delete failed")); }
             });

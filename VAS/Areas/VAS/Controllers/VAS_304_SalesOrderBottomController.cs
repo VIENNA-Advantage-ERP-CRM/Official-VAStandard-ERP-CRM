@@ -351,18 +351,22 @@ namespace VAS.Controllers
         /// Polled by the panel when the hosting tab's data status changes.
         /// </summary>
         /// <param name="C_Order_ID">order shown by the panel</param>
-        /// <returns>true / false</returns>
+        /// <returns>{ Processing: another user's doc action holds it, Approval: an approval is pending }</returns>
         [AjaxAuthorizeAttribute]
         [AjaxSessionFilterAttribute]
         public JsonResult GetProcessingLock(int C_Order_ID)
         {
-            bool locked = false;
+            // VAS163 2026-12-03: also report a pending approval, so the panel locks as soon as
+            // the order is sent for approval (the tab's DocStatus does not say so).
+            bool locked = false, approval = false;
             if (Session["ctx"] != null)
             {
                 Ctx ctx = (Ctx)Session["ctx"];
-                locked = new VAS_304_SalesOrderBottomModel().IsProcessingByOtherUser(ctx, C_Order_ID);
+                VAS_304_SalesOrderBottomModel model = new VAS_304_SalesOrderBottomModel();
+                locked = model.IsProcessingByOtherUser(ctx, C_Order_ID);
+                approval = model.IsAwaitingApproval(ctx, C_Order_ID);
             }
-            return Json(locked, JsonRequestBehavior.AllowGet);
+            return Json(new { Processing = locked, Approval = approval }, JsonRequestBehavior.AllowGet);
         }
 
         /// <summary>Deletes the supplied saved order lines through MOrderLine.</summary>

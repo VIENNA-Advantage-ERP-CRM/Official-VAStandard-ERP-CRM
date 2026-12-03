@@ -168,8 +168,9 @@
         /* VAS163 2026-11-12: the document currency (currencyIso / currencyPrecision from the
            server) through the shared helper - no fixed 2 decimals, no "ISO + ' ' + number";
            the browser culture decides symbol position and separators. */
-        function formatValue(value, iso, precision) {
-            return VAS.formatAmountByBrowser(Number(value || 0), iso || '', precision);
+        // VAS163 2026-12-02: Sr 110/77 server symbol passed as the fallback sign (browser without a sign for the ISO).
+        function formatValue(value, iso, precision, symbol) {
+            return VAS.formatAmountByBrowser(Number(value || 0), iso || '', precision, { symbol: symbol || '' });
         }
         function formatCount(value) {
             return Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
@@ -423,7 +424,7 @@
                         showModalError(item);
                         return;
                     }
-                    renderModalRows(item, result.items || [], result.currency || {});
+                    renderModalRows(item, result.items || [], result.currency || {}, result.totalValue); // VAS163 2026-12-02: Sr 77
                 },
                 error: function (xhr, status) {
                     if (status !== 'abort') { showModalError(item); }
@@ -444,7 +445,7 @@
             $modalFooter.text('');
         }
 
-        function renderModalRows(item, orders, currency) {
+        function renderModalRows(item, orders, currency, totalBase) {
             modalItem = item;
             modalOrders = orders || [];
             modalPage = 0;
@@ -459,18 +460,14 @@
                 return;
             }
 
-            /* VAS163 2026-11-30: Sr 77 every value arrives converted to the base currency (the payload "currency"),
-               so the footer shows ONE total in that currency (was one total per document currency). */
+            /* VAS163 2026-12-02: Sr 77 the footer shows ONE total in the base currency (the payload "currency"):
+               the server sums the per-DO values converted to the base currency (rows are in their SO currency,
+               Sr 110, so they are never added up here). */
             currency = currency || {};
-            var totalValue = 0;
-            for (var i = 0; i < modalOrders.length; i++) {
-                totalValue += Number(modalOrders[i].value || 0);
-            }
-            var baseIso = currency.iso || (modalOrders[0] && modalOrders[0].currencyIso) || '';
-            var basePrec = (currency.iso ? currency.precision : (modalOrders[0] && modalOrders[0].currencyPrecision));
+            var totalValue = Number(totalBase || 0);
             modalSummaryText =
                 formatCount(modalOrders.length) + ' ' + label('VAS_145_DeliveryOrdersLower', 'delivery orders') +
-                ' · ' + label('VAS_145_TotalValue', 'Total value') + ' ' + formatValue(totalValue, baseIso, basePrec);
+                ' · ' + label('VAS_145_TotalValue', 'Total value') + ' ' + formatValue(totalValue, currency.iso || '', currency.precision, currency.symbol);
 
             renderModalPage();
         }
@@ -495,7 +492,8 @@
                         '<div class="MPC-dor-do-cell" title="' + escapeHtml(order.customerName) + '">' + escapeHtml(order.customerName) + '</div>' +
                         '<div class="MPC-dor-do-cell" title="' + escapeHtml(formatDate(order.documentDate)) + '">' + escapeHtml(formatDate(order.documentDate)) + '</div>' +
                         '<div><span class="MPC-dor-do-status ' + bucket.chip + '" data-msgkey="' + escapeHtml(bucket.msgKey) + '"><span class="MPC-dor-dot"></span>' + escapeHtml(label(bucket.msgKey, bucket.fallback)) + '</span></div>' +
-                        '<div class="MPC-dor-do-amount" title="' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision)) + '">' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision)) + '</div>' +
+                        // VAS163 2026-12-02: Sr 110 value in the DO's sales order (price list) currency.
+                        '<div class="MPC-dor-do-amount" title="' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision, order.currencySymbol)) + '">' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision, order.currencySymbol)) + '</div>' +
                     '</div>';
             }
             $modalRows.html(html);
