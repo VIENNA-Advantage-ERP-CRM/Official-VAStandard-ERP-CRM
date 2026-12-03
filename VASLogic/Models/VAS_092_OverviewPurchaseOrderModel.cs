@@ -927,11 +927,9 @@ namespace VASLogic.Models
                 //  dropped by the INNER JOIN, and every non-item product type
                 //  (service / expense / resource / online) is excluded by the
                 //  CASE, so the card reflects goods quantities alone. The
-                //  deliverable / fully-received line counts stay narrower
-                //  (stockable items, IsStocked = 'Y') because only stocked lines
-                //  ever receive a QtyDelivered from a goods receipt; that keeps the
-                //  "fully received" determination correct without letting a non-
-                //  stocked item hold the card below 100%.
+                //  deliverable / fully-received line counts use the same Item
+                //  filter (VAS163 2026-12-03: no longer IsStocked = 'Y' only - a
+                //  non-stocked item is received through the GRN as well).
                 //
                 //  Quantities are reported in the line's ENTERED (selected) unit of
                 //  measure — C_OrderLine.QtyEntered — which is what the line rows
@@ -944,14 +942,15 @@ namespace VASLogic.Models
                 //  order shares one unit (they match) or mixes several (they do
                 //  not) — a mixed order shows no unit label.
                 //  A line counts when it is an Item product (stocked or not - the
-                //  Stocked flag no longer drops it) or a charge line; every other
-                //  product type is left out. Item lines are received through the
-                //  GRN (QtyDelivered); a non-stocked item or a charge line may
-                //  instead be fulfilled by invoicing, so for those the larger of
-                //  delivered / invoiced is the received figure.
-                string inc = "(p.ProductType = 'I' OR (ol.M_Product_ID IS NULL AND COALESCE(ol.C_Charge_ID, 0) > 0))";
-                string recv = "CASE WHEN p.ProductType = 'I' AND p.IsStocked = 'Y' THEN ol.QtyDelivered "
-                            + "WHEN ol.QtyDelivered >= ol.QtyInvoiced THEN ol.QtyDelivered ELSE ol.QtyInvoiced END";
+                //  Stocked flag no longer drops it); charge lines and every other
+                //  product type are left out. Item lines are received through the
+                //  GRN (QtyDelivered).
+                // VAS163 2026-12-03: Received card counts every Item product line (stocked or not) and
+                // nothing else - charge lines and non-item product types are excluded. Received = the
+                // GRN-updated QtyDelivered only (a non-stocked item is received through the GRN too), so
+                // an invoice no longer marks a line received before any GRN is completed.
+                string inc = "(p.ProductType = 'I')";
+                string recv = "ol.QtyDelivered";
                 string sql = @"SELECT
                                   COALESCE(SUM(CASE WHEN " + inc + @"
                                                THEN ol.QtyEntered   ELSE 0 END), 0) AS TotalQtyOrdered,
@@ -1377,7 +1376,7 @@ namespace VASLogic.Models
                                           bo.DocumentNo AS BlanketNo
                                      FROM C_Order o
                                     INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = o.C_Order_Blanket)
+                                            ON (bo.C_Order_ID = CAST(o.C_Order_Blanket AS INTEGER))
                                     WHERE o.C_Order_ID = @C_Order_ID
                                       AND COALESCE(bo.IsActive, 'Y') = 'Y'";
                     DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);

@@ -2114,6 +2114,12 @@
             var finish = function () { if (done) done(); };
             var v = line.values;
             if (!parent || !parent.M_InOut_ID || !(v.M_Product_ID > 0 || v.C_Charge_ID > 0)) { finish(); return; }
+            // VAS163 2026-12-03: no purchase order on the receipt -> no Order Line is picked, and a
+            // leftover one is blanked (the field is hidden then, so it must not be carried unseen).
+            if (!docHasOrder()) {
+                if ((+lineVal(line, "C_OrderLine_ID") || 0) > 0) clearDynValue(line, "C_OrderLine_ID");
+                finish(); return;
+            }
             var seq = line._olSeq = (line._olSeq || 0) + 1;
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_249_GRNBottomPanel/FindOrderLine",
@@ -2658,7 +2664,8 @@
             // on and the reversal that undid the receipt (both stamped by the process that
             // produced them, see FORCED_READONLY_COLS). Confirmed / Picked / Scrapped
             // Quantity and Invoiced were dropped on 17-Sep-2026.
-            { col: "C_OrderLine_ID" },
+            // VAS163 2026-12-03: Order Line only on a receipt created with reference to a purchase order
+            { col: "C_OrderLine_ID", when: "poRef" },
             { col: "M_RMALine_ID" },
             // Drop Shipment: only on a receipt whose HEADER is itself flagged
             // M_InOut.IsDropShip. On any other receipt the line flag is meaningless, so
@@ -2682,8 +2689,14 @@
             if (when === "dtd001_") return !!columnMeta["DTD001_ReservedQty"];
             // Receipt whose header carries the drop-shipment flag.
             if (when === "dropShip") return docIsDropShip();
+            // VAS163 2026-12-03: receipt whose header names a purchase order (M_InOut.C_Order_ID)
+            if (when === "poRef") return docHasOrder();
             return true;
         }
+
+        /* VAS163 2026-12-03: the RECEIPT HEADER references a purchase order. Without one the
+           Order Line is neither shown nor picked for the line. */
+        function docHasOrder() { return !!(parent && (+parent.C_Order_ID || 0) > 0); }
 
         /* ---------- collapsible field groups (Additional Info modal) ----------
            Reusable full-row section headers injected before an anchor field. A group owns

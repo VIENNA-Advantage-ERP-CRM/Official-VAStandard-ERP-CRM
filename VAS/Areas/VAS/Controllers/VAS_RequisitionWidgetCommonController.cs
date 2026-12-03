@@ -278,6 +278,8 @@ namespace VIS.Controllers
         private static readonly ConcurrentDictionary<string, bool> ColumnCache = new ConcurrentDictionary<string, bool>();
 
         public const string StatusDraft = "DR";
+        /// <summary>VAS163 2026-12-02: Sr 81 - in-progress requisitions get their own bucket (were counted as Draft).</summary>
+        public const string StatusInProgress = "IP";
         public const string StatusClosed = "CL";
         /// <summary>VAS163 2026-11-20: Sr 44 / Sr 57 - voided / reversed requisitions get their own bucket (no longer with Closed).</summary>
         public const string StatusVoided = "VO";
@@ -873,7 +875,12 @@ namespace VIS.Controllers
         /// </summary>
         public static string StatusBucket(string docStatus, IEnumerable<VAS_ReqLine> reqLines)
         {
-            if (docStatus == "DR" || docStatus == "IP" || docStatus == "IN" || docStatus == "NA" || docStatus == "WC")
+            // VAS163 2026-12-02: Sr 81 - In Progress is its own bucket, as the Requisition window's document status filter
+            if (docStatus == "IP")
+            {
+                return StatusInProgress;
+            }
+            if (docStatus == "DR" || docStatus == "IN" || docStatus == "NA" || docStatus == "WC")
             {
                 return StatusDraft;
             }
@@ -893,6 +900,8 @@ namespace VIS.Controllers
         public static string BucketName(Ctx ctx, string bucket)
         {
             if (bucket == StatusDraft) { return MsgOr(ctx, "VAS_314_Draft", "Draft"); }
+            // VAS163 2026-12-02: Sr 81 - new message key VAS_314_InProgress
+            if (bucket == StatusInProgress) { return MsgOr(ctx, "VAS_314_InProgress", "In Progress"); }
             // VAS163 2026-11-20: Sr 44 / Sr 57 - new message keys VAS_314_Closed / VAS_314_Voided
             if (bucket == StatusClosed) { return MsgOr(ctx, "VAS_314_Closed", "Closed"); }
             if (bucket == StatusVoided) { return MsgOr(ctx, "VAS_314_Voided", "Voided"); }

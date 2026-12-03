@@ -780,7 +780,7 @@
         ];
 
         function drawLineTable() {
-            var el = document.getElementById('vas288-linetbl');
+            var el = ($mask ? $mask.find('#vas288-linetbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el || !lineState) { return; }
 
             // VAS163 2026-11-20: Sr 225 Attribute column only when some line of the order has one.
@@ -846,7 +846,7 @@
         function fitLineTable() {
             if (!$mask.hasClass('is-open') || !lineState) { return; }
 
-            var el = document.getElementById('vas288-linetbl');
+            var el = ($mask ? $mask.find('#vas288-linetbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el) { return; }
             var avail = el.clientHeight;
             if (avail < 40) { return; }

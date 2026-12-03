@@ -8,7 +8,8 @@
  * total value). Clicking a method (donut segment or legend row) opens a
  * read-only drill-down modal of that method's Delivery Orders. The Delivery
  * Order amount is the backend-computed value (line MovementQty x Sales Order
- * line unit price without tax, in the base currency - VAS163 2026-11-27: Sr 65/66) - the obsolete VA077_TotalSalesAmt column is not
+ * line unit price without tax, in the base currency - VAS163 2026-11-27: Sr 65/66; drill-down rows in the
+ * sales order currency, legend and drill-down total in the base currency - VAS163 2026-12-02: Sr 108/66) - the obsolete VA077_TotalSalesAmt column is not
  * used. Never creates/updates/deletes. Plain DOM/jQuery at the framework
  * boundary only.
  * Backend - VAS_154_ShippingMethodWidget/{GetSummary, GetDrillDown}
@@ -80,6 +81,7 @@
         var modalRows = [];
         var modalPage = 0;
         var modalTotalAmount = 0;
+        var modalTotalCurrency = {};
         var modalPeriodLabel = '';
         var MODAL_ROWS_PER_PAGE = 5;
 
@@ -144,15 +146,8 @@
             return (d && d.currencyIso) ? { iso: d.currencyIso, symbol: d.currencySymbol, precision: d.currencyPrecision } : currency;
         }
 
-        // The drill-down total: one currency when every row shares it, else a plain number (never guessed).
-        function totalCurrency(rows) {
-            var first = null;
-            for (var i = 0; i < rows.length; i++) {
-                var rc = rowCurrency(rows[i]);
-                if (first === null) { first = rc; } else if ((rc.iso || '') !== (first.iso || '')) { return { iso: '', symbol: '', precision: first.precision }; }
-            }
-            return first || currency;
-        }
+        // VAS163 2026-12-02: Sr 66 the per-currency totalCurrency() guess is gone: the drill-down total is the
+        // server's sum of base-currency amounts and is shown with the base currency (modalTotalCurrency).
 
         // VAS163 2026-11-12: counts / percents in the browser culture.
         function formatCount(value) {
@@ -190,6 +185,7 @@
                 '<div class="vas-shm-titles">' +
                 // VAS163 2026-11-11: Row 7 Month / Year filters inline right after the title (same line as the
                 // widget name, left-aligned, never shrinking); the subtitle sits on the line below.
+                // VAS163 2026-12-02: Sr 107 the filters are pushed to the right end of this row (CSS margin-inline-start: auto).
                 '<div class="vas-shm-titlerow">' +
                 '<div class="vas-shm-title" data-msgkey="VAS_154_SHM_Title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
                 '<div class="vas-shm-filters">' +
@@ -399,6 +395,8 @@
         function renderModal(code, data, periodLabel) {
             modalRows = data.rows || [];
             modalTotalAmount = Number(data.totalAmount || 0);
+            // VAS163 2026-12-02: Sr 66 the total is the sum of the base-currency amounts (payload "currency").
+            modalTotalCurrency = (data.currency && data.currency.iso !== undefined) ? data.currency : currency;
             modalPeriodLabel = periodLabel;
             modalPage = 0;
             renderModalPage();
@@ -441,14 +439,16 @@
                         : '<div class="vas-shm-docell">' + escapeHtml(d.soNumber || '-') + '</div>') +
                     '<div class="vas-shm-docell" title="' + escapeHtml(d.customerName) + '">' + escapeHtml(d.customerName || '-') + '</div>' +
                     '<div class="vas-shm-docell">' + escapeHtml(formatDate(d.doDate)) + '</div>' +
-                    '<div class="vas-shm-doamount">' + escapeHtml(formatMoney(d.doAmount, rowCurrency(d))) + '</div>' +
+                    // VAS163 2026-12-02: Sr 108 row amount in the DO's sales order (price list) currency.
+                    '<div class="vas-shm-doamount" title="' + escapeHtml(formatMoney(d.doAmount, rowCurrency(d))) + '">' + escapeHtml(formatMoney(d.doAmount, rowCurrency(d))) + '</div>' +
                     '</div>';
             }
 
             $dialog.find('.vas-shm-mbody').html(head + '<div class="vas-shm-dolist">' + body + '</div>');
 
             var footHtml =
-                '<span class="vas-shm-mtot">' + escapeHtml(formatMoney(modalTotalAmount, totalCurrency(modalRows))) + '</span>' +
+                // VAS163 2026-12-02: Sr 66 footer total always in the base currency with its symbol (rows may differ).
+                '<span class="vas-shm-mtot" title="' + escapeHtml(formatMoney(modalTotalAmount, modalTotalCurrency)) + '">' + escapeHtml(formatMoney(modalTotalAmount, modalTotalCurrency)) + '</span>' +
                 '<span class="vas-shm-pager">' +
                 '<button type="button" class="vas-shm-pgbtn vas-shm-mprev"' + (modalPage <= 0 ? ' disabled' : '') + '>' + chevL() + '</button>' +
                 '<span class="vas-shm-pgtext" data-msgkey="VAS_154_SHM_Of">' + formatCount(modalPage + 1) + ' ' + lbl('VAS_154_SHM_Of', 'of') + ' ' + formatCount(pageCount) + '</span>' +

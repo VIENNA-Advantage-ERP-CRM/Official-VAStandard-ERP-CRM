@@ -46,6 +46,7 @@ namespace VAS.Controllers
     ///   &lt;EmpCode&gt;   2026-07-21 Created
     ///   VAS163      2026-11-30 Sr 71-74 Source DO id per row, amounts without tax in the base currency,
     ///                          coverage % (DO value) removed with the widget's progress bar.
+    ///   VAS163      2026-12-02 Sr 109 drill-down amount in the invoice currency (cards stay in the base currency).
     /// </summary>
     public class VAS_143_DOInvoicingWidgetController : Controller
     {
@@ -484,7 +485,10 @@ namespace VAS.Controllers
                         rc.DirectDO_ID AS RefDoId,
                         CASE WHEN rc.DirectDO_ID IS NOT NULL THEN dio.MovementDate ELSE COALESCE(so.DateOrdered, anyso.DateOrdered) END AS RefDate,
                         bp.Name AS CustomerName,
-                        COALESCE(ia.NetBase, 0) AS Amount,
+                        COALESCE(ia.NetAmt, 0) AS Amount,
+                        cur.ISO_Code AS CurIso,
+                        cur.CurSymbol AS CurSymbol,
+                        cur.StdPrecision AS CurPrecision,
                         CASE
                             WHEN COALESCE(bi.IsPaid, 'N') = 'Y' THEN 'Completed'
                             WHEN COALESCE(bi.VA009_PaidAmount, 0) > 0 THEN 'Partially Paid'
@@ -497,12 +501,14 @@ namespace VAS.Controllers
                     LEFT JOIN C_Order so ON (so.C_Order_ID = rc.SO_ID)
                     LEFT JOIN C_Order anyso ON (anyso.C_Order_ID = rc.AnySO_ID)
                     JOIN C_BPartner bp ON (bp.C_BPartner_ID = bi.C_BPartner_ID AND bp.IsActive = 'Y')
+                    LEFT OUTER JOIN C_Currency cur ON (cur.C_Currency_ID = bi.C_Currency_ID)
                 )
                 SELECT COUNT(*) OVER() AS total_count,
                        C_Invoice_ID AS invoice_id,
                        InvoiceNo AS invoice_no, InvoiceDate AS invoice_date,
                        RefNo AS ref_no, RefType AS ref_type, RefDoId AS ref_do_id, RefDate AS ref_date,
-                       CustomerName AS customer_name, Amount AS amount, StatusLabel AS status
+                       CustomerName AS customer_name, Amount AS amount, StatusLabel AS status,
+                       CurIso AS cur_iso, CurSymbol AS cur_symbol, CurPrecision AS cur_precision
                 FROM rows_base
                 ORDER BY InvoiceDate DESC, InvoiceNo DESC
                 OFFSET @Offset1 ROWS FETCH NEXT @Size1 ROWS ONLY";
@@ -544,8 +550,12 @@ namespace VAS.Controllers
                         refDoId = Util.GetValueOfInt(dr["ref_do_id"]),
                         refDate = refDate.HasValue ? refDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         customerName = Util.GetValueOfString(dr["customer_name"]),
-                        // VAS163 2026-11-30: Sr 72/73 amount without tax in the base currency (the payload "currency").
+                        // VAS163 2026-12-02: Sr 109 amount without tax in the invoice's own (price list) currency,
+                        // with that currency's ISO code / symbol / precision (the cards stay in the base currency).
                         amount = Util.GetValueOfDecimal(dr["amount"]),
+                        currencyIso = Util.GetValueOfString(dr["cur_iso"]),
+                        currencySymbol = Util.GetValueOfString(dr["cur_symbol"]),
+                        currencyPrecision = dr["cur_precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["cur_precision"]),
                         status = Util.GetValueOfString(dr["status"])
                     });
                 }
@@ -617,6 +627,7 @@ namespace VAS.Controllers
                 ),
                 invoice_amt AS (
                     SELECT bi.C_Invoice_ID,
+                           n.NetAmt AS NetAmt,
                            " + convert("n.NetAmt") + @" AS NetBase,
                            " + convert(openNet) + @" AS OpenBase
                     FROM base_invoice bi

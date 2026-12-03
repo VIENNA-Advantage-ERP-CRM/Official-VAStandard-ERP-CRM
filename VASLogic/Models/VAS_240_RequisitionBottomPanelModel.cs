@@ -916,7 +916,9 @@ namespace VASLogic.Models
             data.StdPrecision = Util.GetValueOfInt(r["StdPrecision"]);
             data.CurSymbol = Util.GetValueOfString(r["CurrencySymbol"]);
             data.CurISO = Util.GetValueOfString(r["CurrencyISOCode"]);
-            data.IsEditable = !data.Processed
+            // VAS163 2026-12-03: a requisition waiting on an approver is read-only (panel and SaveLines / DeleteLines).
+            data.IsAwaitingApproval = IsAwaitingApproval(ctx, data.M_Requisition_ID);
+            data.IsEditable = !data.Processed && !data.IsAwaitingApproval
                 && data.DocStatus != "CO" && data.DocStatus != "CL"
                 && data.DocStatus != "VO" && data.DocStatus != "RE";
         }
@@ -926,6 +928,38 @@ namespace VASLogic.Models
         {
             string v;
             return (data.LogicContext != null && data.LogicContext.TryGetValue(column, out v)) ? v : "";
+        }
+
+        // VAS163 2026-12-03: approval lock - the requisition's document workflow waits on a person.
+        /// <summary>
+        /// True when the requisition has been submitted for approval and the approval is
+        /// still open: an active workflow activity on this M_Requisition record is Suspended
+        /// ('OS' - waiting on a person) inside a workflow process that is still Running /
+        /// Suspended. Same rule as the Purchase / Sales Order bottom panels. DocStatus alone
+        /// cannot tell (a requisition in approval may read DR / IP, both editable).
+        /// Deliberately not wrapped in MRole.AddAccessSQL: the activity usually belongs to
+        /// the approver's organisation / role, and a lock check that the current user's
+        /// access rules can hide would let the lines be changed during approval.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="M_Requisition_ID">requisition shown by the panel</param>
+        /// <returns>true while an approval is pending</returns>
+        public bool IsAwaitingApproval(Ctx ctx, int M_Requisition_ID)
+        {
+            if (M_Requisition_ID <= 0) return false;
+            int tableId = MTable.Get_Table_ID("M_Requisition");
+            if (tableId <= 0) return false;
+            int cnt = Util.GetValueOfInt(DB.ExecuteScalar(@"SELECT COUNT(1) FROM AD_WF_Activity a
+                             INNER JOIN AD_WF_Process p ON (p.AD_WF_Process_ID = a.AD_WF_Process_ID)
+                             WHERE a.AD_Table_ID = @AD_Table_ID
+                               AND a.Record_ID = @Record_ID
+                               AND a.IsActive = 'Y'
+                               AND a.WFState = 'OS'
+                               AND p.IsActive = 'Y'
+                               AND p.WFState IN ('OR', 'OS')",
+                new SqlParameter[] { new SqlParameter("@AD_Table_ID", tableId),
+                                     new SqlParameter("@Record_ID", M_Requisition_ID) }, null));
+            return cnt > 0;
         }
 
         /// <summary>Loads the requisition lines saved against the parent requisition.</summary>
@@ -2175,7 +2209,8 @@ namespace VASLogic.Models
             }
             if (!ctxData.IsEditable)
             {
-                res.ErrorKey = "VAS_240_NotEditable";
+                // VAS163 2026-12-03: say why when the requisition is waiting on an approver.
+                res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_240_DocAwaitingApproval" : "VAS_240_NotEditable";
                 return res;
             }
 
@@ -2363,7 +2398,8 @@ namespace VASLogic.Models
             RequisitionPanelData ctxData = new RequisitionPanelData();
             LoadParentContext(ctx, M_Requisition_ID, ctxData);
             if (ctxData.M_Requisition_ID <= 0) { res.ErrorKey = "VAS_240_NoAccess"; return res; }
-            if (!ctxData.IsEditable) { res.ErrorKey = "VAS_240_NotEditable"; return res; }
+            // VAS163 2026-12-03: say why when the requisition is waiting on an approver.
+            if (!ctxData.IsEditable) { res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_240_DocAwaitingApproval" : "VAS_240_NotEditable"; return res; }
 
             Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS240Delete_" + M_Requisition_ID));
             try
@@ -2464,6 +2500,9 @@ namespace VASLogic.Models
         public Dictionary<string, string> LogicContext { get; set; }
         public string DocStatus { get; set; }
         public bool Processed { get; set; }
+        // VAS163 2026-12-03: requisition submitted for approval (open, suspended workflow activity) - lines read-only.
+        /// <summary>The requisition's document workflow waits on an approver - lines read-only.</summary>
+        public bool IsAwaitingApproval { get; set; }
         public bool IsEditable { get; set; }
         public int LinesTotal { get; set; }
         public int LinePage { get; set; }

@@ -251,7 +251,8 @@
     /** Requisition status chip from the bucket code (OP/PO/OR/PD/DE/DR/CL/VO). */
     U.statusChip = function (code, name) {
         // VAS163 2026-11-20: Sr 44 / Sr 57 - VO (voided / reversed) is its own bucket, red-toned
-        var cls = { OP: 'b', PO: 'a', OR: 'a', PD: 'a', DE: 'g', DR: 'p', CL: 'n', VO: 'r' }[code] || 'n';
+        // VAS163 2026-12-02: Sr 81 - IP (In Progress) bucket, toned like Draft
+        var cls = { OP: 'b', PO: 'a', OR: 'a', PD: 'a', DE: 'g', DR: 'p', IP: 'p', CL: 'n', VO: 'r' }[code] || 'n';
         return U.chip(cls, name || code);
     };
 
