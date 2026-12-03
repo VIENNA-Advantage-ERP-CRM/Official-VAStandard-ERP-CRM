@@ -50,6 +50,8 @@ namespace VAS.Controllers
     ///   &lt;EmpCode&gt;   2026-07-22 Created (amount = computed line unit price + tax x DO qty)
     ///   VAS163      2026-11-27 Sr 65/66 amount = delivered qty x SO price without tax (per product UOM),
     ///                          converted to the base currency; totals summed from the converted amounts.
+    ///   VAS163      2026-12-02 Sr 108 drill-down row amount in the SO (price list) currency; Sr 66 drill-down
+    ///                          total = sum of the base-currency amounts.
     /// </summary>
     public class VAS_154_ShippingMethodWidgetController : Controller
     {
@@ -83,8 +85,10 @@ namespace VAS.Controllers
                   "COALESCE(so.DateAcct, so.DateOrdered), so.C_ConversionType_ID, so.AD_Client_ID, so.AD_Org_ID), 0) END)"
                 : amountSql;
 
+            // VAS163 2026-12-02: Sr 108 rounded to 10 decimals - the unconverted (SO currency) value of a tax-inclusive
+            // order keeps the full division precision, which the data reader cannot cast to decimal
             return @"
-            (SELECT COALESCE(SUM(" + convertedSql + @"), 0)
+            (SELECT COALESCE(ROUND(SUM(" + convertedSql + @"), 10), 0)
              FROM M_InOutLine iol
              INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
              INNER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
@@ -230,8 +234,9 @@ namespace VAS.Controllers
                        o.DocumentNo AS So_Number,
                        bp.Name AS Customer_Name,
                        i.MovementDate AS Do_Date,
-                       o.C_Currency_ID AS Currency_Id,
-                       __DO_AMOUNT__ AS Do_Amount
+                       __DO_CURRENCY__ AS Currency_Id,
+                       __DO_AMOUNT__ AS Do_Amount,
+                       __DO_AMOUNT_BASE__ AS Do_Amount_Base
                 FROM M_InOut i
                 LEFT JOIN C_Order o ON o.C_Order_ID = i.C_Order_ID
                 LEFT JOIN C_BPartner bp ON bp.C_BPartner_ID = i.C_BPartner_ID
@@ -245,15 +250,26 @@ namespace VAS.Controllers
             // AddAccessSQL must precede ORDER BY or the predicate lands after it.
             List<object> rows = new List<object>();
             decimal totalAmount = 0;
-            // VAS163 2026-11-27: Sr 66 every DO amount is in the base currency, so each row carries the base currency.
+            // VAS163 2026-12-02: Sr 108 each row shows its amount in its sales order's (price list) currency;
+            // Sr 66 the footer total is the sum of the amounts converted to the base currency (base symbol).
             object[] cur = null;
+            Dictionary<int, object[]> rowCurrencies = new Dictionary<int, object[]>();
             IDataReader dr = null;
             try
             {
                 int baseCurrencyId = GetBaseCurrencyId(ctx);
                 cur = LookupCurrency(baseCurrencyId);
                 sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                sql = sql.Replace("__DO_AMOUNT__", BuildDoAmountSubquery(baseCurrencyId));
+                // Base-currency amount (for the footer total) and the amount in the SO currency (for the row).
+                sql = sql.Replace("__DO_AMOUNT_BASE__", BuildDoAmountSubquery(baseCurrencyId));
+                sql = sql.Replace("__DO_AMOUNT__", BuildDoAmountSubquery(0));
+                // VAS163 2026-12-02: Sr 108 DO currency = currency of the DO's sales order (header link, else the
+                // order of its lines); the base currency when the DO has no sales order at all.
+                sql = sql.Replace("__DO_CURRENCY__", @"COALESCE(o.C_Currency_ID,
+                    (SELECT MAX(so.C_Currency_ID) FROM M_InOutLine iol
+                      INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
+                      INNER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
+                      WHERE iol.M_InOut_ID = i.M_InOut_ID AND iol.IsActive = 'Y'), " + baseCurrencyId + ")");
                 sql += " ORDER BY i.MovementDate ASC, i.DocumentNo ASC";
 
                 dr = DB.ExecuteReader(sql, new SqlParameter[]
@@ -265,7 +281,15 @@ namespace VAS.Controllers
                 while (dr != null && dr.Read())
                 {
                     decimal amount = Util.GetValueOfDecimal(dr["Do_Amount"]);
-                    totalAmount += amount;
+                    totalAmount += Util.GetValueOfDecimal(dr["Do_Amount_Base"]);
+                    int rowCurrencyId = Util.GetValueOfInt(dr["Currency_Id"]);
+                    object[] rc;
+                    if (!rowCurrencies.TryGetValue(rowCurrencyId, out rc))
+                    {
+                        // One lookup per distinct currency (a handful), not per row.
+                        rc = rowCurrencyId == baseCurrencyId ? cur : LookupCurrency(rowCurrencyId);
+                        rowCurrencies[rowCurrencyId] = rc;
+                    }
                     DateTime? d = Util.GetValueOfDateTime(dr["Do_Date"]);
                     rows.Add(new
                     {
@@ -276,9 +300,9 @@ namespace VAS.Controllers
                         customerName = Util.GetValueOfString(dr["Customer_Name"]),
                         doDate = d.HasValue ? d.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         doAmount = amount,
-                        currencyIso = (string)cur[0],
-                        currencySymbol = (string)cur[1],
-                        currencyPrecision = (int)cur[2]
+                        currencyIso = (string)rc[0],
+                        currencySymbol = (string)rc[1],
+                        currencyPrecision = (int)rc[2]
                     });
                 }
             }

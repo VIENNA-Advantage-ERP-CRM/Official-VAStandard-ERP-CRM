@@ -168,13 +168,16 @@
         function attributeText(line) {
             var parts = line && line.attributeParts ? line.attributeParts : [];
             var list = [];
+            // VAS163 2026-12-02: Sr 111 values only, joined with '_' like the ASI description ("2_AU180"), no
+            // attribute names; the raw description without its '@' lot markers when no parts were sent.
             for (var i = 0; i < parts.length; i++) {
                 var value = parts[i].isDate ? formatDate(parts[i].value) : parts[i].value;
                 if (!value) { continue; }
-                list.push(parts[i].label ? parts[i].label + ': ' + value : value);
+                list.push(value);
             }
-            if (list.length) { return list.join(', '); }
-            return (line && line.attributeValue) || '';
+            if (list.length) { return list.join('_'); }
+            var raw = String((line && line.attributeValue) || '').replace(/@/g, '').trim();
+            return /^[-_\s]*$/.test(raw) ? '' : raw;
         }
 
         /* VAS163 2026-11-30: Sr 82 open the Delivery Order record (as VAS_288 openRecordInWindow). The widget is
@@ -289,6 +292,29 @@
                 yearOptions += '<option value="' + state.years[j] + '">' + state.years[j] + '</option>';
             }
             $yearSelect.html(yearOptions).val(String(state.year)).prop('disabled', !state.hasAnyDates);
+            sizeMonthSelect();
+        }
+
+        /* VAS163 2026-12-02: Sr 112 the month select is as wide as the longest month name of the browser culture
+           (measured with the select's own font), so "November" is never cut. Width in em of the select's own
+           font size, so it scales with the dashboard. */
+        function sizeMonthSelect() {
+            var sel = $monthSelect && $monthSelect[0];
+            if (!sel || !window.getComputedStyle) { return; }
+            var cs = window.getComputedStyle(sel);
+            var fontSize = parseFloat(cs.fontSize);
+            if (!fontSize) { return; }
+            var canvas = sizeMonthSelect.canvas || (sizeMonthSelect.canvas = document.createElement('canvas'));
+            var ctx2d = canvas.getContext && canvas.getContext('2d');
+            if (!ctx2d) { return; }
+            ctx2d.font = (cs.fontStyle || 'normal') + ' ' + (cs.fontWeight || '400') + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+            var widest = 0;
+            for (var m = 1; m <= 12; m++) {
+                widest = Math.max(widest, ctx2d.measureText(monthName(m)).width);
+            }
+            var chrome = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+                + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+            sel.style.width = ((Math.ceil(widest + chrome) + 2) / fontSize).toFixed(3) + 'em';
         }
 
         /* ---- Orders of the selected Month + Year ---- */

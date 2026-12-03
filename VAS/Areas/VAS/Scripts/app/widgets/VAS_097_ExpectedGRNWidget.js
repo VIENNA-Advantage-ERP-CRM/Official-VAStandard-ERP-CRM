@@ -219,13 +219,19 @@
         }
 
         function measurePageSize() {
-            /* The card ALWAYS shows CARD_ROWS lines; anything beyond that pages.
-               The count is fixed rather than measured so the layout is predictable at every
-               resolution - the rows themselves flex to share the list height (see the CSS
-               .vas-egrn-rows > .vas-egrn-row rule), so 4 rows fill the card exactly whether it is
-               rendered on a 1080p or a 4K screen. Because the count is a constant there is no
-               measure-then-resize feedback loop. */
-            return CARD_ROWS;
+            /* VAS163 2026-12-02: Sr GRN rows overlapped on a short tile because a fixed CARD_ROWS (4) rows
+               were squeezed into the list height. Rows now keep their natural height (CSS .vas-egrn-row) and
+               the page holds as many WHOLE rows as fit the list height at this tile size / zoom. The list height
+               does not depend on the number of rows (flex: 1, overflow hidden), so there is no feedback loop.
+               Until a row exists to measure, the current size is kept. */
+            var $list = $body ? $body.find('.vas-egrn-rows') : null;
+            var $row = $list ? $list.find('.vas-egrn-row').first() : null;
+            if (!$list || !$list[0] || !$row || !$row[0]) { return pageSize; }
+            var listH = $list[0].getBoundingClientRect().height;
+            var rowH = $row[0].getBoundingClientRect().height;
+            if (!(listH > 0) || !(rowH > 0)) { return pageSize; }
+            // +1px: the last row has no bottom divider
+            return Math.max(1, Math.min(20, Math.floor((listH + 1) / rowH)));
         }
 
         function syncPageSize() {

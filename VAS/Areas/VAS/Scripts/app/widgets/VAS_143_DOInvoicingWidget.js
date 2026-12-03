@@ -150,11 +150,12 @@
                 { compact: true, symbol: currency.symbol || '' });
         }
 
-        // VAS163 2026-11-30: Sr 73 a drill-down row amount is converted to the base currency on the server, so it
-        // is shown in the payload currency like the cards (no per-row invoice currency any more).
-        function formatFull(value) {
-            return VAS.formatAmountByBrowser(Number(value || 0), currency.iso || '', currency.precision,
-                { symbol: currency.symbol || '' });
+        // VAS163 2026-12-02: Sr 109 a drill-down row amount is in the invoice's own (price list) currency: the row
+        // carries currencyIso / currencySymbol / currencyPrecision; the payload (base) currency only as fallback.
+        function formatFull(value, row) {
+            var c = (row && row.currencyIso) ? { iso: row.currencyIso, symbol: row.currencySymbol, precision: row.currencyPrecision } : currency;
+            return VAS.formatAmountByBrowser(Number(value || 0), c.iso || '', c.precision,
+                { symbol: c.symbol || '' });
         }
         function formatDate(value) {
             if (!value) { return '—'; }
@@ -555,8 +556,8 @@
                 var customerCell = el('div', 'MPC-dis-gc MPC-dis-col-customer', row.customerName || '—');
                 customerCell.title = row.customerName || ''; // VAS163 2026-11-30: hover text
                 grid.appendChild(customerCell);
-                var amountCell = el('div', 'MPC-dis-gc MPC-dis-align-right MPC-dis-cell-amount', formatFull(row.amount));
-                amountCell.title = amountCell.textContent; // VAS163 2026-11-30: Sr 72/73 hover text (base currency, without tax)
+                var amountCell = el('div', 'MPC-dis-gc MPC-dis-align-right MPC-dis-cell-amount', formatFull(row.amount, row));
+                amountCell.title = amountCell.textContent; // VAS163 2026-12-02: Sr 109 hover text (invoice currency, without tax)
                 grid.appendChild(amountCell);
 
                 var statusMeta = STATUS_META[row.status] || STATUS_META['Raised'];
