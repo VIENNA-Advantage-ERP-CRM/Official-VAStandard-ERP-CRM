@@ -52,9 +52,9 @@
  * 16  | SO date                                                               | VAS_275_SoDate
  * 17  | Customer                                                              | VAS_275_Customer
  * 18  | Credit limit                                                          | VAS_275_ColCreditLimit
- * 19  | Outstanding                                                           | VAS_275_ColOutstanding
+ * 19  | (removed VAS163 2026-12-04 Sr 313: Outstanding column)                | VAS_275_ColOutstanding
  * 20  | Order value                                                           | VAS_275_ColOrderValue
- * 21  | Overdue invoices                                                      | VAS_275_ColOverdueInvoices
+ * 21  | (removed VAS163 2026-12-04 Sr 313: Overdue invoices column)           | VAS_275_ColOverdueInvoices
  * 22  | Hold reason                                                           | VAS_275_ColHoldReason
  * 23  | Limit exceeded                                                        | VAS_275_ReasonLimitExceeded
  * 24  | Invoice overdue 30d                                                   | VAS_275_ReasonOverdue30
@@ -230,7 +230,7 @@
                 'VAS_275_Subtitle', 'VAS_275_StatSOsOnHold', 'VAS_275_StatValueBlocked', 'VAS_275_StatCustomers',
                 'VAS_275_StatOldestHeldSO', 'VAS_275_DaysSuffix', 'VAS_275_ReleaseNote', 'VAS_275_SectionHeading',
                 'VAS_275_ColSoNo', 'VAS_275_SoDate', 'VAS_275_Customer', 'VAS_275_ColCreditLimit',
-                'VAS_275_ColOutstanding', 'VAS_275_ColOrderValue', 'VAS_275_ColOverdueInvoices',
+                'VAS_275_ColOrderValue', // VAS163 2026-12-04: Sr 313 ColOutstanding / ColOverdueInvoices no longer used
                 'VAS_275_ColHoldReason', 'VAS_275_Showing', 'VAS_275_Of', 'VAS_275_HighestValueFirst',
                 'VAS_275_PrevPage', 'VAS_275_NextPage', 'VAS_275_DeliveryFull', 'VAS_275_LinePartial',
                 'VAS_275_LineInProcess', 'VAS_275_DatePromised', 'VAS_275_SoValue', 'VAS_275_ShipFrom',
@@ -626,14 +626,11 @@
                 SalesOrderDate: row.SalesOrderDate || '',
                 CustomerName: row.CustomerName || '',
                 CreditLimit: Number(row.CreditLimit) || 0,
-                Outstanding: Number(row.Outstanding) || 0,
-                OrderValue: Number(row.OrderValue) || 0,
+                OrderValue: Number(row.OrderValue) || 0, // VAS163 2026-12-04: Sr 313 Outstanding / overdue invoice fields no longer shown
                 // VAS163 2026-11-11: Row 93 - document (price list) currency of OrderValue.
                 CurrencySymbol: row.CurrencySymbol || '',
                 CurrencyIso: row.CurrencyIso || '',
                 CurrencyPrecision: (typeof row.CurrencyPrecision === 'number') ? row.CurrencyPrecision : 2,
-                OverdueInvoiceCount: Number(row.OverdueInvoiceCount) || 0,
-                OverdueAmount: Number(row.OverdueAmount) || 0,
                 HoldReason: row.HoldReason || ''
             };
         }
@@ -664,10 +661,9 @@
             { key: 'so', label: label('VAS_275_ColSoNo', 'SO No'), w: 1.1 },
             { key: 'date', label: label('VAS_275_SoDate', 'SO date'), w: .95 },
             { key: 'customer', label: label('VAS_275_Customer', 'Customer'), w: 1.6 },
+            // VAS163 2026-12-04: Sr 313 Outstanding and Overdue invoices columns removed (the grid template follows DOC_COLS).
             { key: 'creditlimit', label: label('VAS_275_ColCreditLimit', 'Credit limit'), w: .95, align: 'right' },
-            { key: 'outstanding', label: label('VAS_275_ColOutstanding', 'Outstanding'), w: .95, align: 'right' },
             { key: 'ordervalue', label: label('VAS_275_ColOrderValue', 'Order value'), w: .95, align: 'right' },
-            { key: 'overdue', label: label('VAS_275_ColOverdueInvoices', 'Overdue invoices'), w: .95, align: 'right' },
             { key: 'reason', label: label('VAS_275_ColHoldReason', 'Hold reason'), w: 1.25 }
         ];
 
@@ -688,11 +684,9 @@
                     cellHtml(formatDateFull(row.SalesOrderDate), 'vas275-c-std'),
                     cellHtml(row.CustomerName, 'vas275-c-prim'),
                     cellHtml(formatMoney(row.CreditLimit), 'vas275-c-std', 'right'), // VAS163 2026-11-12: full base-currency amount in the list
-                    cellHtml(formatMoney(row.Outstanding), 'vas275-c-std', 'right'),
                     // VAS163 2026-11-11: Row 93 - Order value with the order's price-list currency.
                     cellHtml(formatDocAmount(row.OrderValue, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision), 'vas275-c-emph', 'right'),
-                    // 5-Nov row 37: count of the customer's overdue AR invoices · their open amount.
-                    cellHtml(row.OverdueInvoiceCount > 0 ? formatNum(row.OverdueInvoiceCount) + ' · ' + formatMoney(row.OverdueAmount) : '—', 'vas275-c-std', 'right'),
+                    // VAS163 2026-12-04: Sr 313 Outstanding and Overdue invoices cells removed.
                     cellHtml(row.HoldReason, 'vas275-c-std')
                 ];
                 return '<div class="vas275-mrow" style="grid-template-columns:' + tpl + '">' + cells.join('') + '</div>';

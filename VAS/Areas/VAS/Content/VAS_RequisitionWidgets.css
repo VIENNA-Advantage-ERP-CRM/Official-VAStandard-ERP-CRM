@@ -364,6 +364,12 @@
 .vas-rqw-hero.ok .pl, .vas-rqw-hero.ok .v { color: #0B6B45; }
 .vas-rqw-hero.warn .pl, .vas-rqw-hero.warn .v { color: #9A6500; }
 .vas-rqw-hero.risk .pl, .vas-rqw-hero.risk .v { color: #A33F3F; }
+/* VAS163 2026-12-04: header badges by line type (Received / Part received, Invoiced / Partially Invoiced, Late),
+   each toned by its own state whatever the card tone */
+.vas-rqw-hero .pls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375em; }
+.vas-rqw-hero .pl.st-g { color: #0B6B45; }
+.vas-rqw-hero .pl.st-a { color: #9A6500; }
+.vas-rqw-hero .pl.st-r { color: #A33F3F; }
 /* VAS163 2026-11-17: Sr 25 - three fields per line (Requested by / Priority / Requisition date, Warehouse / Source warehouse / Date required) */
 .vas-rqw-dcard { border-radius: 12px; border: 1px solid #D9E2EB; background: #FFFFFF; padding: 0.875em; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.625em 0.875em; }
 /* VAS163 2026-11-17: Sr 33 - long amounts wrap instead of being cut off */

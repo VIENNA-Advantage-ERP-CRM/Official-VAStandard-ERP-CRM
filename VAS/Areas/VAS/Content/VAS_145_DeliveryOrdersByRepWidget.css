@@ -124,12 +124,16 @@
 /* ---- Month / Year filters ---- */
 /* On the header row right after the widget title (left side, 5-Nov sheet
    row 15); the title gives way (ellipsis + tooltip), the filters never do. */
+/* VAS163 2026-12-04: the Month / Year filters sit at the right end of the title row, as in the Shipping
+   Method widget (logical start margin auto, so they move to the left end in RTL); the title keeps the
+   remaining space and ellipsizes. */
 .MPC-dor-filters {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: 0.375em;
     flex: 0 0 auto;
+    margin-inline-start: auto;
 }
 
 .MPC-dor-select {

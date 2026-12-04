@@ -947,6 +947,23 @@
             return !!parent.IsEditable;
         }
 
+        /* VAS163 2026-12-04: sent for approval - the lines stay read-only EXCEPT their
+           Description, which can still be changed and saved (the server's SaveLines then
+           writes the Description of saved lines only). No add, delete or other cell edit. */
+        function descriptionOnly() {
+            if (!parent || !parent.IsAwaitingApproval || parent.Processed) return false;
+            // IsAwaitingApproval is refreshed by checkApprovalLock, so the status is judged here
+            // (live tab first, then the snapshot) rather than from a load-time flag; SaveLines re-checks.
+            var locked = liveDocLocked();
+            if (locked === null) locked = !!LOCKED_DOC_STATUS[$.trim(parent.DocStatus || "").toUpperCase()];
+            return !locked;
+        }
+        /* A line cell may be edited: the whole panel is editable, or it is the Description
+           while the requisition awaits approval. */
+        function fieldEditable(field) {
+            return panelEditable() || (field === "description" && descriptionOnly());
+        }
+
         /* The requisition's DocStatus RIGHT NOW: the hosting tab's value when it is sitting
            on the record the panel shows, else the snapshot from the last load. "" when
            neither can say. */
@@ -1030,7 +1047,7 @@
         function showLockNotice() {
             if (parent && parent.IsAwaitingApproval) {
                 showToast(docMsg("VAS_240_DocAwaitingApproval",
-                    "This {0} is awaiting approval - the lines are read only until it is approved."));
+                    "This {0} is awaiting approval - only the line Description can be changed until it is approved."));
                 return;
             }
             showToast(docMsg("VAS_240_DocLockedNow",
@@ -1124,7 +1141,9 @@
             // been committed yet). Visual disabled state uses the CSS class only — matching
             // the VAS_074 pattern. Without this, clicking Save while a field is in edit mode
             // requires two clicks: the first click is swallowed by the disabled attribute.
-            $saveBtn.prop("disabled", locked).toggleClass("vas-rbl-is-disabled", locked || n === 0);
+            // VAS163 2026-12-04: awaiting approval - Save stays available for Description edits.
+            var saveLocked = locked && !descriptionOnly();
+            $saveBtn.prop("disabled", saveLocked).toggleClass("vas-rbl-is-disabled", saveLocked || n === 0);
             VAS.PanelUtil.applyButtonState([
                 { $el: $addBtn,     disabled: locked,              disabledCls: "vas-rbl-is-disabled" },
                 { $el: $deleteBtn,  disabled: sc === 0 || locked,  disabledCls: "vas-rbl-is-disabled" },
@@ -1192,7 +1211,7 @@
            Clicking it enters edit mode exactly like the old <p> did. */
         function dispInput(line, field, text, opts) {
             opts = opts || {};
-            var editable = panelEditable();   // live tab status first, then the snapshot
+            var editable = fieldEditable(field);   // live tab status first, then the snapshot (VAS163 2026-12-04: Description during approval)
             // draggable=false stops the browser starting a text-drag on the readonly
             // input (which flashes the "not-allowed" / no-drop cursor while dragging).
             var $i = $('<input type="text" readonly tabindex="-1" draggable="false" class="vas-rbl-cell-edit__input vas-rbl-cell-disp" />');
@@ -1555,7 +1574,7 @@
 
         /* ---------- edit / commit ---------- */
         function startEdit(line, field) {
-            if (!panelEditable()) return;             // completed/void/reversed/closed -> read-only
+            if (!fieldEditable(field)) return;        // completed/void/reversed/closed -> read-only (VAS163 2026-12-04: Description during approval)
             if (line._saving) return;                 // row is being saved - locked until it returns
             if (fieldReadOnly(line, field)) return;   // AD_Column.ReadOnlyLogic / IsReadOnly
             commitMorePopover(); morePopoverFor = null;
@@ -1685,6 +1704,8 @@
             // Commit the current field's value (UOM and the "..." button do not carry one).
             if (currentField === "product" || currentField === "charge") commitPrimary(line, currentField, value, true);
             else if (currentField !== "uom" && currentField !== "more") commitField(line, currentField, value);
+            // VAS163 2026-12-04: awaiting approval - Description is the only editable cell, so Tab just leaves it.
+            if (!panelEditable()) { editing = null; render(); return; }
 
             var isPrimary = currentField === "product" || currentField === "charge";
             var idx = isPrimary ? 0 : TAB_ORDER.indexOf(currentField);
@@ -4200,7 +4221,8 @@
            saved; used by flushPendingSave to replay a queued partial batch. */
         function saveRows(done, restrictIds) {
             commitMorePopover();
-            if (!panelEditable()) { if (done) done(false); return; }   // read-only when doc completed/void/reversed/closed
+            // read-only when doc completed/void/reversed/closed (VAS163 2026-12-04: Description saves during approval)
+            if (!panelEditable() && !descriptionOnly()) { if (done) done(false); return; }
             if (isHeaderDirty()) { showToast(lbl("VAS_240_SaveHeaderFirst", "Please save the header record before adding lines.")); if (done) done(false); return; }
             var batch = unsavedLines();
             if (restrictIds) batch = batch.filter(function (l) { return restrictIds[l.rowId]; });
@@ -4428,7 +4450,7 @@
              * A never-saved line is discarded entirely (discardNewLine).
              */
             onUndo: function () {
-                if (!panelEditable()) return;
+                if (!panelEditable() && !descriptionOnly()) return;   // VAS163 2026-12-04: a Description edit during approval can be undone
                 var wKey = String($self.windowNo || 0);
                 var editLine = (editing && lineById(editing.rowId)) || null;
                 var target = editLine;

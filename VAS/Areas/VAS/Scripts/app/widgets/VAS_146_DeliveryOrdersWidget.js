@@ -293,6 +293,11 @@
             }
             $yearSelect.html(yearOptions).val(String(state.year)).prop('disabled', !state.hasAnyDates);
             sizeMonthSelect();
+            // VAS163 2026-12-04: Sr 112 measure again once the web font is loaded (measured with the fallback font
+            // first, the width was too small for the real font and long month names were cut).
+            if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+                document.fonts.ready.then(function () { sizeMonthSelect(); });
+            }
         }
 
         /* VAS163 2026-12-02: Sr 112 the month select is as wide as the longest month name of the browser culture
@@ -301,6 +306,9 @@
         function sizeMonthSelect() {
             var sel = $monthSelect && $monthSelect[0];
             if (!sel || !window.getComputedStyle) { return; }
+            // VAS163 2026-12-04: Sr 112 not measured while the widget is detached / hidden (no font size or family
+            // yet): the select keeps the CSS width (fit to the longest option) and is measured on the next render.
+            if (!sel.isConnected || !sel.offsetParent) { sel.style.width = ''; return; }
             var cs = window.getComputedStyle(sel);
             var fontSize = parseFloat(cs.fontSize);
             if (!fontSize) { return; }
@@ -314,7 +322,8 @@
             }
             var chrome = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
                 + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
-            sel.style.width = ((Math.ceil(widest + chrome) + 2) / fontSize).toFixed(3) + 'em';
+            // VAS163 2026-12-04: Sr 112 0.6em spare room (was 2px) for rounding / font hinting differences.
+            sel.style.width = ((Math.ceil(widest + chrome) / fontSize) + 0.6).toFixed(3) + 'em';
         }
 
         /* ---- Orders of the selected Month + Year ---- */

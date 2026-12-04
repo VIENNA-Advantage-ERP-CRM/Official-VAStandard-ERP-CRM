@@ -5,6 +5,7 @@
  *                  (VAS_RequisitionStatus rule evaluated live: Open, Partially Ordered, Ordered,
  *                  Partially Delivered, Delivered) plus Draft and Closed / Voided from DocStatus.
  *                  Count and value per slice; the slice popup list comes from the same call.
+ *                  VAS163 2026-12-04: Sr 81 - Draft / In Progress requisitions are counted whatever their date.
  * Author         : VAS
  * Date           : 05 November 2026
  ***********************************************************/
@@ -41,11 +42,16 @@ namespace VIS.Controllers
             {
                 DateTime today = DateTime.Now.Date;
                 VAS_ReqCurrency cur = VAS_ReqWidgetData.GetSchemaCurrency(ctx);
+                // VAS163 2026-12-04: Sr 81 - Draft and In Progress requisitions are still open work, so they are counted
+                // whatever their document date (the Draft / In Progress counts missed older drafts, e.g. drafts without
+                // lines 900001 / 900007 of 2025, and did not match the Requisition window). The 12-month window applies to
+                // the other statuses only. Same status codes as the Draft / In Progress buckets (StatusBucket).
+                string period = "(r.DateDoc >= @RQ_From OR r.DateDoc IS NULL OR r.DocStatus IN ('DR', 'IN', 'NA', 'WC', 'IP'))";
                 List<SqlParameter> p = new List<SqlParameter> { new SqlParameter("@RQ_From", today.AddMonths(-12)) };
-                List<VAS_ReqLine> lines = VAS_ReqWidgetData.LoadLines(ctx, cur, "r.DateDoc >= @RQ_From", p);
+                List<VAS_ReqLine> lines = VAS_ReqWidgetData.LoadLines(ctx, cur, period, p);
                 // VAS163 2026-11-20: Sr 61 - requisitions without lines (e.g. a draft, or voided 900092) are counted and
                 // listed too, as one header-only entry (amount 0); own parameter instance for the second statement
-                lines.AddRange(VAS_ReqWidgetData.LoadHeadersWithoutLines(ctx, "r.DateDoc >= @RQ_From",
+                lines.AddRange(VAS_ReqWidgetData.LoadHeadersWithoutLines(ctx, period,
                     new List<SqlParameter> { new SqlParameter("@RQ_From", today.AddMonths(-12)) }));
 
                 Dictionary<string, List<VAS_ReqLine>> bySlice = new Dictionary<string, List<VAS_ReqLine>>();
