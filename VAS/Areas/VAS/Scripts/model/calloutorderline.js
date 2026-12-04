@@ -16,6 +16,10 @@
         //  
 
         if (value == null || value.toString() == "") {
+            // 04-Dec-2026: End Date is calculated from Start Date, so clearing Start Date clears End Date too
+            if (mField != null && mField.getColumnName() == "StartDate") {
+                mTab.setValue("EndDate", null);
+            }
             return ""; //Must sir but it was not the case
         }
         var SDate = new Date(mTab.getValue("StartDate"));
