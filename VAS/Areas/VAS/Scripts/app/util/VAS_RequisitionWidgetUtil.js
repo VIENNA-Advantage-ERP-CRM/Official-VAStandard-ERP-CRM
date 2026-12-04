@@ -22,6 +22,7 @@
  * VAS_305_Showing, VAS_305_Of, VAS_305_Requester, VAS_305_Value, VAS_305_PrevPage, VAS_305_NextPage,
  * VAS163 2026-11-13: VAS_305_Days, VAS_305_Attribute, VAS_305_UOM, VAS_305_NoLines, VAS_305_DocPO, VAS_305_DocBPO,
  * VAS_305_DocMT, VAS_305_DocIU, VAS_305_DocRFQ
+ * VAS163 2026-12-04: VAS_305_InvoicedState (Invoiced), VAS_305_PartInvoiced (Partially Invoiced) - Sr 83, new keys
  * VAS163 2026-11-20: VAS_305_OnTime no longer used (every future date shows 'Due in N days', Sr 38)
  * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard). The helpers that place a
  * caller's text take its key as an optional extra argument: chip(cls, text, keys), header(.., titleKey, subtitleKey),
@@ -405,7 +406,14 @@
                         ap.switchRow(ap.curGC, 'N', false);
                     }
                     ap.switchRow(ap.curGC, 'Y', true);
-                } else if (typeof ap.showTabPanel === 'function') {
+                }
+                // VAS163 2026-12-04: Sr 15 - GridController.switchSingleRow shows the tab panels only for windows whose
+                // tabs are 'dependent in detail view', so on the Requisition window the switch above left the bottom
+                // (Requisition Summary) and right (Overview) panels hidden. APanel.showTabPanel(true) is the framework's
+                // own call that attaches both panel areas and loads them for the current record (it also runs after
+                // a tab change); only when the tab has panels and the opener did not ask to hide them.
+                if (typeof ap.showTabPanel === 'function' && ap.curTab && typeof ap.curTab.getHasPanel === 'function' &&
+                    ap.curTab.getHasPanel() && !(ap.actionParams && ap.actionParams.IsHideTabPanel)) {
                     ap.showTabPanel(true);
                 }
             } catch (e2) { /* panels are an extra; the record is open either way */ }
@@ -650,6 +658,23 @@
         var h = d.header || {}, cur = d.currency, lines = d.lines || [];
         var tone = h.isLate || h.docStatus === 'VO' ? 'risk' : (h.statusCode === 'DE' ? 'ok' : (h.statusCode === 'PO' || h.statusCode === 'PD' || h.statusCode === 'OR') ? 'warn' : '');
         var pillTxt = (h.docStatus === 'CO' ? h.statusName : h.docStatusName) + (h.isLate ? ' · ' + U.lbl('VAS_305_Late', 'Late') : '');
+        var pillsHtml = '<span class="pl"' + mk(h.isLate ? 'VAS_305_Late' : '') + '>' + U.esc(pillTxt) + '</span>';
+        // VAS163 2026-12-04: header badges by line type on a completed requisition - item lines: Received /
+        // Part received; charge and non-item lines: Invoiced / Partially Invoiced; mixed requisitions show both.
+        // A type with nothing received / invoiced yet adds no badge; with no badge at all the status pill stays.
+        if (h.docStatus === 'CO' && (h.receiptState || h.invoiceState)) {
+            var hb = function (state, key, fallback) {
+                var full = state === 'received' || state === 'invoiced';
+                return '<span class="pl ' + (full ? 'st-g' : 'st-a') + '" data-msgkey="' + key + '">' + U.esc(U.lbl(key, fallback)) + '</span>';
+            };
+            pillsHtml = '<span class="pls">' +
+                (h.receiptState === 'received' ? hb('received', 'VAS_305_ReceivedState', 'Received') :
+                    h.receiptState === 'partreceived' ? hb('partreceived', 'VAS_305_PartReceived', 'Part received') : '') +
+                (h.invoiceState === 'invoiced' ? hb('invoiced', 'VAS_305_InvoicedState', 'Invoiced') :
+                    h.invoiceState === 'partinvoiced' ? hb('partinvoiced', 'VAS_305_PartInvoiced', 'Partially Invoiced') : '') +
+                (h.isLate ? '<span class="pl st-r" data-msgkey="VAS_305_Late">' + U.esc(U.lbl('VAS_305_Late', 'Late')) + '</span>' : '') +
+                '</span>';
+        }
         var ed = U.daysFromToday(h.earliestNeedBy);
         // VAS163 2026-11-13: row 1127 - 'In 5 days' instead of 'In 5d'
         var edTxt = ed == null ? '' : ed < 0 ? (-ed) + ' ' + U.lbl('VAS_305_DaysAgo', 'days ago') : ed === 0 ? U.lbl('VAS_305_Today', 'Today') : U.lbl('VAS_305_InDays', 'In') + ' ' + ed + ' ' + U.unit(ed, 'VAS_305_Days', 'days');
@@ -716,7 +741,10 @@
         }
         cols.push({
             w: '7.6em', head: U.lbl('VAS_305_Status', 'Status'), hk: 'VAS_305_Status', cell: function (l) {
-                var st = h.docStatus === 'CO' ? U.stateChip(l.isLate ? 'late' : (l.state === 'ordered' && l.receivedQty > 0 ? 'partreceived' : l.state), l.needBy) : U.statusChip(h.docStatus === 'VO' || h.docStatus === 'RE' || h.docStatus === 'CL' ? 'CL' : 'DR', h.docStatusName);
+                // VAS163 2026-12-04: Sr 83 - a non-item / charge line with invoiced quantity shows Invoiced / Partially
+                // Invoiced; the Late chip no longer replaces it (it did for every line past its need-by date)
+                var inv = l.state === 'invoiced' || l.state === 'partinvoiced';
+                var st = h.docStatus === 'CO' ? U.stateChip(inv ? l.state : l.isLate ? 'late' : (l.state === 'ordered' && l.receivedQty > 0 ? 'partreceived' : l.state), l.needBy) : U.statusChip(h.docStatus === 'VO' || h.docStatus === 'RE' || h.docStatus === 'CL' ? 'CL' : 'DR', h.docStatusName);
                 return cell('', st, null, htmlKey(st)); // VAS163 2026-12-01: the hover title carries the chip's key
             }
         });
@@ -737,7 +765,7 @@
             '<div class="vas-rqw-hero ' + tone + '"><div class="top"><div><div class="t">' + U.esc(h.documentNo) + '</div>' +
             // VAS163 2026-11-13: row 1122 - 'Raised' is the creation date of the requisition (Created), not the document date
             '<div class="s" data-msgkey="VAS_305_RaisedBy">' + U.esc(U.lbl('VAS_305_RaisedBy', 'Raised') + ' ' + U.dateLong(h.created || h.dateDoc) + ' · ' + (h.requester || '')) + '</div></div>' +
-            '<span class="pl"' + mk(h.isLate ? 'VAS_305_Late' : '') + '>' + U.esc(pillTxt) + '</span></div>' +
+            pillsHtml + '</div>' +
             '<div class="v">' + U.esc(U.docMoney(h.totalAmount, cur, true)) + '<small' + mk(unitKey(h.lineCount, 'VAS_305_LinesCount', 'lines') + ', VAS_305_FullyReceived') + '>' + U.esc(h.lineCount + ' ' + U.unit(h.lineCount, 'VAS_305_LinesCount', 'lines') + ' · ' +
                 h.receivedLines + ' ' + U.lbl('VAS_305_FullyReceived', 'fully received')) + '</small></div></div>' +
             // VAS163 2026-11-17: Sr 25 - three fields per line: Requested by, Priority, Requisition date /

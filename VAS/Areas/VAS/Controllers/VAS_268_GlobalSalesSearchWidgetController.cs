@@ -50,6 +50,8 @@ namespace VAS.Controllers
     ///   Claude      2026-11-05 Row 23: tax-inclusive orders (order or price-list IsTaxIncluded = 'Y')
     ///               are valued ex tax from C_OrderTax (header, search list, recent list, line
     ///               amounts and rates). Row 26: In stock in the product's base UOM (+ its name).
+    ///   VAS163      2026-12-04 Sr 307: SO value and line amounts as the Sales Order window's Sub Total - on an
+    ///               order with IsTaxIncluded = Y: LineNetAmt - line TaxAmt - SurchargeAmt (same as VAS_286).
     /// </summary>
     public class VAS_268_GlobalSalesSearchWidgetController : Controller
     {
@@ -212,13 +214,10 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// 'Y' when the order's prices include tax - the order's own IsTaxIncluded flag
-        /// (5-Nov Row 23: "SO has IsTaxIncluded = Y") or its price list's flag.
+        /// 'Y' when the order's prices include tax: the order's own IsTaxIncluded flag, the flag the
+        /// Sales Order window's Sub Total uses (VAS163 2026-12-04: Sr 307 / Sr 234, VAS_304 LoadGrandTotals).
         /// </summary>
-        private const string TaxIncludedSql =
-            "(CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y' " +
-            "OR COALESCE((SELECT pl.IsTaxIncluded FROM M_PriceList pl WHERE pl.M_PriceList_ID = o.M_PriceList_ID), 'N') = 'Y' " +
-            "THEN 'Y' ELSE 'N' END)";
+        private const string TaxIncludedSql = "COALESCE(o.IsTaxIncluded, 'N')";
 
         /// <summary>
         /// SO value WITHOUT taxes (Sr 7.8), as the Sales Order window states its Sub
@@ -231,9 +230,12 @@ namespace VAS.Controllers
         /// main WHERE untouched for AddAccessSQL. The value is in the order's own
         /// currency, which is the price list's currency (Sr 8.7).
         /// </summary>
+        // VAS163 2026-12-04: Sr 307 the value is the Sales Order window's Sub Total: on a tax-included order
+        // SUM(LineNetAmt - line TaxAmt - SurchargeAmt), else TotalLines (e.g. SO 50291 9,687.50, SO 50266 28,497.50).
         private const string OrderValueExclTaxSql =
             "CASE WHEN " + TaxIncludedSql + " = 'Y' " +
-            "THEN COALESCE(o.TotalLines, 0) - (SELECT COALESCE(SUM(COALESCE(ot.TaxAmt, 0)), 0) FROM C_OrderTax ot WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y') " +
+            "THEN (SELECT COALESCE(SUM(COALESCE(olx.LineNetAmt, 0) - COALESCE(olx.TaxAmt, 0) - COALESCE(olx.SurchargeAmt, 0)), 0) " +
+            "FROM C_OrderLine olx WHERE olx.C_Order_ID = o.C_Order_ID AND olx.IsActive = 'Y') " +
             "ELSE COALESCE(o.TotalLines, 0) END";
 
         private SearchResult SearchSalesOrdersData(Ctx ctx, string searchText, int max)
@@ -614,6 +616,7 @@ namespace VAS.Controllers
                        ol.PriceEntered AS Price_Entered,
                        ol.LineNetAmt AS Line_Net_Amt,
                        ol.TaxAmt AS Line_Tax_Amt,
+                       ol.SurchargeAmt AS Line_Surcharge_Amt,
                        ol.C_Tax_ID AS Line_Tax_Id,
                        tx.Rate AS Tax_Rate,
                        ol.M_AttributeSetInstance_ID AS Asi_Id,
@@ -636,10 +639,6 @@ namespace VAS.Controllers
                    AND ol.IsActive = 'Y'
                  ORDER BY ol.Line ASC
                  OFFSET 0 ROWS FETCH NEXT @Max_Line_Rows ROWS ONLY";
-
-            // 5-Nov Row 23: on a tax-inclusive order each line is restated net of tax with
-            // the order's own tax summary (C_OrderTax) - see GetOrderTaxNetRatios.
-            Dictionary<int, decimal> netRatioByTax = priceListTaxIncluded ? GetOrderTaxNetRatios(orderId) : new Dictionary<int, decimal>();
 
             IDataReader dr = null;
             try
@@ -687,20 +686,13 @@ namespace VAS.Controllers
                     // rate-derived tax) taken off.
                     decimal lineGross = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"]);
                     decimal lineAmt = lineGross;
-                    int lineTaxId = dr["Line_Tax_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Line_Tax_Id"]);
-                    if (priceListTaxIncluded && netRatioByTax.ContainsKey(lineTaxId))
-                    {
-                        lineAmt = Math.Round(lineGross * netRatioByTax[lineTaxId], stdPrecision, MidpointRounding.AwayFromZero);
-                    }
-                    else if (priceListTaxIncluded)
+                    // VAS163 2026-12-04: Sr 307 line amount as the Sales Order window shows it: on a tax-included order
+                    // LineNetAmt - line TaxAmt - SurchargeAmt, so the lines add up to the SO value (window Sub Total).
+                    if (priceListTaxIncluded)
                     {
                         decimal lineTax = dr["Line_Tax_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Tax_Amt"]);
-                        decimal taxRate = dr["Tax_Rate"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Tax_Rate"]);
-                        if (lineTax == 0m && taxRate > 0m)
-                        {
-                            lineTax = Math.Round(lineGross * taxRate / (100m + taxRate), stdPrecision, MidpointRounding.AwayFromZero);
-                        }
-                        lineAmt = lineGross - lineTax;
+                        decimal lineSurcharge = dr["Line_Surcharge_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Surcharge_Amt"]);
+                        lineAmt = lineGross - lineTax - lineSurcharge;
                     }
 
                     // Sr 7.7: the rate per selected UOM (PriceEntered), falling back to PriceActual.
@@ -778,60 +770,6 @@ namespace VAS.Controllers
                 new SqlParameter("@M_Product_ID", productId),
                 new SqlParameter("@M_Warehouse_ID", warehouseId)
             }, null));
-        }
-
-        /// <summary>
-        /// Tax-inclusive order only (5-Nov Row 23): per C_Tax_ID, the share of the lines'
-        /// gross (SUM(LineNetAmt)) that is NOT tax, taken from the order's own tax summary
-        /// (C_OrderTax.TaxAmt) - the same tax the header SO value takes off, so the lines
-        /// add up to it. A tax with no summary row (or an implausible one) is left out and
-        /// the caller falls back to the line's own TaxAmt / rate.
-        /// </summary>
-        private static Dictionary<int, decimal> GetOrderTaxNetRatios(int orderId)
-        {
-            Dictionary<int, decimal> ratios = new Dictionary<int, decimal>();
-            try
-            {
-                Dictionary<int, decimal> grossByTax = new Dictionary<int, decimal>();
-                DataSet grossDs = DB.ExecuteDataset(@"
-                    SELECT ol.C_Tax_ID AS Tax_Id, COALESCE(SUM(ol.LineNetAmt), 0) AS Gross
-                      FROM C_OrderLine ol
-                     WHERE ol.C_Order_ID = @Order_Id
-                       AND ol.IsActive = 'Y'
-                     GROUP BY ol.C_Tax_ID", new[] { new SqlParameter("@Order_Id", orderId) }, null);
-                if (grossDs != null && grossDs.Tables.Count > 0)
-                {
-                    foreach (DataRow row in grossDs.Tables[0].Rows)
-                    {
-                        grossByTax[Util.GetValueOfInt(row["Tax_Id"])] = Util.GetValueOfDecimal(row["Gross"]);
-                    }
-                }
-
-                DataSet taxDs = DB.ExecuteDataset(@"
-                    SELECT ot.C_Tax_ID AS Tax_Id, COALESCE(SUM(ot.TaxAmt), 0) AS Tax_Amt
-                      FROM C_OrderTax ot
-                     WHERE ot.C_Order_ID = @Order_Id
-                       AND ot.IsActive = 'Y'
-                     GROUP BY ot.C_Tax_ID", new[] { new SqlParameter("@Order_Id", orderId) }, null);
-                if (taxDs != null && taxDs.Tables.Count > 0)
-                {
-                    foreach (DataRow row in taxDs.Tables[0].Rows)
-                    {
-                        int taxId = Util.GetValueOfInt(row["Tax_Id"]);
-                        decimal taxAmt = Util.GetValueOfDecimal(row["Tax_Amt"]);
-                        decimal gross;
-                        if (grossByTax.TryGetValue(taxId, out gross) && gross > 0m && taxAmt >= 0m && taxAmt < gross)
-                        {
-                            ratios[taxId] = (gross - taxAmt) / gross;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Log(Level.SEVERE, "VAS_268_GlobalSalesSearchWidget.GetOrderTaxNetRatios", ex);
-            }
-            return ratios;
         }
 
         /// <summary>Escapes the LIKE metacharacters (and the escape character itself) so user text is matched literally under an explicit ESCAPE '\' clause.</summary>

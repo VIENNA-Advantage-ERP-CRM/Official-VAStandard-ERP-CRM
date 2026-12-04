@@ -81,6 +81,8 @@ namespace VAS.Controllers
     ///   Read-only here; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-14 Created
+    ///   VAS163      2026-12-04 Sr 313 Outstanding / Overdue invoices columns removed from the held-orders
+    ///                          list (still computed, they decide the Hold reason).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_275_SOsOnCreditHoldWidgetController : Controller
@@ -343,7 +345,6 @@ namespace VAS.Controllers
                         oi.C_BPartner_Location_ID AS C_BPartner_Location_ID,
                         SUM(oi.Open_Amount) AS Open_Amount,
                         SUM(CASE WHEN oi.Due_Date < @Today THEN 1 ELSE 0 END) AS Overdue_Invoice_Count,
-                        SUM(CASE WHEN oi.Due_Date < @Today THEN oi.Open_Amount ELSE 0 END) AS Overdue_Amount,
                         SUM(CASE WHEN oi.Due_Date <= @Overdue_60_Cutoff THEN 1 ELSE 0 END) AS Overdue_60_Count,
                         SUM(CASE WHEN oi.Due_Date <= @Overdue_30_Cutoff THEN 1 ELSE 0 END) AS Overdue_30_Count
                       FROM open_inv oi
@@ -354,7 +355,6 @@ namespace VAS.Controllers
                         il0.C_BPartner_ID AS C_BPartner_ID,
                         SUM(il0.Open_Amount) AS Open_Amount,
                         SUM(il0.Overdue_Invoice_Count) AS Overdue_Invoice_Count,
-                        SUM(il0.Overdue_Amount) AS Overdue_Amount,
                         SUM(il0.Overdue_60_Count) AS Overdue_60_Count,
                         SUM(il0.Overdue_30_Count) AS Overdue_30_Count
                       FROM inv_loc il0
@@ -386,7 +386,6 @@ namespace VAS.Controllers
                     cur.StdPrecision AS Currency_Precision,
                     bo.Advance_Term_Flag AS Advance_Term_Flag,
                     COALESCE(il.Overdue_Invoice_Count, ib.Overdue_Invoice_Count, 0) AS Overdue_Invoice_Count,
-                    COALESCE(il.Overdue_Amount, ib.Overdue_Amount, 0) AS Overdue_Amount,
                     COALESCE(il.Overdue_60_Count, ib.Overdue_60_Count, 0) AS Overdue_60_Count,
                     COALESCE(il.Overdue_30_Count, ib.Overdue_30_Count, 0) AS Overdue_30_Count,
                     COALESCE(rc.Receipt_Count, 0) AS Receipt_Count,
@@ -410,14 +409,14 @@ namespace VAS.Controllers
                 // VAS163 2026-11-11: positional order after the rows 15/62-68 rework:
                 // base_orders client, open_inv base currency x2 + client, inv_loc
                 // today x2 + 60d + 30d cutoffs, order_receipt client, paging.
+                // VAS163 2026-12-04: Sr 313 inv_loc now uses @Today once (the overdue amount was dropped).
                 dr = DB.ExecuteReader(sql, new[]
                 {
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
                     new SqlParameter("@Base_Currency_ID", baseCurrencyId),
                     new SqlParameter("@Base_Currency_ID", baseCurrencyId),
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@Today", today),
-                    new SqlParameter("@Today", today),
+                    new SqlParameter("@Today", today), // VAS163 2026-12-04: Sr 313 one @Today (overdue amount no longer selected)
                     new SqlParameter("@Overdue_60_Cutoff", overdue60Cutoff),
                     new SqlParameter("@Overdue_30_Cutoff", overdue30Cutoff),
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
@@ -484,13 +483,12 @@ namespace VAS.Controllers
                         SalesOrderDate = dateOrdered.HasValue ? dateOrdered.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         CustomerName = Util.GetValueOfString(dr["Customer_Name"]),
                         CreditLimit = creditLimit,
-                        Outstanding = outstanding,
+                        // VAS163 2026-12-04: Sr 313 Outstanding / overdue invoices are no longer sent (columns removed);
+                        // they still decide the Hold reason above.
                         OrderValue = dr["Order_Value"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Order_Value"]),
                         CurrencySymbol = rowCurSymbol,
                         CurrencyIso = rowCurIso,
                         CurrencyPrecision = dr["Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Currency_Precision"]),
-                        OverdueInvoiceCount = overdueCount,
-                        OverdueAmount = dr["Overdue_Amount"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Overdue_Amount"]),
                         HoldReason = GetText(ctx, holdReasonKey, holdReasonFallback)
                     });
                 }
@@ -906,14 +904,12 @@ namespace VAS.Controllers
             public string SalesOrderDate { get; set; }
             public string CustomerName { get; set; }
             public decimal CreditLimit { get; set; }
-            public decimal Outstanding { get; set; }
+            // VAS163 2026-12-04: Sr 313 Outstanding / OverdueInvoiceCount / OverdueAmount removed with their columns.
             public decimal OrderValue { get; set; }
             /// <summary>VAS163 2026-11-11: Row 93 - document (price list) currency of OrderValue.</summary>
             public string CurrencySymbol { get; set; }
             public string CurrencyIso { get; set; }
             public int CurrencyPrecision { get; set; }
-            public int OverdueInvoiceCount { get; set; }
-            public decimal OverdueAmount { get; set; }
             public string HoldReason { get; set; }
         }
 

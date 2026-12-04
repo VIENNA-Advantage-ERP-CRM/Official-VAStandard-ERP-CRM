@@ -219,7 +219,8 @@ namespace VAS.Controllers
                     SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal, i.TotalLines,
                            i.VA009_OpenAmount, i.VA009_PaidAmount, i.IsPaid,
                            i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID,
-                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID
+                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID,
+                           i.IsTaxIncluded
                     FROM C_Invoice i
                     JOIN C_DocType dt ON (dt.C_DocType_ID = i.C_DocType_ID AND dt.IsActive = 'Y')
                     WHERE i.IsActive = 'Y'
@@ -419,7 +420,8 @@ namespace VAS.Controllers
                     SELECT i.C_Invoice_ID, i.DocumentNo, i.DateInvoiced, i.GrandTotal, i.TotalLines,
                            i.VA009_OpenAmount, i.VA009_PaidAmount, i.IsPaid,
                            i.C_Order_ID, i.C_BPartner_ID, i.C_Currency_ID,
-                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID
+                           i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID,
+                           i.IsTaxIncluded
                     FROM C_Invoice i
                     JOIN C_DocType dt ON (dt.C_DocType_ID = i.C_DocType_ID AND dt.IsActive = 'Y')
                     WHERE i.IsActive = 'Y'
@@ -439,6 +441,10 @@ namespace VAS.Controllers
 
             int baseCurrencyId = GetBaseCurrencyId(ctx);
 
+            // VAS163 2026-12-04: Sr 115 the Source DO column always shows a delivery order: the DO linked to the
+            // invoice (header / line link) and otherwise the (first) DO of the invoice's sales order - every link
+            // of do_invoice_link carries that DO. The sales order number was shown when the invoice had no direct
+            // DO link.
             string sql = @"
                 WITH base_invoice AS (
                 " + baseInvoiceSql + @"
@@ -467,23 +473,26 @@ namespace VAS.Controllers
                     JOIN M_InOutLine iol ON (iol.C_OrderLine_ID = il.C_OrderLine_ID AND iol.IsActive='Y')
                     JOIN M_InOut io ON (io.M_InOut_ID = iol.M_InOut_ID AND io.IsActive='Y' AND io.IsSOTrx='Y' AND io.MovementType='C-' AND io.DocStatus IN ('CO','CL'))
                 ),
-                ref_choice AS (
+                ref_link AS (
                     SELECT C_Invoice_ID,
                            MIN(CASE WHEN LinkType = 'DO' THEN M_InOut_ID END) AS DirectDO_ID,
-                           MIN(CASE WHEN LinkType = 'SO' THEN C_Order_ID END) AS SO_ID,
-                           MIN(C_Order_ID) AS AnySO_ID
+                           MIN(CASE WHEN LinkType = 'SO' THEN M_InOut_ID END) AS OrderDO_ID
                     FROM do_invoice_link
                     GROUP BY C_Invoice_ID
+                ),
+                ref_choice AS (
+                    SELECT C_Invoice_ID, COALESCE(DirectDO_ID, OrderDO_ID) AS RefDO_ID
+                    FROM ref_link
                 ),
                 rows_base AS (
                     SELECT
                         bi.C_Invoice_ID,
                         bi.DocumentNo AS InvoiceNo,
                         bi.DateInvoiced AS InvoiceDate,
-                        CASE WHEN rc.DirectDO_ID IS NOT NULL THEN dio.DocumentNo ELSE COALESCE(so.DocumentNo, anyso.DocumentNo) END AS RefNo,
-                        CASE WHEN rc.DirectDO_ID IS NOT NULL THEN 'DO' ELSE 'SO' END AS RefType,
-                        rc.DirectDO_ID AS RefDoId,
-                        CASE WHEN rc.DirectDO_ID IS NOT NULL THEN dio.MovementDate ELSE COALESCE(so.DateOrdered, anyso.DateOrdered) END AS RefDate,
+                        dio.DocumentNo AS RefNo,
+                        'DO' AS RefType,
+                        rc.RefDO_ID AS RefDoId,
+                        dio.MovementDate AS RefDate,
                         bp.Name AS CustomerName,
                         COALESCE(ia.NetAmt, 0) AS Amount,
                         cur.ISO_Code AS CurIso,
@@ -497,9 +506,7 @@ namespace VAS.Controllers
                     FROM base_invoice bi
                     JOIN ref_choice rc ON (rc.C_Invoice_ID = bi.C_Invoice_ID)
                     JOIN invoice_amt ia ON (ia.C_Invoice_ID = bi.C_Invoice_ID)
-                    LEFT JOIN M_InOut dio ON (dio.M_InOut_ID = rc.DirectDO_ID)
-                    LEFT JOIN C_Order so ON (so.C_Order_ID = rc.SO_ID)
-                    LEFT JOIN C_Order anyso ON (anyso.C_Order_ID = rc.AnySO_ID)
+                    LEFT JOIN M_InOut dio ON (dio.M_InOut_ID = rc.RefDO_ID)
                     JOIN C_BPartner bp ON (bp.C_BPartner_ID = bi.C_BPartner_ID AND bp.IsActive = 'Y')
                     LEFT OUTER JOIN C_Currency cur ON (cur.C_Currency_ID = bi.C_Currency_ID)
                 )
@@ -608,6 +615,12 @@ namespace VAS.Controllers
             string openGross = "GREATEST(COALESCE(bi.VA009_OpenAmount, bi.GrandTotal - COALESCE(bi.VA009_PaidAmount, 0), bi.GrandTotal, 0), 0)";
             string openNet = "(CASE WHEN COALESCE(bi.GrandTotal, 0) <> 0 THEN " + openGross + " * n.NetAmt / bi.GrandTotal ELSE 0 END)";
 
+            // VAS163 2026-12-04: Sr 114 amount without tax whatever the invoice's "Tax Included" flag says: TotalLines
+            // (sum of LineNetAmt) contains the tax of every line that was calculated tax-included (the line follows
+            // its price list: LineTotalAmt = LineNetAmt), so that line tax (invoice_incl_tax) is taken out. An invoice
+            // with IsTaxIncluded = 'N' whose lines were tax-included (GrandTotal = lines + tax) was shown with tax.
+            // Without such lines the totals-based rule decides as before.
+
             return @"
                 invoice_tax AS (
                     SELECT it.C_Invoice_ID, SUM(COALESCE(it.TaxAmt, 0)) AS TaxSum
@@ -616,14 +629,27 @@ namespace VAS.Controllers
                     WHERE it.IsActive = 'Y'
                     GROUP BY it.C_Invoice_ID
                 ),
+                invoice_incl_tax AS (
+                    SELECT il.C_Invoice_ID, SUM(il.TaxAmt) AS InclTax
+                    FROM C_InvoiceLine il
+                    INNER JOIN base_invoice bl ON (bl.C_Invoice_ID = il.C_Invoice_ID)
+                    WHERE il.IsActive = 'Y'
+                      AND COALESCE(il.TaxAmt, 0) <> 0
+                      AND (il.LineTotalAmt = il.LineNetAmt
+                           OR (il.LineTotalAmt IS NULL AND COALESCE(bl.IsTaxIncluded, 'N') = 'Y'))
+                    GROUP BY il.C_Invoice_ID
+                ),
                 invoice_net AS (
                     SELECT bi.C_Invoice_ID,
-                           CASE WHEN 2 * (COALESCE(bi.GrandTotal, 0) - COALESCE(bi.TotalLines, 0)) < COALESCE(tx.TaxSum, 0)
+                           CASE WHEN lt.InclTax IS NOT NULL
+                                THEN COALESCE(bi.TotalLines, 0) - lt.InclTax
+                                WHEN 2 * (COALESCE(bi.GrandTotal, 0) - COALESCE(bi.TotalLines, 0)) < COALESCE(tx.TaxSum, 0)
                                 THEN COALESCE(bi.TotalLines, 0) - COALESCE(tx.TaxSum, 0)
                                 ELSE COALESCE(bi.TotalLines, 0)
                            END AS NetAmt
                     FROM base_invoice bi
                     LEFT OUTER JOIN invoice_tax tx ON (tx.C_Invoice_ID = bi.C_Invoice_ID)
+                    LEFT OUTER JOIN invoice_incl_tax lt ON (lt.C_Invoice_ID = bi.C_Invoice_ID)
                 ),
                 invoice_amt AS (
                     SELECT bi.C_Invoice_ID,

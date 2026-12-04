@@ -637,6 +637,12 @@ namespace VASLogic.Models.VAS_303
                     ps.Add(new SqlParameter("@kw", "%" + term.ToLower() + "%"));
                 }
                 Dictionary<string, string> rowVars = BuildRowVars(req.RowValues);
+                // VAS163 2026-12-04: Blanket Order Line's rule reads the HEADER's blanket (@C_Order_Blanket@), which
+                // is neither a line value nor in the session context here, so the rule was skipped and every order
+                // line was listed. The order's blanket is supplied (header column, else its lines' blanket); none ->
+                // 0, so a release without a blanket lists nothing rather than every line of the client.
+                if (!rowVars.ContainsKey("C_Order_Blanket"))
+                    rowVars["C_Order_Blanket"] = ResolveBlanketOrderId(req.C_Order_ID, parent).ToString(CultureInfo.InvariantCulture);
                 string pred = GetValRulePredicate(ctx, req.ColumnName, def.TableName, alias, req.C_Order_ID, rowVars);
                 if (pred.Length > 0) sql.Append(" AND (").Append(pred).Append(")");
             }
@@ -975,6 +981,12 @@ namespace VASLogic.Models.VAS_303
             // VAS163 2026-12-03: an order waiting on an approver is read-only (panel and SaveLines / DeleteLines).
             data.IsAwaitingApproval = IsAwaitingApproval(ctx, data.C_Order_ID);
             data.IsEditable = !data.Processed && !data.IsProcessingByOther && !data.IsAwaitingApproval
+                && data.DocStatus != "CO" && data.DocStatus != "CL"
+                && data.DocStatus != "VO" && data.DocStatus != "RE";
+            // VAS163 2026-12-04: while it waits on an approver only the lines' Description may change.
+            // The approval workflow itself keeps C_Order.Processing = 'Y', so IsProcessingByOther
+            // (true for every user but the submitter) must not block it here.
+            data.IsDescriptionEditable = data.IsAwaitingApproval && !data.Processed
                 && data.DocStatus != "CO" && data.DocStatus != "CL"
                 && data.DocStatus != "VO" && data.DocStatus != "RE";
             if (data.LogicContext.ContainsKey("C_Order_Blanket"))
@@ -2702,6 +2714,9 @@ namespace VASLogic.Models.VAS_303
             }
             if (!ctxData.IsEditable)
             {
+                // VAS163 2026-12-04: awaiting approval - only the Description of saved lines is written.
+                if (ctxData.IsDescriptionEditable)
+                    return SaveDescriptionsOnly(ctx, C_Order_ID, AD_Window_ID, rows, page, ctxData);
                 // VAS163 2026-12-03: say why when the order is waiting on an approver.
                 res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable";
                 return res;
@@ -2898,6 +2913,84 @@ namespace VASLogic.Models.VAS_303
         }
 
         /// <summary>
+        /// VAS163 2026-12-04: save while the order waits on an approver. Only the Description of
+        /// lines already saved on this order is written; product, quantity, price, tax and every
+        /// other value sent are ignored, and a new line is refused. One transaction for the batch.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <param name="AD_Window_ID">hosting window (line tabs for the reload)</param>
+        /// <param name="rows">lines sent by the panel</param>
+        /// <param name="page">line page to return</param>
+        /// <param name="ctxData">parent context already loaded by SaveLines</param>
+        /// <returns>save result with the reloaded page</returns>
+        private OrderSaveResult SaveDescriptionsOnly(Ctx ctx, int C_Order_ID, int AD_Window_ID, List<OrderLineInput> rows, int page, CreateOrderPanelData ctxData)
+        {
+            OrderSaveResult res = new OrderSaveResult();
+            if (rows.Exists(r => r.C_OrderLine_ID <= 0))
+            {
+                res.ErrorKey = "VAS_107_DocAwaitingApproval";
+                return res;
+            }
+
+            Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS303Desc_" + C_Order_ID));
+            try
+            {
+                foreach (OrderLineInput input in rows)
+                {
+                    MOrderLine line = new MOrderLine(ctx, input.C_OrderLine_ID, trx);
+                    if (line.Get_ID() <= 0 || line.GetC_Order_ID() != C_Order_ID) continue;
+                    string desc = input.Description ?? "";
+                    if (string.Equals(line.GetDescription() ?? "", desc, StringComparison.Ordinal)) continue;
+                    line.SetDescription(desc);
+                    if (!line.Save())
+                    {
+                        ValueNamePair vp = VLogger.RetrieveError();
+                        res.LineErrors.Add(new OrderLineSaveError
+                        {
+                            RowKey = input.RowKey,
+                            C_OrderLine_ID = input.C_OrderLine_ID,
+                            Line = input.Line,
+                            Message = vp != null ? (string.IsNullOrEmpty(vp.GetName()) ? Msg.GetMsg(ctx, vp.GetValue()) : vp.GetName()) : ""
+                        });
+                    }
+                }
+                if (res.LineErrors.Count > 0)
+                {
+                    trx.Rollback();
+                    res.ErrorKey = "VAS_107_SaveFailed";
+                    res.ErrorDetail = res.LineErrors[0].Message;
+                    return res;
+                }
+                trx.Commit();
+            }
+            catch (Exception ex)
+            {
+                trx.Rollback();
+                log.Log(Level.SEVERE, "VAS_303 SaveDescriptionsOnly failed", ex);
+                res.ErrorKey = "VAS_107_SaveFailed";
+                res.ErrorDetail = ex.Message;
+                return res;
+            }
+            finally
+            {
+                trx.Close();
+            }
+
+            res.Success = true;
+            if (page < 0) page = 0;
+            int total;
+            res.Lines = LoadLines(ctx, C_Order_ID, ResolveOrderLineTabs(AD_Window_ID), page, IsRealOrder(ctxData), out total);
+            res.LinesTotal = total;
+            res.LinePage = page;
+            res.LinePageSize = LINE_PAGE_SIZE;
+            decimal soNet, soTax, soTcs;
+            ComputeOtherPageTotals(ctx, C_Order_ID, res.Lines, ctxData.IsTaxIncluded, out soNet, out soTax, out soTcs);
+            res.OtherPagesSubtotal = soNet; res.OtherPagesTax = soTax; res.OtherPagesTcs = soTcs;
+            return res;
+        }
+
+        /// <summary>
         /// Numbers the batch's NEW lines above every line the order already has (06-Oct-2026).
         /// Lines are listed newest first (LoadLines: Line DESC), but the panel numbers a new
         /// line from the page it is on - on page 2 that is below page 1's lines, so the saved
@@ -3077,6 +3170,8 @@ namespace VASLogic.Models.VAS_303
         // VAS163 2026-12-03: order submitted for approval (open, suspended workflow activity) - lines read-only.
         /// <summary>The order's document workflow waits on an approver - lines read-only.</summary>
         public bool IsAwaitingApproval { get; set; }
+        /// <summary>VAS163 2026-12-04: awaiting approval, yet the lines' Description may still be changed and saved.</summary>
+        public bool IsDescriptionEditable { get; set; }
         public bool IsEditable { get; set; }
         public int LinesTotal { get; set; }
         public int LinePage { get; set; }

@@ -149,25 +149,31 @@ namespace VAS.Controllers
                 // VAS163 2026-11-27: Sr 65/66 one row per DO with its amount (without tax, base currency), summed per
                 // method outside. AddAccessSQL runs on the M_InOut-only inner query, the amount sub query is injected
                 // afterwards (its aliases must not reach AddAccessSQL) and the GROUP BY sits on the outer query.
-                string innerSql = @"
+                // VAS163 2026-12-04: Sr 116 one row per DO with its document-currency amount, base amount and currency;
+                // the method totals are added up here with the drill-down's rule (the amount shown, rounded in the
+                // order currency, converted at the DO's own rate), so the legend and the drill-down total agree.
+                string sql = @"
                     SELECT i.DeliveryViaRule AS Method_Code,
                            i.M_InOut_ID AS M_InOut_ID,
-                           __DO_AMOUNT__ AS Do_Amount
+                           __DO_CURRENCY__ AS Currency_Id,
+                           __DO_AMOUNT__ AS Do_Amount,
+                           __DO_AMOUNT_BASE__ AS Do_Amount_Base
                     FROM M_InOut i
+                    LEFT JOIN C_Order o ON o.C_Order_ID = i.C_Order_ID
                     WHERE " + DoFilter + @"
                       AND i.DeliveryViaRule IN ('D', 'P', 'S')";
-                innerSql = MRole.GetDefault(ctx).AddAccessSQL(innerSql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                innerSql = innerSql.Replace("__DO_AMOUNT__", BuildDoAmountSubquery(baseCurrencyId));
+                sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                sql = sql.Replace("__DO_AMOUNT_BASE__", BuildDoAmountSubquery(baseCurrencyId));
+                sql = sql.Replace("__DO_AMOUNT__", BuildDoAmountSubquery(0));
+                sql = sql.Replace("__DO_CURRENCY__", DoCurrencySql(baseCurrencyId));
 
-                string sql = @"
-                    SELECT x.Method_Code AS Method_Code,
-                           COUNT(DISTINCT x.M_InOut_ID) AS Do_Count,
-                           COALESCE(SUM(x.Do_Amount), 0) AS Total_Amount
-                    FROM (" + innerSql + @") x
-                    GROUP BY x.Method_Code";
-
-                List<object> rows = new List<object>();
-                int totalDoCount = 0;
+                object[] baseCur = LookupCurrency(baseCurrencyId);
+                int basePrecision = Math.Max(0, (int)baseCur[2]);
+                List<string> methodOrder = new List<string>();
+                Dictionary<string, int> countByMethod = new Dictionary<string, int>();
+                Dictionary<string, decimal> totalByMethod = new Dictionary<string, decimal>();
+                Dictionary<int, int> precisionByCurrency = new Dictionary<int, int>();
+                HashSet<int> seenDo = new HashSet<int>();
                 IDataReader dr = null;
                 try
                 {
@@ -178,14 +184,24 @@ namespace VAS.Controllers
                     });
                     while (dr != null && dr.Read())
                     {
-                        int count = Util.GetValueOfInt(dr["Do_Count"]);
-                        totalDoCount += count;
-                        rows.Add(new
+                        if (!seenDo.Add(Util.GetValueOfInt(dr["M_InOut_ID"]))) { continue; }
+                        string method = Util.GetValueOfString(dr["Method_Code"]);
+                        if (!countByMethod.ContainsKey(method))
                         {
-                            methodCode = Util.GetValueOfString(dr["Method_Code"]),
-                            doCount = count,
-                            totalAmount = Util.GetValueOfDecimal(dr["Total_Amount"])
-                        });
+                            methodOrder.Add(method);
+                            countByMethod[method] = 0;
+                            totalByMethod[method] = 0m;
+                        }
+                        int currencyId = Util.GetValueOfInt(dr["Currency_Id"]);
+                        int precision;
+                        if (!precisionByCurrency.TryGetValue(currencyId, out precision))
+                        {
+                            precision = currencyId == baseCurrencyId ? basePrecision : Math.Max(0, (int)LookupCurrency(currencyId)[2]);
+                            precisionByCurrency[currencyId] = precision;
+                        }
+                        countByMethod[method] += 1;
+                        totalByMethod[method] += ShownAmountInBase(Util.GetValueOfDecimal(dr["Do_Amount"]),
+                            Util.GetValueOfDecimal(dr["Do_Amount_Base"]), precision, basePrecision);
                     }
                 }
                 finally
@@ -193,7 +209,20 @@ namespace VAS.Controllers
                     if (dr != null) { dr.Close(); dr.Dispose(); }
                 }
 
-                return Ok(new { rows = rows, totalDoCount = totalDoCount, month = month, year = year, years = years, currency = GetCurrencyInfo(baseCurrencyId) });
+                List<object> rows = new List<object>();
+                int totalDoCount = 0;
+                foreach (string method in methodOrder)
+                {
+                    totalDoCount += countByMethod[method];
+                    rows.Add(new
+                    {
+                        methodCode = method,
+                        doCount = countByMethod[method],
+                        totalAmount = totalByMethod[method]
+                    });
+                }
+
+                return Ok(new { rows = rows, totalDoCount = totalDoCount, month = month, year = year, years = years, currency = new { iso = (string)baseCur[0], symbol = (string)baseCur[1], precision = (int)baseCur[2] } }); // VAS163 2026-12-04: Sr 116 currency read once
             }
             catch (Exception ex)
             {
@@ -265,11 +294,7 @@ namespace VAS.Controllers
                 sql = sql.Replace("__DO_AMOUNT__", BuildDoAmountSubquery(0));
                 // VAS163 2026-12-02: Sr 108 DO currency = currency of the DO's sales order (header link, else the
                 // order of its lines); the base currency when the DO has no sales order at all.
-                sql = sql.Replace("__DO_CURRENCY__", @"COALESCE(o.C_Currency_ID,
-                    (SELECT MAX(so.C_Currency_ID) FROM M_InOutLine iol
-                      INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
-                      INNER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
-                      WHERE iol.M_InOut_ID = i.M_InOut_ID AND iol.IsActive = 'Y'), " + baseCurrencyId + ")");
+                sql = sql.Replace("__DO_CURRENCY__", DoCurrencySql(baseCurrencyId));
                 sql += " ORDER BY i.MovementDate ASC, i.DocumentNo ASC";
 
                 dr = DB.ExecuteReader(sql, new SqlParameter[]
@@ -280,8 +305,9 @@ namespace VAS.Controllers
                 });
                 while (dr != null && dr.Read())
                 {
-                    decimal amount = Util.GetValueOfDecimal(dr["Do_Amount"]);
-                    totalAmount += Util.GetValueOfDecimal(dr["Do_Amount_Base"]);
+                    // VAS163 2026-12-04: Sr 116 each DO amount is rounded to its currency precision before it is added
+                    // to the footer total: the unrounded amounts (tax-inclusive orders give e.g. 189.5729411765) made
+                    // the decimals of the total differ from the sum of the amounts shown in the rows.
                     int rowCurrencyId = Util.GetValueOfInt(dr["Currency_Id"]);
                     object[] rc;
                     if (!rowCurrencies.TryGetValue(rowCurrencyId, out rc))
@@ -290,6 +316,10 @@ namespace VAS.Controllers
                         rc = rowCurrencyId == baseCurrencyId ? cur : LookupCurrency(rowCurrencyId);
                         rowCurrencies[rowCurrencyId] = rc;
                     }
+                    decimal rawAmount = Util.GetValueOfDecimal(dr["Do_Amount"]);
+                    decimal amount = Math.Round(rawAmount, (int)rc[2], MidpointRounding.AwayFromZero);
+                    // VAS163 2026-12-04: Sr 116 the footer adds the amount SHOWN in the row, converted to the base currency.
+                    totalAmount += ShownAmountInBase(rawAmount, Util.GetValueOfDecimal(dr["Do_Amount_Base"]), (int)rc[2], (int)cur[2]);
                     DateTime? d = Util.GetValueOfDateTime(dr["Do_Date"]);
                     rows.Add(new
                     {
@@ -330,6 +360,31 @@ namespace VAS.Controllers
             // VAS163 2026-11-27: Sr 66 the base currency of the accounting schema (the amounts are converted to it).
             object[] cur = LookupCurrency(baseCurrencyId);
             return new { iso = (string)cur[0], symbol = (string)cur[1], precision = (int)cur[2] };
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-02: Sr 108 DO currency = currency of the DO's sales order (header link, else the order of
+        /// its lines); the base currency when the DO has no sales order. Needs alias i (M_InOut) and o (C_Order).
+        /// </summary>
+        private static string DoCurrencySql(int baseCurrencyId)
+        {
+            return @"COALESCE(o.C_Currency_ID,
+                    (SELECT MAX(so.C_Currency_ID) FROM M_InOutLine iol
+                      INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
+                      INNER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
+                      WHERE iol.M_InOut_ID = i.M_InOut_ID AND iol.IsActive = 'Y'), " + baseCurrencyId + ")";
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: Sr 116 a DO amount as shown (rounded to its order currency precision) converted to the
+        /// base currency at the DO's own rate (base / document amount) and rounded to the base precision. Converting
+        /// the unrounded amount (e.g. $1,137.4435 -> 113,744.35 instead of 113,744.00) made totals differ from rows.
+        /// </summary>
+        private static decimal ShownAmountInBase(decimal docAmount, decimal baseAmount, int docPrecision, int basePrecision)
+        {
+            decimal shown = Math.Round(docAmount, Math.Max(0, docPrecision), MidpointRounding.AwayFromZero);
+            decimal converted = docAmount != 0m ? shown * (baseAmount / docAmount) : baseAmount;
+            return Math.Round(converted, Math.Max(0, basePrecision), MidpointRounding.AwayFromZero);
         }
 
         /// <summary>VAS163 2026-11-12: { ISO_Code, CurSymbol, StdPrecision } of a currency; empties / 2 if unavailable.</summary>
