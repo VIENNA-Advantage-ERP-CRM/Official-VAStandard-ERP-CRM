@@ -5,6 +5,7 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -23,7 +24,9 @@ namespace VIS.Controllers
     ///               the primary fetched table (M_InOut) in the header query.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-18 Created
+    ///   VAS163      2026-12-07 Performance: read-only session, so the queue no longer waits behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_088_ReceiptQueueWidgetController : Controller
     {
         /// <summary>
@@ -76,7 +79,9 @@ namespace VIS.Controllers
                +03), so the server sends how many hours ago it was created - measured on that same clock -
                and the browser subtracts it from its own now. */
             string createdAgeExpr = DB.IsPostgreSQL()
-                ? "ROUND(CAST(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - InOut.Created)) / 3600 AS NUMERIC), 4)"
+                /* VAS163 2026-12-07: date_part('epoch', ...) instead of EXTRACT(EPOCH FROM ...) - the FROM
+                   inside EXTRACT made MRole.AddAccessSQL's parser run away (OutOfMemoryException on PostgreSQL). */
+                ? "ROUND(CAST(date_part('epoch', (LOCALTIMESTAMP - InOut.Created)) / 3600 AS NUMERIC), 4)"
                 : "ROUND((SYSDATE - InOut.Created) * 24, 4)";
 
             string headerSql = @"

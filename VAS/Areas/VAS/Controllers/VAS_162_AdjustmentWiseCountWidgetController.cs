@@ -41,9 +41,12 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                string sql = "SELECT DISTINCT EXTRACT(YEAR FROM i.MovementDate) AS MovementYear FROM M_Inventory i WHERE i.IsActive = 'Y' AND i.MovementDate IS NOT NULL";
+                // VAS163 2026-12-07: EXTRACT(YEAR FROM ...) moved to an outer query - its FROM keyword in the
+                // SELECT list made AccessSqlParser misread the main table, so AddAccessSQL logged
+                // "TableName not correctly parsed" and skipped record access for M_Inventory.
+                string sql = "SELECT i.MovementDate FROM M_Inventory i WHERE i.IsActive = 'Y' AND i.MovementDate IS NOT NULL";
                 sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                sql += " ORDER BY MovementYear DESC";
+                sql = "SELECT DISTINCT EXTRACT(YEAR FROM inv.MovementDate) AS MovementYear FROM (" + sql + ") inv ORDER BY MovementYear DESC";
 
                 dr = DB.ExecuteReader(sql, null, null);
                 while (dr != null && dr.Read())

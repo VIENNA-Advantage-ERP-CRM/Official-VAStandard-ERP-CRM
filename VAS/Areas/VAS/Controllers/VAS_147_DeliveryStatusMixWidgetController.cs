@@ -278,18 +278,18 @@ namespace VAS.Controllers
         /// <summary>Distinct years with Delivery Order activity (desc), with the current year guaranteed present.</summary>
         private List<int> GetYears(Ctx ctx, int currentYear)
         {
-            // EXTRACT(YEAR ...) in the SELECT list is fine - it only builds the
-            // dropdown list, it is not a filter. AddAccessSQL still runs before the
-            // ORDER BY is appended (it appends to the string end -> ORA-00907 if the
-            // ORDER BY is already there).
+            // VAS163 2026-12-07: EXTRACT(YEAR FROM ...) sits in an outer query, not in the string
+            // passed to AddAccessSQL - its FROM keyword in the SELECT list made AccessSqlParser
+            // misread the main table ("TableName not correctly parsed", no record access on M_InOut).
+            // The ORDER BY is added only on the outer query, after AddAccessSQL.
             string sql = @"
-                SELECT DISTINCT EXTRACT(YEAR FROM io.MovementDate) AS Yr
+                SELECT io.MovementDate
                 FROM M_InOut io
                 WHERE io.IsActive = 'Y' AND io.IsSOTrx = 'Y' AND io.MovementType = 'C-'
                   AND io.DocStatus IN " + BucketedStatuses + @"
                   AND io.MovementDate IS NOT NULL";
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-            sql += " ORDER BY Yr DESC";
+            sql = "SELECT DISTINCT EXTRACT(YEAR FROM d.MovementDate) AS Yr FROM (" + sql + ") d ORDER BY Yr DESC";
 
             List<int> years = new List<int>();
             IDataReader dr = null;

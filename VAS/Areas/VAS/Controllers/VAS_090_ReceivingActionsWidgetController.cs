@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
@@ -31,9 +32,17 @@ namespace VIS.Controllers
     ///               conflict resolution bug where the Scrap Locator SELECT still
     ///               referenced a dropped "Locator" alias and never produced the
     ///               Scrap_Locator_ID/Scrap_Locator_Name columns the reader expects.
+    ///   VAS163      2026-12-07 Performance: GetOpenPurchaseOrders nets the unposted GRN quantity
+    ///               through one grouped join instead of a correlated subquery per PO line (a full
+    ///               M_InOutLine scan per line - M_InOutLine has no C_OrderLine_ID index); column
+    ///               existence check cached per process.
     /// </summary>
     public class VAS_090_ReceivingActionsWidgetController : Controller
     {
+        private static readonly ConcurrentDictionary<string, KeyValuePair<bool, DateTime>> ColumnCache =
+            new ConcurrentDictionary<string, KeyValuePair<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan SchemaMissRecheck = TimeSpan.FromMinutes(10);
+
         /// <summary>
         /// Renders a string literal compatible with the active database: Oracle uses
         /// the national-character N'...' prefix, PostgreSQL a plain quoted literal
@@ -82,7 +91,8 @@ namespace VIS.Controllers
                        COALESCE(PurchaseOrder.POReference, " + NLiteral("-") + @") AS Supplier_Reference,
                        COALESCE(OrderLine.DatePromised, PurchaseOrder.DatePromised) AS Line_Promise_Date,
                        PurchaseOrder.DateOrdered AS PO_Date,
-                       OrderLine.C_OrderLine_ID AS PO_Line_ID
+                       OrderLine.C_OrderLine_ID AS PO_Line_ID,
+                       COALESCE(OrderLine.QtyOrdered, 0) - COALESCE(OrderLine.QtyDelivered, 0) AS Open_Qty
                 FROM C_Order PurchaseOrder
                 INNER JOIN C_OrderLine OrderLine ON (OrderLine.C_Order_ID=PurchaseOrder.C_Order_ID AND OrderLine.IsActive='Y')
                 /* Correction 2026-07-18: only ITEM products are receivable -
@@ -96,8 +106,7 @@ namespace VIS.Controllers
                 WHERE PurchaseOrder.IsActive='Y'
                   AND PurchaseOrder.IsSOTrx='N'
                   AND PurchaseOrder.DocStatus='CO'
-                  AND PurchaseOrder.AD_Client_ID=@AD_Client_ID
-                  AND (COALESCE(OrderLine.QtyOrdered, 0) - COALESCE(OrderLine.QtyDelivered, 0) - __VAS_UNPOSTED_GRN_QTY__) > 0";
+                  AND PurchaseOrder.AD_Client_ID=@AD_Client_ID";
 
             // Search over the PO number or supplier name (parameterized;
             // appended before role security so it stays inside the WHERE).
@@ -117,18 +126,14 @@ namespace VIS.Controllers
 
             // Net off quantities already on unposted GRNs (draft / in-progress
             // receipts) so a PO fully covered by an awaiting-confirmation receipt
-            // no longer counts as open. Injected after the access SQL so MRole
-            // does not push predicates for the subquery's M_InOutLine alias into
-            // the outer where-clause (ORA-00904).
-            rawSql = rawSql.Replace("__VAS_UNPOSTED_GRN_QTY__", @"(
-                      SELECT COALESCE(SUM(il.MovementQty), 0)
-                      FROM M_InOut i
-                      INNER JOIN M_InOutLine il ON (i.M_InOut_ID=il.M_InOut_ID)
-                      WHERE il.C_OrderLine_ID=OrderLine.C_OrderLine_ID
-                        AND il.IsActive='Y'
-                        AND i.DocStatus NOT IN ('RE','VO','CL','CO')
-                  )");
-
+            // no longer counts as open. Joined outside the access SQL so MRole
+            // does not push predicates for the M_InOutLine alias into the
+            // role-filtered where-clause (ORA-00904).
+            // VAS163 2026-12-07: performance - the unposted quantity was a correlated
+            // subquery evaluated for every completed PO item line, each one a full
+            // M_InOutLine scan (no index on C_OrderLine_ID). It is now summed once per
+            // order line and hash-joined; same filters, same open-quantity test
+            // (QtyOrdered - QtyDelivered - unposted > 0), same rows.
             string sql = @"
                 SELECT OpenPO.PO_ID,
                        OpenPO.PO_No,
@@ -152,6 +157,18 @@ namespace VIS.Controllers
                     FROM (
                         " + rawSql + @"
                     ) RawData
+                    LEFT OUTER JOIN (
+                        SELECT il.C_OrderLine_ID AS Line_ID,
+                               SUM(il.MovementQty) AS Unposted_Qty
+                        FROM M_InOut i
+                        INNER JOIN M_InOutLine il ON (i.M_InOut_ID=il.M_InOut_ID)
+                        WHERE il.IsActive='Y'
+                          AND il.C_OrderLine_ID IS NOT NULL
+                          AND i.DocStatus NOT IN ('RE','VO','CL','CO')
+                          AND i.AD_Client_ID=@Unposted_AD_Client_ID
+                        GROUP BY il.C_OrderLine_ID
+                    ) Unposted ON (Unposted.Line_ID=RawData.PO_Line_ID)
+                    WHERE RawData.Open_Qty - COALESCE(Unposted.Unposted_Qty, 0) > 0
                     GROUP BY RawData.PO_ID,
                              RawData.PO_No,
                              RawData.Supplier_Name,
@@ -165,7 +182,7 @@ namespace VIS.Controllers
                 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
 
             // Positional binding: parameters ordered exactly as they appear in
-            // the final SQL (@AD_Client_ID, search params, then paging).
+            // the final SQL (@AD_Client_ID, search params, unposted-GRN client, then paging).
             List<SqlParameter> parameters = new List<SqlParameter>();
             parameters.Add(new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()));
             if (trimmedSearch.Length > 0)
@@ -174,6 +191,7 @@ namespace VIS.Controllers
                 parameters.Add(new SqlParameter("@PO_Search1", like));
                 parameters.Add(new SqlParameter("@PO_Search2", like));
             }
+            parameters.Add(new SqlParameter("@Unposted_AD_Client_ID", ctx.GetAD_Client_ID()));
             parameters.Add(new SqlParameter("@Offset", offset));
             parameters.Add(new SqlParameter("@PageSize", pageSize));
 
@@ -2133,6 +2151,15 @@ namespace VIS.Controllers
         /// <returns>True when the column exists.</returns>
         private bool HasColumn(string tableName, string columnName)
         {
+            /* VAS163 2026-12-07: cached per process (an existing column is kept, a missing one is
+               re-checked after SchemaMissRecheck) - information_schema is slow on PostgreSQL. */
+            string cacheKey = tableName + "|" + columnName;
+            KeyValuePair<bool, DateTime> cached;
+            if (ColumnCache.TryGetValue(cacheKey, out cached) && (cached.Key || DateTime.UtcNow - cached.Value < SchemaMissRecheck))
+            {
+                return cached.Key;
+            }
+
             string sql;
             if (DB.IsPostgreSQL())
             {
@@ -2159,7 +2186,9 @@ namespace VIS.Controllers
 
             try
             {
-                return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                bool exists = Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                ColumnCache[cacheKey] = new KeyValuePair<bool, DateTime>(exists, DateTime.UtcNow);
+                return exists;
             }
             catch
             {

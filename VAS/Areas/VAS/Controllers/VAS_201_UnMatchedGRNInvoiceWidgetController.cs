@@ -9,6 +9,7 @@
 using Newtonsoft.Json;
 using System;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Logging;
 using VAdvantage.Utility;
 using VASLogic.Models;
@@ -32,7 +33,9 @@ namespace VAS.Controllers
     ///               opened. Records are never fetched with the figures.
     /// Chronological development:
     ///   VAI154      2026-08-20 Created
+    ///   VAS163      2026-12-07 Performance: read-only session, so the widget no longer queues behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_201_UnMatchedGRNInvoiceWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_201_UnMatchedGRNInvoiceWidgetController).FullName);
