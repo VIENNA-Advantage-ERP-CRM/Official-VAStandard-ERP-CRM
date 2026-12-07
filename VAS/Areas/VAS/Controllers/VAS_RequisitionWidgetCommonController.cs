@@ -116,7 +116,12 @@ namespace VIS.Controllers
                     totalAmount = lines.Sum(l => l.DocAmount(l.Qty)),
                     openAmount = lines.Sum(l => l.DocAmount(l.OpenQty)),
                     lineCount = lines.Count,
-                    receivedLines = lines.Count(l => l.Qty > 0 && l.OpenQty <= 0)
+                    receivedLines = lines.Count(l => l.Qty > 0 && l.OpenQty <= 0),
+                    // VAS163 2026-12-04: header badges by line type - item lines give the receipt state
+                    // (received / partreceived), charge and non-item lines the invoice state (invoiced / partinvoiced);
+                    // empty when the lines of that type have nothing received / invoiced yet (or there are none).
+                    receiptState = VAS_ReqWidgetData.ReceiptState(lines),
+                    invoiceState = VAS_ReqWidgetData.InvoiceState(lines)
                 };
 
                 var lineRows = lines.Select(l => new
@@ -204,7 +209,20 @@ namespace VIS.Controllers
         public decimal InProgressQty { get { return Math.Min(Math.Max(0m, PoQty - PoRcvQty) + TrfOpenQty, Math.Max(0m, Qty - ReceivedQty - NotOrderedQty)); } }
         public decimal ReceivedQty { get { return Math.Min(Qty, PoRcvQty + DeliveredQty); } }
         /// <summary>Quantity still to come: not ordered + ordered but not received; never above requested - received.</summary>
-        public decimal OpenQty { get { return Math.Max(0m, Math.Min(Qty - ReceivedQty, NotOrderedQty + InProgressQty)); } }
+        public decimal OpenQty
+        {
+            get
+            {
+                decimal open = Math.Max(0m, Math.Min(Qty - ReceivedQty, NotOrderedQty + InProgressQty));
+                // VAS163 2026-12-04: Sr 83 - a non-item / charge line is usually not received through a GRN; its
+                // invoiced quantity counts as fulfilled, so a fully invoiced line is no longer late or still to come
+                if (IsNonItem && InvoicedQty > 0m)
+                {
+                    open = Math.Min(open, Math.Max(0m, Qty - InvoicedQty));
+                }
+                return open;
+            }
+        }
         /// <summary>
         /// VAS163 2026-11-13: row 1143 - quantity not yet ordered for the STATUS: only completed / closed purchase
         /// orders and transfers (or delivered qty) count as ordered, so a drafted PO / transfer never shows "Ordered".
@@ -801,6 +819,30 @@ namespace VIS.Controllers
             }
             cache[key] = rate;
             return rate;
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: receipt state of the requisition's Item lines (ProductType 'I'):
+        /// "received" when every item line is fully received, "partreceived" when some quantity is received,
+        /// "" when no item line has a received quantity or there are no item lines.
+        /// </summary>
+        public static string ReceiptState(IEnumerable<VAS_ReqLine> reqLines)
+        {
+            List<VAS_ReqLine> items = reqLines.Where(l => !l.IsNonItem && l.Qty > 0m).ToList();
+            if (items.Count == 0 || !items.Any(l => l.ReceivedQty > 0m)) { return ""; }
+            return items.All(l => l.ReceivedQty >= l.Qty) ? "received" : "partreceived";
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: invoice state of the requisition's charge and non-item lines (service, resource,
+        /// expense): "invoiced" when every such line is fully invoiced (completed / closed vendor invoices),
+        /// "partinvoiced" when some quantity is invoiced, "" when none is invoiced or there are no such lines.
+        /// </summary>
+        public static string InvoiceState(IEnumerable<VAS_ReqLine> reqLines)
+        {
+            List<VAS_ReqLine> nonItems = reqLines.Where(l => l.IsNonItem && l.Qty > 0m).ToList();
+            if (nonItems.Count == 0 || !nonItems.Any(l => l.InvoicedQty > 0m)) { return ""; }
+            return nonItems.All(l => l.InvoicedQty >= l.Qty) ? "invoiced" : "partinvoiced";
         }
 
         /// <summary>

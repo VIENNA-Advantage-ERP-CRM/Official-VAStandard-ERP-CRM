@@ -33,7 +33,7 @@
  * 15 | View delivery orders for (name appended in code) | VAS_145_ViewOrdersFor
  * 16 | DO Number                                        | VAS_145_DONumber
  * 17 | Customer                                         | VAS_145_Customer
- * 18 | Date                                             | VAS_145_Date
+ * 18 | Movement Date (VAS163 2026-12-04: Sr 80)         | MovementDate (standard element, VIS.Msg.translate)
  * 19 | Status                                           | VAS_145_Status
  * 20 | Value                                            | VAS_145_Value
  * 21 | Retry                                            | VAS_145_Retry
@@ -131,6 +131,14 @@
         function label(key, fallback) {
             var text = VIS.Msg.getMsg(key);
             if (!text || text === key || text === '[' + key + ']') { return fallback || key; }
+            return text;
+        }
+
+        // VAS163 2026-12-04: Sr 80 "Movement Date" = translated name of the standard element MovementDate.
+        function movementDateLabel() {
+            var text = '';
+            try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'MovementDate'); } catch (e) { text = ''; }
+            if (!text || text === 'MovementDate' || text === '[MovementDate]') { return 'Movement Date'; }
             return text;
         }
 
@@ -354,7 +362,8 @@
                             '<div class="MPC-dor-do-row MPC-dor-do-head">' +
                                 '<div data-msgkey="VAS_145_DONumber">' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
                                 '<div data-msgkey="VAS_145_Customer">' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
-                                '<div data-msgkey="VAS_145_Date">' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
+                                // VAS163 2026-12-04: Sr 80 column caption "Movement Date" from the standard element MovementDate (was VAS_145_Date "Date").
+                                '<div data-msgkey="MovementDate">' + escapeHtml(movementDateLabel()) + '</div>' +
                                 '<div data-msgkey="VAS_145_Status">' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
                                 '<div class="MPC-dor-ta-r" data-msgkey="VAS_145_Value">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
                             '</div>' +
