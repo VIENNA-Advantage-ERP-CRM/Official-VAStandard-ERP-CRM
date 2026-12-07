@@ -281,7 +281,9 @@ namespace VAS.Controllers
                 while (dr != null && dr.Read())
                 {
                     DateTime? documentDate = Util.GetValueOfDateTime(dr["Document_Date"]);
-                    totalBaseValue += Util.GetValueOfDecimal(dr["Delivery_Order_Base"]);
+                    // VAS163 2026-12-04: Sr 117 each DO value is rounded to its currency precision before it is added
+                    // to the footer total: the unrounded values (tax-inclusive orders give e.g. 189.5729411765) made
+                    // the decimals of the total differ from the sum of the values shown in the rows.
                     int rowCurrencyId = Util.GetValueOfInt(dr["Currency_ID"]);
                     object[] rc;
                     if (!rowCurrencies.TryGetValue(rowCurrencyId, out rc))
@@ -289,6 +291,14 @@ namespace VAS.Controllers
                         rc = LookupCurrency(rowCurrencyId);
                         rowCurrencies[rowCurrencyId] = rc;
                     }
+                    decimal rawValue = Util.GetValueOfDecimal(dr["Delivery_Order_Value"]);
+                    decimal rawBase = Util.GetValueOfDecimal(dr["Delivery_Order_Base"]);
+                    decimal shownValue = Math.Round(rawValue, (int)rc[2], MidpointRounding.AwayFromZero);
+                    // VAS163 2026-12-04: Sr 117 the footer adds the value SHOWN in the row converted to the base currency:
+                    // the shown value (rounded in the order currency) times the DO's own rate (base / document value).
+                    // Converting the unrounded value (e.g. $1,137.4435 -> 113,744.35) made the total differ from the rows.
+                    decimal baseValue = rawValue != 0m ? shownValue * (rawBase / rawValue) : rawBase;
+                    totalBaseValue += Math.Round(baseValue, defaultCurrencyPrecision, MidpointRounding.AwayFromZero);
 
                     items.Add(new
                     {
@@ -298,7 +308,8 @@ namespace VAS.Controllers
                         documentDate = documentDate.HasValue ? documentDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         documentStatus = Util.GetValueOfString(dr["Document_Status"]),
                         // VAS163 2026-12-02: Sr 110 value in the DO's sales order (price list) currency.
-                        value = Util.GetValueOfDecimal(dr["Delivery_Order_Value"]),
+                        // VAS163 2026-12-04: Sr 117 rounded to the row currency precision (same figure as shown).
+                        value = shownValue,
                         currencyIso = (string)rc[0],
                         currencySymbol = (string)rc[1],
                         currencyPrecision = (int)rc[2]
