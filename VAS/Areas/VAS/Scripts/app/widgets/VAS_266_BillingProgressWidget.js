@@ -10,7 +10,7 @@
  *           two stat tiles are clickable drills, each opening the SAME list
  *           modal against a different server-side predicate (unbilled /
  *           billing overdue / billed), reusing VAS_241_ContractSearchWidget's
- *           GetContract / RunRenew / RunGenerateInvoice endpoints for the row
+ *           GetContract / GetContractProcess endpoints for the row
  *           detail modal - the same cross-widget endpoint-reuse pattern
  *           VAS_120 set with VAS_126 and VAS_244/245/246/258/259/264/265
  *           already reused too. Percent billed is computed server-side in
@@ -54,14 +54,13 @@
  *           VAS_266_BillingProgressWidget/GetBillingProgressDrill     (GET kind,offset,limit -> rows + total)
  *           VAS_266_BillingProgressWidget/GetBillingProgressDrillIds  (GET kind -> Ids[])
  *           VAS_241_ContractSearchWidget/GetContract                 (GET id -> contract detail + windowId) [reused]
- *           VAS_241_ContractSearchWidget/RunRenew                    (POST id -> { Success, Message })       [reused]
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice          (POST id -> { Success, Message })       [reused]
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                          | Message Key
  * ----+---------------------------------------+--------------------------------
  *  1  | Billing Progress                      | VAS_266_Title
- *  2  | {v} billed of {t} · CR_SERVICECONTRACT_V | VAS_266_Sub
+ *  2  | {v} billed of {t}                     | VAS_266_SubBilled
  *  3  | Couldn't load                         | VAS_266_LoadError
  *  4  | of live contract value invoiced       | VAS_266_ProgCaption
  *  5  | Billed {v}                            | VAS_266_LegendBilled
@@ -140,7 +139,7 @@
     /** Loads every message key used by this widget in ONE VIS.Msg.translate call. */
     function loadMessages() {
         var elements = [
-            'VAS_266_Title', 'VAS_266_Sub', 'VAS_266_LoadError', 'VAS_266_ProgCaption', 'VAS_266_LegendBilled',
+            'VAS_266_Title', 'VAS_266_SubBilled', 'VAS_266_LoadError', 'VAS_266_ProgCaption', 'VAS_266_LegendBilled',
             'VAS_266_LegendUnbilled', 'VAS_266_StatUnbilled', 'VAS_266_StatOverdue', 'VAS_266_ListTitleBilled',
             'VAS_266_ListTitleUnbilled', 'VAS_266_ListTitleOverdue', 'VAS_266_ContractsCount', 'VAS_266_ColContract',
             'VAS_266_ColValue', 'VAS_266_ColEnds', 'VAS_266_ColRenewal', 'VAS_266_ColStatus', 'VAS_266_Of',
@@ -192,13 +191,13 @@
         }
     }
 
-    // Locale-formatted percentage from a 0-100 value (e.g. 62.5 -> "62.5%").
+    // Browser-culture percentage with two decimals from a 0-100 value (e.g. 62.5 -> "62.50%" in en-US, "62,50 %" in de-DE).
     function formatPercent(pct) {
         var v = Number(pct || 0); if (!isFinite(v)) { v = 0; }
         try {
-            return (v / 100).toLocaleString(uiLang(), { style: 'percent', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            return (v / 100).toLocaleString(uiLang(), { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
         } catch (e) {
-            return v + '%';
+            return v.toFixed(2) + '%';
         }
     }
 
@@ -469,7 +468,7 @@
             var pct = Math.max(0, Math.min(100, Number(data.PctBilled || 0)));
 
             $root.find('.vas266-sub').removeClass('vas266-skel-sub')
-                .html(escapeHtml(label('VAS_266_Sub', '{v} billed of {t} · CR_SERVICECONTRACT_V'))
+                .html(escapeHtml(label('VAS_266_SubBilled', '{v} billed of {t}'))
                     .replace('{v}', function () { return billedHtml; }).replace('{t}', function () { return totalHtml; }));
 
             $pctVal.text(formatPercent(pct));
@@ -587,7 +586,8 @@
         // (never a hardcoded "Auto"/"Manual" - falls back to the raw code
         // only if the decode itself came back empty).
         function renewalChipHtml(code, label_) {
-            var isAuto = String(code || '').toUpperCase() === 'A';
+            if (!code) { return ''; }   // no renewal type on the contract
+            var isAuto = String(code).toUpperCase() === 'A';
             return '<span class="vas266-chip ' + (isAuto ? 'vas266-chip-auto' : 'vas266-chip-manual') + '">' +
                 '<span class="vas266-dot"></span>' + escapeHtml(label_ || code || '') +
             '</span>';
@@ -707,8 +707,8 @@
             $detailMsg = $detail.find('.vas266-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_266_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_266_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_266_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_266_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -883,35 +883,27 @@
             $detailBody.html(html);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_266_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_266_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadSummary();
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_266_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_266_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_266_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 

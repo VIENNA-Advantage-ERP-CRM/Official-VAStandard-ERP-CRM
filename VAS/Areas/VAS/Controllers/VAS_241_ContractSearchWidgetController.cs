@@ -46,13 +46,12 @@ namespace VAS.Controllers
     ///               (AD_Column -> AD_Ref_List -> AD_Ref_List_Trl, keyed by
     ///               AD_Column_ID) and cached per column+language - no list
     ///               code is ever hard-coded or shipped raw to the client.
-    ///               The detail modal's Renew / Generate invoice buttons run the
-    ///               real C_Contract.RenewContract / GenerateInvoice button
-    ///               processes through the standard AD_PInstance + ProcessInfo +
-    ///               ProcessCtl engine - the AD_Process_ID is resolved from those
-    ///               columns' own AD_Column.AD_Process_ID (never hard-coded, never
-    ///               a raw DML write here), exactly as the classic window's own
-    ///               button would run them.
+    ///               The Renew / Generate invoice buttons start the processes of
+    ///               C_Contract.RenewContract / GenerateInvoice through the
+    ///               framework's client process flow (VAS.ContractProcessRunner ->
+    ///               VIS.ProcessCtl), which shows the process's parameter dialog;
+    ///               this controller only resolves the AD_Process_ID from the
+    ///               column (GetContractProcess) and never runs a process itself.
     /// Chronological development:
     ///   VAI052      2026-09-07 Created
     ///   VAI052      2026-09-07 Added the rich detail payload (contact/rep/
@@ -89,6 +88,15 @@ namespace VAS.Controllers
     ///                          own static ColumnProcessIdCache holding a
     ///                          stale 0 from earlier testing, not a real
     ///                          dictionary gap; an app-pool recycle clears it.
+    ///   VAI052      2026-12-07 Removed the server-side process run (no parameters could
+    ///                          be given); RunRenew / RunGenerateInvoice replaced by
+    ///                          GetContractProcess and the framework's process flow.
+    ///   VAS         2026-12-08 Value, billed, unbilled, overdue and schedule period
+    ///                          amounts are shown without tax and surcharge.
+    ///   VAS         2026-12-08 Lifecycle status shared with the VAS_260/261 drill lists;
+    ///                          Closed contracts no longer read Active/Expiring, and an
+    ///                          ended contract reads "Expired" like the VAS_260 band.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_241_ContractSearchWidgetController : Controller
     {
@@ -199,75 +207,72 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// Runs the real C_Contract.RenewContract button process (RenewContract)
-        /// against one contract through the standard process engine.
+        /// What the client needs to start a contract button's process through the
+        /// framework's process flow (VIS.ProcessCtl): the AD_Process_ID bound to the
+        /// button column, the table id and whether the process has parameters. The
+        /// process itself is not run here.
         /// </summary>
         /// <param name="id">C_Contract_ID.</param>
-        /// <returns>JSON { Success, Message }.</returns>
-        [HttpPost]
+        /// <param name="buttonColumn">RenewContract or GenerateInvoice.</param>
+        /// <returns>JSON { Success, Message, ProcessId, TableId, HasParameters }.</returns>
         [AjaxAuthorizeAttribute]
         [AjaxSessionFilterAttribute]
-        [ValidateInput(false)]
-        public JsonResult RunRenew(int id = 0)
+        public JsonResult GetContractProcess(int id = 0, string buttonColumn = "")
         {
-            return RunContractAction(id, "RenewContract");
-        }
-
-        /// <summary>
-        /// Runs the real C_Contract.GenerateInvoice button process
-        /// (AD_Process_ID resolves to the "ContractInvoice" process) against
-        /// one contract through the standard process engine.
-        /// </summary>
-        /// <param name="id">C_Contract_ID.</param>
-        /// <returns>JSON { Success, Message }.</returns>
-        [HttpPost]
-        [AjaxAuthorizeAttribute]
-        [AjaxSessionFilterAttribute]
-        [ValidateInput(false)]
-        public JsonResult RunGenerateInvoice(int id = 0)
-        {
-            return RunContractAction(id, "GenerateInvoice");
-        }
-
-        /// <summary>
-        /// Shared plumbing for the two mutating row actions: verify the contract
-        /// exists and is accessible to this role (never trust the posted id alone),
-        /// resolve the button column's own AD_Process_ID (AD_Table -> AD_Column,
-        /// same dictionary-driven lookup VAS_196's period open/close uses - never a
-        /// hard-coded process id or a raw DML write), then run it through
-        /// AD_PInstance + ProcessInfo + ProcessCtl exactly as the classic window's
-        /// own button would.
-        /// </summary>
-        /// <param name="contractId">C_Contract_ID the action targets.</param>
-        /// <param name="buttonColumnName">The C_Contract button column (RenewContract / GenerateInvoice) whose AD_Column.AD_Process_ID identifies the process to run - GenerateInvoice's own AD_Process_ID resolves to the "ContractInvoice" process (AD_Process.Value), confirmed against the live dictionary 2026-09-09.</param>
-        private JsonResult RunContractAction(int contractId, string buttonColumnName)
-        {
-            if (Session["ctx"] == null)
-            {
-                return Json(new { Success = false, Message = Msg.GetMsg(Env.GetCtx(), "SessionExpired") ?? "Session Expired" }, JsonRequestBehavior.AllowGet);
-            }
+            if (Session["ctx"] == null) { return Json("", JsonRequestBehavior.AllowGet); }
 
             Ctx ctx = Session["ctx"] as Ctx;
 
-            if (contractId <= 0 || !ContractExists(ctx, contractId))
-            {
-                return Json(new { Success = false, Message = Msg.GetMsg(ctx, "VAS_241_ContractNotFound") ?? "Contract not found or not accessible." }, JsonRequestBehavior.AllowGet);
-            }
-
             try
             {
-                int processId = GetColumnProcessId("C_Contract", buttonColumnName);
-                int tableId = MTable.Get_Table_ID("C_Contract");
-                ProcessRunResult result = RunProcess(ctx, processId, contractId, tableId);
-                return Json(new { Success = result.Success, Message = result.Message }, JsonRequestBehavior.AllowGet);
+                if (id <= 0 || !ContractExists(ctx, id))
+                {
+                    return ProcessLookupFailed(ctx, "VAS_241_ContractNotFound", "Contract not found or not accessible.");
+                }
+
+                int processId = ContractButtonColumns.Contains(buttonColumn ?? "") ? GetColumnProcessId("C_Contract", buttonColumn) : 0;
+                if (processId <= 0)
+                {
+                    return ProcessLookupFailed(ctx, "VAS_241_ProcessNotConfigured", "This action is not configured.");
+                }
+
+                return Json(JsonConvert.SerializeObject(new
+                {
+                    Success = true,
+                    ProcessId = processId,
+                    TableId = MTable.Get_Table_ID("C_Contract"),
+                    HasParameters = HasProcessParameters(ctx, processId)
+                }), JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
             {
-                Log.Log(Level.SEVERE, "VAS_241_ContractSearchWidget.RunContractAction(" + buttonColumnName + ")", ex);
-                return Json(new { Success = false, Message = ex.Message }, JsonRequestBehavior.AllowGet);
+                Log.Log(Level.SEVERE, "VAS_241_ContractSearchWidget.GetContractProcess(" + buttonColumn + ")", ex);
+                return ErrorResult(ctx);
             }
         }
 
+        private static readonly HashSet<string> ContractButtonColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "RenewContract", "GenerateInvoice"
+        };
+
+        /// <summary>The "cannot start" reply of <see cref="GetContractProcess"/>.</summary>
+        private JsonResult ProcessLookupFailed(Ctx ctx, string messageKey, string fallback)
+        {
+            return Json(JsonConvert.SerializeObject(new { Success = false, Message = Msg.GetMsg(ctx, messageKey) ?? fallback }), JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>Whether the process has parameters, i.e. whether the framework will show its parameter dialog.</summary>
+        private bool HasProcessParameters(Ctx ctx, int processId)
+        {
+            string sql = "SELECT COUNT(pp.AD_Process_Para_ID) FROM AD_Process_Para pp WHERE pp.AD_Process_ID = @AD_Process_ID AND pp.IsActive = 'Y'";
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "pp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+
+            return Util.GetValueOfInt(VAS_ContractSqlCompat.ExecuteScalar(sql, new[]
+            {
+                new SqlParameter("@AD_Process_ID", processId)
+            }, null)) > 0;
+        }
         /// <summary>Whether the id is an active, MRole-accessible C_Contract row for this tenant - the posted id is never trusted on its own before a mutating action runs against it.</summary>
         private bool ContractExists(Ctx ctx, int contractId)
         {
@@ -319,63 +324,6 @@ namespace VAS.Controllers
         }
 
         /// <summary>
-        /// Runs one server process against a single record through the standard
-        /// AD_PInstance + ProcessInfo + ProcessCtl engine - the process class is
-        /// never called directly. Uses ProcessInfo's 4-arg (title, processId,
-        /// tableId, recordId) constructor and ProcessCtl's parameterless
-        /// constructor + Process(pi, ctx, out report, out reportEngine) call,
-        /// not the windowNo-bound ProcessCtl(ctx, windowNo, pi, trx).Run()
-        /// shape VAS_196's RunPeriodControlProcess uses - the same
-        /// title/table/record-in-constructor + Process(...) shape this
-        /// codebase's own ModelLibrary.MCash.GenerateCashReport already uses,
-        /// and the shape VA061_VACRMExtension's LeadRightPanelModel process
-        /// runners (CreateRequest / AddToTargetList / GenerateOpportunity /
-        /// GenerateProspect) use for ad-hoc, non-window-bound process
-        /// execution from a plain AJAX controller action (2026-09-09, per
-        /// explicit reference).
-        /// </summary>
-        private ProcessRunResult RunProcess(Ctx ctx, int processId, int recordId, int tableId)
-        {
-            if (processId <= 0)
-            {
-                return new ProcessRunResult { Success = false, Message = Msg.GetMsg(ctx, "VAS_241_ProcessNotConfigured") ?? "This action is not configured." };
-            }
-
-            try
-            {
-                MPInstance instance = new MPInstance(ctx, processId, recordId);
-                if (!instance.Save())
-                {
-                    return new ProcessRunResult { Success = false, Message = Msg.GetMsg(ctx, "VAS_241_ProcessStartFailed") ?? "Could not start the process." };
-                }
-
-                ProcessInfo pi = new ProcessInfo("", processId, tableId, recordId);
-                pi.SetAD_PInstance_ID(instance.GetAD_PInstance_ID());
-                pi.SetAD_Client_ID(ctx.GetAD_Client_ID());
-                pi.SetAD_Org_ID(ctx.GetAD_Org_ID());
-                pi.SetAD_User_ID(ctx.GetAD_User_ID());
-
-                byte[] report = null;
-                ReportEngine_N reportEngine = null;
-                ProcessCtl ctl = new ProcessCtl();
-                ctl.Process(pi, ctx, out report, out reportEngine);
-
-                string summary = pi.GetSummary();
-                if (pi.IsError())
-                {
-                    return new ProcessRunResult { Success = false, Message = string.IsNullOrEmpty(summary) ? (Msg.GetMsg(ctx, "VAS_241_ProcessFailed") ?? "The process reported an error.") : summary };
-                }
-
-                return new ProcessRunResult { Success = true, Message = summary };
-            }
-            catch (Exception ex)
-            {
-                Log.Log(Level.SEVERE, "VAS_241_ContractSearchWidget.RunProcess", ex);
-                return new ProcessRunResult { Success = false, Message = ex.Message };
-            }
-        }
-
-        /// <summary>
         /// The shared search predicate (contract-search.queries.md §D-1/D-2/detail):
         /// DocumentNo / customer / product / decoded DocStatus / decoded ContractType
         /// / sales rep / decoded renewal type / billing frequency / currency /
@@ -398,7 +346,7 @@ namespace VAS.Controllers
                        co.DocumentNo     AS Document_No,
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.ContractType   AS Contract_Type_Code,
                        co.DocStatus      AS Doc_Status_Code,
@@ -561,7 +509,7 @@ namespace VAS.Controllers
             int baseCurrencyId; string baseCurrencyIso, baseCurrencySymbol; int baseCurrencyPrecision;
             ResolveBaseCurrency(ctx, out baseCurrencyId, out baseCurrencyIso, out baseCurrencySymbol, out baseCurrencyPrecision);
 
-            string baseSql = MRole.GetDefault(ctx).AddAccessSQL(BuildProjectionSql(), "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            string baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, BuildProjectionSql(), "co");
 
             string suggestSql = baseSql + @"
                 ORDER BY co.EndDate ASC
@@ -650,7 +598,7 @@ namespace VAS.Controllers
                        COALESCE(freq.Name, N'') AS Frequency_Name,
                        co.Cycles          AS Cycles,
                        co.CancelBeforeDays AS Notice_Days,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.C_Currency_ID  AS Currency_Id,
                        co.C_ConversionType_ID AS Conversion_Type_Id,
@@ -678,7 +626,7 @@ namespace VAS.Controllers
                    AND co.AD_Client_ID = @AD_Client_ID
                    AND co.IsActive = 'Y'";
 
-            headerSql = MRole.GetDefault(ctx).AddAccessSQL(headerSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            headerSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, headerSql, "co");
 
             int contractCurrencyId = 0, conversionTypeId = 0, orgId = 0;
 
@@ -768,7 +716,7 @@ namespace VAS.Controllers
                 SELECT cs.C_ContractSchedule_ID AS Schedule_Id,
                        cs.FROMDATE  AS From_Date,
                        cs.EndDate   AS Sched_End_Date,
-                       CurrencyConvert(cs.GrandTotal, @Contract_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), @Contract_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, @Conversion_Type_ID, cs.AD_Client_ID, @AD_Org_ID) AS Grand_Total,
                        cs.C_Invoice_ID AS Invoice_Id
                   FROM C_ContractSchedule cs
@@ -819,12 +767,16 @@ namespace VAS.Controllers
                     else
                     {
                         detail.Unbilled += amount;
-                        if (fromDate.HasValue && fromDate.Value.Date < today
-                            && (!earliestOverdueFromDate.HasValue || fromDate.Value.Date < earliestOverdueFromDate.Value))
+                        // VAI052 2026-12-08: the overdue amount is the total of ALL overdue periods
+                        // (not invoiced, start date passed); the days stay those of the oldest one.
+                        if (fromDate.HasValue && fromDate.Value.Date < today)
                         {
-                            earliestOverdueFromDate = fromDate.Value.Date;
-                            detail.OverdueDays = (int)(today - fromDate.Value.Date).TotalDays;
-                            detail.OverdueAmount = amount;
+                            detail.OverdueAmount += amount;
+                            if (!earliestOverdueFromDate.HasValue || fromDate.Value.Date < earliestOverdueFromDate.Value)
+                            {
+                                earliestOverdueFromDate = fromDate.Value.Date;
+                                detail.OverdueDays = (int)(today - fromDate.Value.Date).TotalDays;
+                            }
                         }
                     }
                 }
@@ -921,8 +873,8 @@ namespace VAS.Controllers
         /// The tile/detail "Status" badge is a computed LIFECYCLE read-out, not
         /// the raw DocStatus decode - a live (Processed='Y') contract reads
         /// Active / Expiring (≤90 days, matching VAS_244's own threshold) /
-        /// Ended by EndDate; IsCancel='Y' always reads Cancelled; Voided/Reversed
-        /// are their own terminal states; any not-yet-processed contract is
+        /// Ended by EndDate; IsCancel='Y' always reads Cancelled; Voided/Reversed/
+        /// Closed are their own terminal states; any not-yet-processed contract is
         /// DRAFT, so the raw decoded DocStatus label is shown instead (see
         /// <see cref="LifecycleStatusLabel"/>). Gates on Processed='Y', NOT
         /// DocStatus=MContract.DOCSTATUS_Completed - verified against real data,
@@ -932,13 +884,14 @@ namespace VAS.Controllers
         /// 'CO', so gating on it here was mislabelling live, already-executed
         /// contracts as "Drafted" in this shared detail dialog.
         /// </summary>
-        private static string ComputeLifecycleStatusCode(bool isCancel, string docStatusCode, bool isProcessed, int daysToEnd)
+        internal static string ComputeLifecycleStatusCode(bool isCancel, string docStatusCode, bool isProcessed, int daysToEnd)
         {
             if (isCancel) { return "CANCELLED"; }
 
             string code = (docStatusCode ?? "").ToUpperInvariant();
             if (code == "VO") { return "VOIDED"; }
             if (code == "RE") { return "REVERSED"; }
+            if (code == "CL") { return "CLOSED"; }
             if (!isProcessed) { return "DRAFT"; }
 
             if (daysToEnd < 0) { return "ENDED"; }
@@ -946,15 +899,15 @@ namespace VAS.Controllers
             return "ACTIVE";
         }
 
-        /// <summary>Display text for one lifecycle status code - DRAFT falls back to the real decoded DocStatus label (it is not a lifecycle band).</summary>
-        private static string LifecycleStatusLabel(Ctx ctx, string lifecycleCode, string docStatusLabel)
+        /// <summary>Display text for one lifecycle status code - DRAFT and CLOSED fall back to the real decoded DocStatus label (they are not lifecycle bands).</summary>
+        internal static string LifecycleStatusLabel(Ctx ctx, string lifecycleCode, string docStatusLabel)
         {
             switch (lifecycleCode)
             {
                 case "CANCELLED": return SafeMsg(ctx, "VAS_241_StatusCancelled", "Cancelled");
                 case "VOIDED": return SafeMsg(ctx, "VAS_241_StatusVoided", "Voided");
                 case "REVERSED": return SafeMsg(ctx, "VAS_241_StatusReversed", "Reversed");
-                case "ENDED": return SafeMsg(ctx, "VAS_241_StatusEnded", "Ended");
+                case "ENDED": return SafeMsg(ctx, "VAS_241_StatusEnded", "Expired");
                 case "EXPIRING": return SafeMsg(ctx, "VAS_241_StatusExpiring", "Expiring");
                 case "ACTIVE": return SafeMsg(ctx, "VAS_241_StatusActive", "Active");
                 default: return docStatusLabel;
@@ -1160,10 +1113,5 @@ namespace VAS.Controllers
             public string ToDate { get; set; }
         }
 
-        private class ProcessRunResult
-        {
-            public bool Success { get; set; }
-            public string Message { get; set; }
-        }
     }
 }

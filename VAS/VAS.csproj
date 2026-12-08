@@ -532,6 +532,7 @@
     <Content Include="Areas\VAS\Content\VAS_265_ServiceUnderContractWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_266_BillingProgressWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_267_NewContractsWidget.css" />
+    <Content Include="Areas\VAS\Content\VAS_ContractProcessRunner.css" />
     <Content Include="Areas\VAS\Content\VAS_268_GlobalSalesSearchWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_269_NewSalesOrderQuickActionWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_270_SalesOrdersCompletedMTDWidget.css" />
@@ -880,6 +881,7 @@
     <Content Include="Areas\VAS\Scripts\app\util\VAS_ZoomUtil.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_TabNavUtil.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_OverlayWatch.js" />
+    <Content Include="Areas\VAS\Scripts\app\util\VAS_ContractProcessRunner.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AgingReceivablesWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AvgDaysToPayWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\InvoicesWidget.js" />

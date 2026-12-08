@@ -42,7 +42,7 @@ namespace VAS.Controllers
     ///               included too. A drill row's detail (its Generate invoice /
     ///               Renew / Open record actions, and its attention cards) reuses
     ///               the already-built VAS_241_ContractSearchWidget/GetContract,
-    ///               RunRenew and RunGenerateInvoice endpoints rather than
+    ///               GetContractProcess endpoints rather than
     ///               duplicating that logic - the same shared-endpoint reuse
     ///               VAS_120's Log-activity quick action already established
     ///               against VAS_126, and VAS_244/VAS_245 already reused too.

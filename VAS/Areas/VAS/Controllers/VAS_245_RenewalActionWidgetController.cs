@@ -38,7 +38,7 @@ namespace VAS.Controllers
     ///               alias "co" only. A drill row's detail (its Renew / Generate
     ///               invoice actions, and its "Renewal notice" attention card)
     ///               reuses the already-built VAS_241_ContractSearchWidget/
-    ///               GetContract, RunRenew and RunGenerateInvoice endpoints rather
+    ///               GetContract, GetContractProcess endpoints rather
     ///               than duplicating that logic - the same shared-endpoint reuse
     ///               VAS_120's Log-activity quick action already established
     ///               against VAS_126, and VAS_244 already reused here too. Read-
@@ -69,6 +69,9 @@ namespace VAS.Controllers
     ///                          past its notice window regardless of renewal
     ///                          type, matching VAS_261_NeedsAttentionWidget's
     ///                          own NoticeOverdue tile (also reverted).
+    ///   VAS         2026-12-08 The drill list's Value column is shown without tax
+    ///                          and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_245_RenewalActionWidgetController : Controller
     {
@@ -294,7 +297,7 @@ namespace VAS.Controllers
                        co.DocumentNo     AS Document_No,
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.RenewalType    AS Renewal_Type_Code,
                        co.CancelBeforeDays AS Cancel_Before_Days,
@@ -306,7 +309,7 @@ namespace VAS.Controllers
                   LEFT JOIN M_Product  pr  ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + RenewalActionWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY ( DAYSBETWEEN(co.EndDate, CURRENT_DATE) - co.CancelBeforeDays ) ASC

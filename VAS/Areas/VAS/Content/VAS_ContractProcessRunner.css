@@ -1,0 +1,16 @@
+/*
+ * VAS_ContractProcessRunner - lifts the framework's process parameter dialog above the
+ * Service Contract widget popups (z-index 10060 / 10070), only while it is open.
+ */
+body.vas-contract-process-open .ui-widget-overlay {
+    z-index: 10080 !important;
+}
+
+body.vas-contract-process-open .ui-dialog {
+    z-index: 10081 !important;
+}
+
+body.vas-contract-process-open .ui-datepicker,
+body.vas-contract-process-open .ui-autocomplete {
+    z-index: 10082 !important;
+}
