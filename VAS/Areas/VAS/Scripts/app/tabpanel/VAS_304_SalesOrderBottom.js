@@ -116,6 +116,8 @@
  *                        inset and underline as the other fields.
  *   VAS163   2026-12-08  Save row button enabled (pointer cursor, normal colour) while rows
  *                        are unsaved - its state was never applied, so it stayed greyed out.
+ *   VAS163   2026-12-08  Additional Info: the Blanket Order Line lookup is a plain input in the
+ *                        field (no wrapper), so a picked value no longer lies over the caption.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -3775,11 +3777,10 @@
             var $field = tryViennaControl(line, m, kind, ro, caption);
             if (!$field) {
                 var $c = buildFallbackControl(line, m, kind, ro);
-                // VAS163 2026-12-07: the panel's own lookup (Blanket Order Line) is a wrapper div around its
-                // input - the blank placeholder goes on that input, so the caption floats above a picked value
-                // (CSS: .vas-so304-fk:has(...) ~ label) instead of lying over it.
-                if ($c && $c.is && !$c.is("input,select,textarea")) $c.find("input").first().attr("placeholder", " ");
-                else if ($c && $c.attr) $c.attr("placeholder", " ");
+                // VAS163 2026-12-08: the panel's own lookup (Blanket Order Line) is a plain input; its
+                // placeholder is the caption, so an empty field still names itself (the framework hides
+                // the caption of an empty input) and the caption floats above a picked value.
+                if ($c && $c.attr) $c.attr("placeholder", kind === "fk" ? caption : " ");
                 $field = $('<div class="input-group vis-input-wrap"></div>')
                     .append($('<div class="vis-control-wrap"></div>').append($c).append($('<label></label>').text(caption)));
             }
@@ -4476,24 +4477,26 @@
             });
         }
 
+        /* VAS163 2026-12-08: the lookup is a plain <input> placed straight in the field's
+           .vis-control-wrap (no wrapper div), like every framework input - so the framework's own
+           rules give it the field's inset and float the caption above a picked value. The wrapper
+           broke both, and the picked text lay over the caption. The dropdown opens in the
+           .vis-control-wrap (position: relative), under the input. */
         function buildFkControl(line, m) {
-            var col = m.ColumnName;
-            var $wrap = $('<div class="vas-so304-fk" style="position:relative"></div>');
-            var $i = $('<input type="text" class="vas-so304-field__input" autocomplete="off" />').val(dynDisplay(line, m));
-            $wrap.append($i);
+            var $i = $('<input type="text" autocomplete="off" />').val(dynDisplay(line, m));
             ensureRefLabel(line, m, $i);
             var fk = { seq: 0, deb: null, $pop: null };
             $i.on("input", function () {
                 var term = $i.val();
                 if (fk.deb) clearTimeout(fk.deb);
-                fk.deb = setTimeout(function () { fkSearch(line, m, $wrap, $i, term, fk); }, SEARCH_DEBOUNCE);
+                fk.deb = setTimeout(function () { fkSearch(line, m, $i.parent(), $i, term, fk); }, SEARCH_DEBOUNCE);
             });
-            $i.on("focus", function () { if (!($i.val() || "").trim()) fkSearch(line, m, $wrap, $i, "", fk); });
+            $i.on("focus", function () { if (!($i.val() || "").trim()) fkSearch(line, m, $i.parent(), $i, "", fk); });
             $i.on("blur", function (e) {
                 if (e.relatedTarget && $(e.relatedTarget).attr("data-fk-item") === "true") return;
                 setTimeout(function () { if (fk.$pop) { fk.$pop.remove(); fk.$pop = null; } }, 150);
             });
-            return $wrap;
+            return $i;
         }
 
         function fkSearch(line, m, $wrap, $i, term, fk) {
