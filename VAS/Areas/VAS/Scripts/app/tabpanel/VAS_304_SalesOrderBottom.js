@@ -114,6 +114,8 @@
  *   VAS163   2026-12-07  Additional Info: the Blanket Order Line caption floats above the
  *                        picked value (it lay over it), and the field has the same text size,
  *                        inset and underline as the other fields.
+ *   VAS163   2026-12-08  Save row button enabled (pointer cursor, normal colour) while rows
+ *                        are unsaved - its state was never applied, so it stayed greyed out.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -1713,6 +1715,9 @@
             // requires two clicks: the first click is swallowed by the disabled attribute.
             // VAS163 2026-12-04: awaiting approval - Save stays available for Description edits.
             var saveLocked = locked && !descriptionOnly();
+            // VAS163 2026-12-08: the Save button's state was never applied here (lost line), so it kept its
+            // initial disabled class - greyed out with the not-allowed cursor even with unsaved rows. Same as VAS_303.
+            $saveBtn.prop("disabled", saveLocked).toggleClass("vas-so304-is-disabled", saveLocked || n === 0);
 
             VAS.PanelUtil.applyButtonState([
                 { $el: $addBtn,     disabled: locked,              disabledCls: "vas-so304-is-disabled", hiddenCls: "vas-so304-is-hidden" },
@@ -4011,7 +4016,8 @@
             // VAS163 2026-12-04: Blanket Order Line uses the panel's own lookup (GetRefLookup,
             // buildFkControl). The framework's lookup for it nests C_Order's / M_Product's identifiers
             // into one display expression that some PostgreSQL databases reject, so the list came back
-            // empty; the panel's lookup reads "<blanket no> - <line>" and filters to the header's blanket.
+            // empty; the panel's lookup filters to the header's blanket and (VAS163 2026-12-08) lists each line as the
+            // window does: "<blanket no> - <date ordered>_<product>_<line>".
             if (isBlanketLineCol(col)) return null;
             try {
                 ctrl = makeViennaCtrl(dt, col, m.Name || col, m.AD_Reference_Value_ID, dynMandatory(line, m), ro, m.AD_Column_ID);
