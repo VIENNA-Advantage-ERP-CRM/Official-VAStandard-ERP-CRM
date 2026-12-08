@@ -1306,6 +1306,37 @@
             return cell;
         }
 
+        /* VAS163 2026-12-07: the resting Description is shown in a <div> rather than the readonly
+           <input> dispInput builds, because an input cannot wrap: the text runs onto a second
+           line and is cut with an ellipsis after it (full text in the tooltip); line breaks the
+           user typed are kept (CSS pre-line). An empty cell shows its placeholder through CSS
+           (:empty::before + data-placeholder). The click-to-edit / read-only state is taken from
+           dispInput, so both stay in step. */
+        function dispWrapText(line, field, text, placeholder) {
+            var $i = dispInput(line, field, text, { placeholder: placeholder });
+            var $d = $('<div class="vas-rbl-cell-disp vas-rbl-cell-disp--wrap"></div>')
+                .attr({ title: text || "", "data-placeholder": placeholder || "", "data-msgkey": "VAS_240_AddDescription" });
+            if (text) $d.text(text);
+            if ($i.hasClass("vas-rbl-cell-disp--ro")) $d.addClass("vas-rbl-cell-disp--ro");
+            else $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /* VAS163 2026-12-07: the Description editor (a textarea) follows its text: one line,
+           growing to two, then it scrolls (CSS max-height). Shift+Enter adds a line break
+           (renderEditableCell); the caret opens at the end of the text - a focused textarea
+           would start at position 0, unlike an input. */
+        function autoGrowText($t) {
+            var fit = function () {
+                var el = $t[0];
+                el.style.height = "auto";
+                el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+            };
+            $t.on("input", fit);
+            $t.one("focus", function () { var n = $t.val().length; this.setSelectionRange(n, n); });
+            setTimeout(fit, 0);
+        }
+
         function renderEditableCell(line, field, value, placeholder, opts) {
             opts = opts || {};
             var editable = panelEditable();   // live tab status first, then the snapshot
@@ -1316,7 +1347,11 @@
             cell.append(wrap);
 
             if (isEditing) {
-                var $inp = $('<input type="text" class="vas-rbl-cell-edit__input" />');
+                // VAS163 2026-12-07: the Description wraps onto the next line while it is typed (a textarea
+                // that grows with its text; Enter commits, Shift+Enter adds a line break).
+                var $inp = field === "description"
+                    ? $('<textarea rows="1" class="vas-rbl-cell-edit__input vas-rbl-cell-edit__textarea"></textarea>')
+                    : $('<input type="text" class="vas-rbl-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? 2 : precision()) : (value || ""));
                 $inp.data("vasOrig", $inp.val());   // what Ctrl+Alt+Z reverts typed text to
                 $inp.attr("placeholder", placeholder || "");
@@ -1327,17 +1362,20 @@
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
                     if (e.key === "Tab") { e.preventDefault(); advanceField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val(), e.shiftKey ? -1 : 1); return; }
-                    if (e.key === "Enter") $inp.blur();
+                    if (e.key === "Enter" && !(e.shiftKey && field === "description")) { e.preventDefault(); $inp.blur(); }   // Shift+Enter: a line break in the Description
                     if (e.key === "Escape") { editing = null; render(); }
                 });
                 wrap.append($inp);
+                if (field === "description") autoGrowText($inp);
                 // An amount opens fully selected (25-Sep-2026, as the purchase order panel):
                 // tabbing in and typing replaces the figure instead of appending to it. A
                 // text cell (Description) keeps the caret - a description is amended.
                 setTimeout(function () { $inp.focus(); if (opts.amount) $inp.select(); }, 0);
             } else {
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
-                wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
+                // VAS163 2026-12-07: the resting Description wraps onto a second line (see dispWrapText).
+                wrap.append(field === "description" ? dispWrapText(line, field, disp, placeholder)
+                    : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
             }
             return cell;
         }

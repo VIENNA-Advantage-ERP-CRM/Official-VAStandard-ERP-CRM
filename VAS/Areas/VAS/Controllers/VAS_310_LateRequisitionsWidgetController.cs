@@ -35,8 +35,9 @@ namespace VIS.Controllers
             {
                 DateTime today = DateTime.Now.Date;
                 VAS_ReqCurrency cur = VAS_ReqWidgetData.GetSchemaCurrency(ctx);
-                List<VAS_ReqLine> late = VAS_ReqWidgetData.LoadLines(ctx, cur, "r.DocStatus = 'CO'", null)
-                    .Where(l => l.IsLate(today)).ToList();
+                // VAS163 2026-12-07: all lines kept for the row status (the requisition's overall status)
+                List<VAS_ReqLine> allLines = VAS_ReqWidgetData.LoadLines(ctx, cur, "r.DocStatus = 'CO'", null);
+                List<VAS_ReqLine> late = allLines.Where(l => l.IsLate(today)).ToList();
                 int oldest = late.Count == 0 ? 0 : late.Max(l => (int)(today - l.NeedBy.Value.Date).TotalDays);
                 var data = new
                 {
@@ -46,7 +47,7 @@ namespace VIS.Controllers
                     oldestDays = oldest,
                     currency = cur,
                     // VAS163 2026-11-17: Sr 27 - rows also carry the value in the requisition's price-list currency
-                    records = VAS_ReqWidgetData.RequisitionRows(ctx, late, l => l.Amount(l.OpenQty), l => l.DocAmount(l.OpenQty))
+                    records = VAS_ReqWidgetData.RequisitionRows(ctx, late, l => l.Amount(l.OpenQty), l => l.DocAmount(l.OpenQty), allLines)
                 };
                 return Json(JsonConvert.SerializeObject(data), JsonRequestBehavior.AllowGet);
             }

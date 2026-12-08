@@ -111,6 +111,11 @@
  *                        VAS_304_PriceZeroNotOnList, VAS_304_HeaderNotSaved,
  *                        VAS_304_HeaderNotConfirmed, VAS_304_LinesChangedOnServer,
  *                        VAS_304_LinesChangedOnServerKept.
+ *   VAS163   2026-12-07  Additional Info: the Blanket Order Line caption floats above the
+ *                        picked value (it lay over it), and the field has the same text size,
+ *                        inset and underline as the other fields.
+ *   VAS163   2026-12-08  Save row button enabled (pointer cursor, normal colour) while rows
+ *                        are unsaved - its state was never applied, so it stayed greyed out.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -1710,6 +1715,9 @@
             // requires two clicks: the first click is swallowed by the disabled attribute.
             // VAS163 2026-12-04: awaiting approval - Save stays available for Description edits.
             var saveLocked = locked && !descriptionOnly();
+            // VAS163 2026-12-08: the Save button's state was never applied here (lost line), so it kept its
+            // initial disabled class - greyed out with the not-allowed cursor even with unsaved rows. Same as VAS_303.
+            $saveBtn.prop("disabled", saveLocked).toggleClass("vas-so304-is-disabled", saveLocked || n === 0);
 
             VAS.PanelUtil.applyButtonState([
                 { $el: $addBtn,     disabled: locked,              disabledCls: "vas-so304-is-disabled", hiddenCls: "vas-so304-is-hidden" },
@@ -1892,6 +1900,37 @@
             $linesBody.find('[data-rowid="' + line.rowId + '"] .vas-so304-amt').text(amt ? fmtMoney(amt) : "");
         }
 
+        /* VAS163 2026-12-07: the resting Description is shown in a <div> rather than the readonly
+           <input> dispInput builds, because an input cannot wrap: the text runs onto a second
+           line and is cut with an ellipsis after it (full text in the tooltip); line breaks the
+           user typed are kept (CSS pre-line). An empty cell shows its placeholder through CSS
+           (:empty::before + data-placeholder). The click-to-edit / read-only state is taken from
+           dispInput, so both stay in step. */
+        function dispWrapText(line, field, text, placeholder) {
+            var $i = dispInput(line, field, text, { placeholder: placeholder });
+            var $d = $('<div class="vas-so304-cell-disp vas-so304-cell-disp--wrap"></div>')
+                .attr({ title: text || "", "data-placeholder": placeholder || "", "data-msgkey": "VAS_107_AddDescription" });
+            if (text) $d.text(text);
+            if ($i.hasClass("vas-so304-cell-disp--ro")) $d.addClass("vas-so304-cell-disp--ro");
+            else $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /* VAS163 2026-12-07: the Description editor (a textarea) follows its text: one line,
+           growing to two, then it scrolls (CSS max-height). Shift+Enter adds a line break
+           (renderEditableCell); the caret opens at the end of the text - a focused textarea
+           would start at position 0, unlike an input. */
+        function autoGrowText($t) {
+            var fit = function () {
+                var el = $t[0];
+                el.style.height = "auto";
+                el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+            };
+            $t.on("input", fit);
+            $t.one("focus", function () { var n = $t.val().length; this.setSelectionRange(n, n); });
+            setTimeout(fit, 0);
+        }
+
         function renderEditableCell(line, field, value, placeholder, opts) {
             opts = opts || {};
             var editable = panelEditable();   // live tab status first, then the snapshot
@@ -1902,7 +1941,11 @@
             cell.append(wrap);
 
             if (isEditing) {
-                var $inp = $('<input type="text" class="vas-so304-cell-edit__input" />');
+                // VAS163 2026-12-07: the Description wraps onto the next line while it is typed (a textarea
+                // that grows with its text; Enter commits, Shift+Enter adds a line break).
+                var $inp = field === "description"
+                    ? $('<textarea rows="1" class="vas-so304-cell-edit__input vas-so304-cell-edit__textarea"></textarea>')
+                    : $('<input type="text" class="vas-so304-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? 2 : precision()) : (value || ""));
                 $inp.attr("placeholder", placeholder || "");
                 if (opts.maxLength > 0) $inp.attr("maxlength", opts.maxLength);   // AD_Column.FieldLength cap
@@ -1916,10 +1959,11 @@
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
                     if (e.key === "Tab") { e.preventDefault(); advanceField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val(), e.shiftKey ? -1 : 1); return; }
-                    if (e.key === "Enter") $inp.blur();
+                    if (e.key === "Enter" && !(e.shiftKey && field === "description")) { e.preventDefault(); $inp.blur(); }   // Shift+Enter: a line break in the Description
                     if (e.key === "Escape") { editing = null; render(); }
                 });
                 wrap.append($inp);
+                if (field === "description") autoGrowText($inp);
                 // An AMOUNT cell (Price) opens with its whole value selected, so typing
                 // replaces the figure outright - the caret never has to be placed and the
                 // old digits never have to be deleted first. Mirrors the opportunity-lines
@@ -1930,7 +1974,9 @@
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
                 // Price fixed by the blanket order: shown locked, with the reason on hover.
                 var priceLocked = field === "price" && blanketPriceFixed(line);
-                var $disp = dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
+                // VAS163 2026-12-07: the resting Description wraps onto a second line (see dispWrapText).
+                var $disp = field === "description" ? dispWrapText(line, field, disp, placeholder)
+                    : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
                 if (priceLocked) {
                     $disp.attr("title", lbl("VAS_107_BlanketPriceLocked", "Price is fixed by the blanket order"));
                     cell.attr("title", $disp.attr("title"));   // a disabled input shows no tooltip of its own
@@ -3729,7 +3775,11 @@
             var $field = tryViennaControl(line, m, kind, ro, caption);
             if (!$field) {
                 var $c = buildFallbackControl(line, m, kind, ro);
-                if ($c && $c.attr) $c.attr("placeholder", " ");
+                // VAS163 2026-12-07: the panel's own lookup (Blanket Order Line) is a wrapper div around its
+                // input - the blank placeholder goes on that input, so the caption floats above a picked value
+                // (CSS: .vas-so304-fk:has(...) ~ label) instead of lying over it.
+                if ($c && $c.is && !$c.is("input,select,textarea")) $c.find("input").first().attr("placeholder", " ");
+                else if ($c && $c.attr) $c.attr("placeholder", " ");
                 $field = $('<div class="input-group vis-input-wrap"></div>')
                     .append($('<div class="vis-control-wrap"></div>').append($c).append($('<label></label>').text(caption)));
             }
@@ -3966,7 +4016,8 @@
             // VAS163 2026-12-04: Blanket Order Line uses the panel's own lookup (GetRefLookup,
             // buildFkControl). The framework's lookup for it nests C_Order's / M_Product's identifiers
             // into one display expression that some PostgreSQL databases reject, so the list came back
-            // empty; the panel's lookup reads "<blanket no> - <line>" and filters to the header's blanket.
+            // empty; the panel's lookup filters to the header's blanket and (VAS163 2026-12-08) lists each line as the
+            // window does: "<blanket no> - <date ordered>_<product>_<line>".
             if (isBlanketLineCol(col)) return null;
             try {
                 ctrl = makeViennaCtrl(dt, col, m.Name || col, m.AD_Reference_Value_ID, dynMandatory(line, m), ro, m.AD_Column_ID);

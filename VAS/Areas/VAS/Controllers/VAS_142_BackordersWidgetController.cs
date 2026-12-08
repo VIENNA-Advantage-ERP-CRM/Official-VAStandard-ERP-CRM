@@ -33,6 +33,7 @@ namespace VAS.Controllers
     ///   &lt;EmpCode&gt;   2026-07-21 Created
     ///   VAS163      2026-11-27 Sr 44 stock per product + warehouse (all attribute set instances), item products only.
     ///   VAS163      2026-12-02 Sr 44 real sales orders only (no quotations/blanket/returns), line warehouse stock.
+    ///   VAS163      2026-12-07 Sr 44 proposals and blanket orders count too (quotations and returns still excluded).
     /// </summary>
     public class VAS_142_BackordersWidgetController : Controller
     {
@@ -63,6 +64,9 @@ namespace VAS.Controllers
             // warehouse (fallback: order warehouse). Stock figure = QtyOnHand (reserved qty is not subtracted: the
             // reservation already contains the pending qty of the line itself, so on-hand minus reserved counted
             // lines like SO 50254 "4 mm screws" whose stock covers the pending qty).
+            // VAS163 2026-12-07: Sr 44 completed proposals (DocSubTypeSO 'ON', also those flagged IsSalesQuotation) and
+            // blanket orders (DocBaseType 'BOO') count as well - confirmed by the business (36 -> 48 lines on the test
+            // data). Quotations (subtype 'OB') and returns stay out.
             string openLinesSql = @"
                 SELECT
                     COALESCE(ol.M_Warehouse_ID, o.M_Warehouse_ID) AS M_Warehouse_ID,
@@ -74,7 +78,6 @@ namespace VAS.Controllers
                 WHERE o.IsActive = 'Y'
                   AND o.IsSOTrx = 'Y'
                   AND COALESCE(o.IsReturnTrx, 'N') = 'N'
-                  AND COALESCE(o.IsSalesQuotation, 'N') = 'N'
                   AND o.DocStatus = 'CO'
                   AND (ol.M_Warehouse_ID IS NOT NULL OR o.M_Warehouse_ID IS NOT NULL)
                   AND ol.M_Product_ID IS NOT NULL
@@ -86,8 +89,8 @@ namespace VAS.Controllers
                 SELECT
                     COUNT(1) AS Backorder_Line_Count
                 FROM (" + openLinesSql + @") bl
-                INNER JOIN C_DocType dt ON (dt.C_DocType_ID = bl.C_DocType_ID AND dt.DocBaseType = 'SOO'
-                     AND COALESCE(dt.DocSubTypeSO, ' ') NOT IN ('ON', 'OB') AND COALESCE(dt.IsReturnTrx, 'N') = 'N')
+                INNER JOIN C_DocType dt ON (dt.C_DocType_ID = bl.C_DocType_ID AND dt.DocBaseType IN ('SOO', 'BOO')
+                     AND COALESCE(dt.DocSubTypeSO, ' ') <> 'OB' AND COALESCE(dt.IsReturnTrx, 'N') = 'N')
                 INNER JOIN M_Product p ON (p.M_Product_ID = bl.M_Product_ID AND p.IsActive = 'Y'
                      AND p.IsStocked = 'Y' AND p.ProductType = 'I')
                 LEFT OUTER JOIN (

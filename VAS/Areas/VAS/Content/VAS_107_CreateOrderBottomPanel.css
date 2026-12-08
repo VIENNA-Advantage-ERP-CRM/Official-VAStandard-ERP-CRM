@@ -2301,3 +2301,74 @@
     margin-top: 0.05em;
     color: var(--obl-text-subtle, #5F7283);
 }
+
+/* VAS163 2026-12-07: a column heading that does not fit its column wraps onto a second
+   line (a single long word breaks too) instead of being clipped. */
+.vas-obl-row--head .vas-obl-cell {
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: break-word;
+}
+
+/* VAS163 2026-12-07: the resting Description (dispWrapText) wraps onto a second line and
+   is cut with an ellipsis after it; the full text is in the tooltip. pre-line keeps the
+   user's line breaks; anywhere breaks a long word instead of overflowing. */
+.vas-obl-cell-edit .vas-obl-cell-disp--wrap {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    padding: 0.1em 0;
+    font-weight: 500;
+    line-height: 1.35;
+    border-bottom: 1px solid transparent;
+    cursor: pointer;
+}
+
+.vas-obl-cell-edit .vas-obl-cell-disp--wrap.vas-obl-cell-disp--ro {
+    cursor: not-allowed;
+}
+
+/* an empty Description shows its placeholder (data-placeholder, translated through data-msgkey) */
+.vas-obl-cell-edit .vas-obl-cell-disp--wrap:empty::before {
+    content: attr(data-placeholder);
+    color: var(--cil-text-disabled);
+}
+
+/* VAS163 2026-12-07: the Description editor is a textarea that grows with its text
+   (autoGrowText) - flush and transparent like the other cell inputs; same font, line
+   height and padding as the resting text, so the row does not jump. One line, at most
+   two, then it scrolls. */
+.vas-obl-cell-edit textarea.vas-obl-cell-edit__textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    max-height: calc(2.9em + 1px);
+    box-sizing: border-box;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    padding: 0.1em 0;
+    font-family: inherit;
+    font-size: 1em;
+    font-weight: 500;
+    line-height: 1.35;
+    color: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+    overflow-y: auto;
+    resize: none;
+    border-bottom: 1px solid var(--cil-action-blue);
+}
+
+.vas-obl-cell-edit textarea.vas-obl-cell-edit__textarea::placeholder {
+    color: var(--cil-text-disabled);
+}

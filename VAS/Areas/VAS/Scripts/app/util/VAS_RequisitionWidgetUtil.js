@@ -451,12 +451,21 @@
         if (!requisitionId) { return; }
         U.closeModal();
         if (widget && widget.windowNo >= 0 && widget.listener && typeof widget.listener.widgetFirevalueChanged === 'function') {
-            widget.listener.widgetFirevalueChanged({
-                "TabWhereClause": "M_Requisition.M_Requisition_ID=" + requisitionId,
-                "TabLayout": "Y",
-                "TabIndex": "0"
-            });
-            showPanelsWhenLoaded(widget.listener.apanel, requisitionId); // VAS163 2026-11-20: Sr 15
+            // VAS163 2026-12-07: Sr 15 - keep the window panel before the switch (the landing page may let go of it)
+            var inWindowPanel = widget.listener.apanel;
+            try {
+                widget.listener.widgetFirevalueChanged({
+                    "TabWhereClause": "M_Requisition.M_Requisition_ID=" + requisitionId,
+                    "TabLayout": "Y",
+                    "TabIndex": "0"
+                });
+            } catch (eFire) {
+                // VAS163 2026-12-07: Sr 15 - on framework VIS2_0 3.1.101+ the switch to the single-record layout rebuilds
+                // the tab panels while the new record is still loading; VTabPanel.initalizeTabPanel then reads row 0 of
+                // a table that has no rows yet and throws, so the bottom and right panels were never attached. The
+                // record itself still opens; the re-switch below attaches the panels once it has loaded.
+            }
+            showPanelsWhenLoaded(inWindowPanel || widget.listener.apanel, requisitionId); // VAS163 2026-11-20: Sr 15
             return;
         }
         // VAS163 2026-11-17: Sr 15 - VAS.ZoomUtil.zoomToRecord opens the window with a plain zoom query and no action
@@ -667,10 +676,14 @@
                 var full = state === 'received' || state === 'invoiced';
                 return '<span class="pl ' + (full ? 'st-g' : 'st-a') + '" data-msgkey="' + key + '">' + U.esc(U.lbl(key, fallback)) + '</span>';
             };
+            // VAS163 2026-12-07: every Item line received and every charge / non-item line invoiced (statusCode DE) -
+            // the overall status is one "Received" badge, not "Received" + "Invoiced"
+            var done = h.statusCode === 'DE';
             pillsHtml = '<span class="pls">' +
-                (h.receiptState === 'received' ? hb('received', 'VAS_305_ReceivedState', 'Received') :
+                (done ? hb('received', 'VAS_305_ReceivedState', 'Received') :
+                    h.receiptState === 'received' ? hb('received', 'VAS_305_ReceivedState', 'Received') :
                     h.receiptState === 'partreceived' ? hb('partreceived', 'VAS_305_PartReceived', 'Part received') : '') +
-                (h.invoiceState === 'invoiced' ? hb('invoiced', 'VAS_305_InvoicedState', 'Invoiced') :
+                (done ? '' : h.invoiceState === 'invoiced' ? hb('invoiced', 'VAS_305_InvoicedState', 'Invoiced') :
                     h.invoiceState === 'partinvoiced' ? hb('partinvoiced', 'VAS_305_PartInvoiced', 'Partially Invoiced') : '') +
                 (h.isLate ? '<span class="pl st-r" data-msgkey="VAS_305_Late">' + U.esc(U.lbl('VAS_305_Late', 'Late')) + '</span>' : '') +
                 '</span>';

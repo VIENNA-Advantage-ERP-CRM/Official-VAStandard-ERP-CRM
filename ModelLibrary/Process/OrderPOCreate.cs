@@ -119,7 +119,7 @@ namespace VAdvantage.Process
                 && _DateOrdered_From == null && _DateOrdered_To == null
                 && _C_BPartner_ID == 0 && _Vendor_ID == 0 && _C_RefVendor_ID == 0)
             {
-                throw new Exception("You need to restrict selection");
+                throw new Exception(Msg.GetMsg(GetCtx(), "RestrictSelection"));
             }
 
             //VIS0336:for checking vendor or BPratner
@@ -158,14 +158,9 @@ namespace VAdvantage.Process
                 //    sql += " AND o.IsDropShip='" + _IsDropShip+"'";
                 //}
 
-                // Done by Rakesh kumar 25/02/2020
-                // When Current vendor selected and vendor not selected
-                if (_Vendor_ID != 0 && _C_RefVendor_ID == 0)
-                {
-                    sql += " AND EXISTS (SELECT * FROM C_OrderLine ol"
-                        + " INNER JOIN M_Product_PO po ON (ol.M_Product_ID=po.M_Product_ID) "
-                            + "WHERE o.C_Order_ID=ol.C_Order_ID AND po.C_BPartner_ID=" + _Vendor_ID + ")";
-                }
+                // 07-Dec-2026: removed the Current Vendor filter on sales orders (added 25/02/2020). Without selected
+                // orders a Vendor is required (check above), and the filter ran only without Vendor, so it never ran.
+                // Current Vendor still filters the lines in CreatePOFromSO.
                 if (_DateOrdered_From != null && _DateOrdered_To != null)
                 {
                     sql += " AND TRUNC(o.DateOrdered,'DD') BETWEEN " + GlobalVariable.TO_DATE(_DateOrdered_From, true) + " AND " + GlobalVariable.TO_DATE(_DateOrdered_To, true);

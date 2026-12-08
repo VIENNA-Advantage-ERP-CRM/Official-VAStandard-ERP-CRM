@@ -860,7 +860,10 @@ namespace VIS.Controllers
             {
                 qty += l.Qty;
                 ord += l.Qty - l.StatusNotOrderedQty; // VAS163 2026-11-13: row 1143 - drafted PO / transfer is not "Ordered"
-                del += l.ReceivedQty;
+                // VAS163 2026-12-07: a charge / non-item line (service, resource, expense) is not received through a GRN;
+                // its invoiced quantity counts as delivered. So a requisition whose Item lines are all received and whose
+                // non-item and charge lines are all invoiced is "Received" (DE), not "Partially Received" (e.g. 900119).
+                del += l.IsNonItem ? Math.Min(l.Qty, Math.Max(l.ReceivedQty, l.InvoicedQty)) : l.ReceivedQty;
             }
             if (del > 0m)
             {
@@ -953,14 +956,18 @@ namespace VIS.Controllers
         /// <summary>One row per requisition built from its lines (used by the KPI and list popups).</summary>
         /// <param name="docAmountOf">VAS163 2026-11-17: Sr 27 - the same amount in the requisition's price-list currency
         /// (null = whole line amount); sent as docAmount with currencyIso / currencyPrecision / currencySymbol per row.</param>
+        /// <param name="statusLines">VAS163 2026-12-07: all lines of the listed requisitions; the row status is taken from
+        /// these, so a KPI that lists only some lines (e.g. the ones still in progress) shows the requisition's overall
+        /// status (null = the listed lines).</param>
         public static List<object> RequisitionRows(Ctx ctx, IEnumerable<VAS_ReqLine> lines, Func<VAS_ReqLine, decimal> amountOf,
-            Func<VAS_ReqLine, decimal> docAmountOf = null)
+            Func<VAS_ReqLine, decimal> docAmountOf = null, IEnumerable<VAS_ReqLine> statusLines = null)
         {
             DateTime today = DateTime.Now.Date;
+            ILookup<int, VAS_ReqLine> allLines = statusLines == null ? null : statusLines.ToLookup(l => l.RequisitionId);
             return lines.GroupBy(l => l.RequisitionId).Select(g =>
             {
                 VAS_ReqLine h = g.First();
-                string bucket = StatusBucket(h.DocStatus, g);
+                string bucket = StatusBucket(h.DocStatus, allLines != null && allLines.Contains(g.Key) ? allLines[g.Key] : g);
                 DateTime? need = g.Where(l => l.OpenQty > 0 && l.NeedBy.HasValue).Select(l => l.NeedBy).Min() ?? g.Select(l => l.NeedBy).Min();
                 return new
                 {

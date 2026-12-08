@@ -1,10 +1,12 @@
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -23,9 +25,17 @@ namespace VIS.Controllers
     ///   &lt;EmpCode&gt;   2026-06-20 Created
     ///   VAI154      2026-07-06 Review #18: show only DR/IP receipts (was CO +
     ///                          no completed put-away confirmation)
+    ///   VAS163      2026-12-07 Performance: read-only session (no session lock), table check cached per process
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_087_ReceiptAgingWidgetController : Controller
     {
+        /* VAS163 2026-12-07: the physical-table check (information_schema on PostgreSQL) is cached
+           per process - a table that exists is kept, a missing one is re-checked after SchemaMissRecheck. */
+        private static readonly ConcurrentDictionary<string, KeyValuePair<bool, DateTime>> TableCache =
+            new ConcurrentDictionary<string, KeyValuePair<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan SchemaMissRecheck = TimeSpan.FromMinutes(10);
+
         /// <summary>
         /// Renders a string literal compatible with the active database: Oracle uses
         /// the national-character N'...' prefix, PostgreSQL a plain quoted literal
@@ -372,6 +382,12 @@ namespace VIS.Controllers
 
         private bool HasTable(string tableName)
         {
+            KeyValuePair<bool, DateTime> cached;
+            if (TableCache.TryGetValue(tableName, out cached) && (cached.Key || DateTime.UtcNow - cached.Value < SchemaMissRecheck))
+            {
+                return cached.Key;
+            }
+
             string sql;
             if (DB.IsPostgreSQL())
             {
@@ -392,7 +408,9 @@ namespace VIS.Controllers
 
             try
             {
-                return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                bool exists = Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                TableCache[tableName] = new KeyValuePair<bool, DateTime>(exists, DateTime.UtcNow);
+                return exists;
             }
             catch
             {
