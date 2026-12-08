@@ -5,6 +5,7 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -28,7 +29,9 @@ namespace VIS.Controllers
     ///   &lt;EmpCode&gt;   2026-06-18 Created
     ///   VAI163      2026-10-29 Receipt lines also carry the instance's Lot / Serial No. (and its
     ///               description when it has no attribute rows) for the modal's Attribute column
+    ///   VAS163      2026-12-07 Performance: read-only session, so the register no longer queues behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_081_MaterialReceiptRegisterWidgetController : Controller
     {
         /// <summary>

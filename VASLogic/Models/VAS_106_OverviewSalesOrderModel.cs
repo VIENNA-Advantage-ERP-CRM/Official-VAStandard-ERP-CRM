@@ -371,12 +371,19 @@
 ///                        stage now switches on this flag per delivery order (as
 ///                        asked): Y -> when it reached In Progress, N -> when it
 ///                        completed, drafted / none -> Pending.
+///   VAS163   2026-12-07  Blanket Order origin missing on PostgreSQL: the header
+///                        lookup joined on CAST(C_Order_Blanket AS INTEGER), and
+///                        C_Order_Blanket is a VARCHAR column - PostgreSQL keeps ''
+///                        and the cast failed, which also switched the lookup off for
+///                        every order until restart. The value is now read as it is
+///                        and parsed in code before the blanket is looked up by id.
 /// </summary>
 
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using VAdvantage.DataBase;
@@ -1243,31 +1250,52 @@ namespace VASLogic.Models
             // The header reference first — it names the blanket outright.
             if (_blanketLookupUsable != false)
             {
+                // VAS163 2026-12-07: C_Order_Blanket is a VARCHAR column (Search reference) on most databases. The
+                // join used CAST(o.C_Order_Blanket AS INTEGER): Oracle stores '' as NULL, but PostgreSQL keeps '' (and
+                // any non-numeric text) and the cast fails ("invalid input syntax for type integer") - and that one
+                // failure then switched this lookup off for every order until the app restarted. The column is now
+                // read as it is and parsed here, so it works whether it is text or numeric, and only a missing column
+                // (the read itself failing) turns the lookup off.
+                string raw = null;
                 try
                 {
-                    // COALESCE, not NVL: this statement has to read the same on
-                    // Oracle and PostgreSQL.
-                    string sql = @"SELECT bo.C_Order_ID AS BlanketOrderId,
-                                          bo.DocumentNo AS BlanketOrderNo
-                                     FROM C_Order o
-                                    INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = CAST(o.C_Order_Blanket AS INTEGER))
-                                    WHERE o.C_Order_ID = @C_Order_ID
-                                      AND COALESCE(bo.IsActive, 'Y') = 'Y'";
-                    DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
+                    object v = DB.ExecuteScalar("SELECT C_Order_Blanket FROM C_Order WHERE C_Order_ID = @C_Order_ID",
+                        OrderParam(C_Order_ID), null);
                     _blanketLookupUsable = true;
-                    if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
-                    {
-                        DataRow r = ds.Tables[0].Rows[0];
-                        d.BlanketOrderId = Util.GetValueOfInt(r["BlanketOrderId"]);
-                        d.BlanketOrderNo = Util.GetValueOfString(r["BlanketOrderNo"]);
-                        return;
-                    }
+                    raw = v == null || v == DBNull.Value ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
                 }
                 catch (Exception ex)
                 {
                     _blanketLookupUsable = false;
                     _log.Severe("LoadBlanketOrigin/header (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
+                }
+
+                decimal parsed;
+                int blanketId = !string.IsNullOrWhiteSpace(raw)
+                    && decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out parsed)
+                    && parsed > 0m && parsed <= int.MaxValue ? (int)parsed : 0;
+                if (blanketId > 0 && blanketId != C_Order_ID)
+                {
+                    try
+                    {
+                        DataSet ds = DB.ExecuteDataset(@"SELECT bo.C_Order_ID AS BlanketOrderId,
+                                                                 bo.DocumentNo AS BlanketOrderNo
+                                                            FROM C_Order bo
+                                                           WHERE bo.C_Order_ID = @Blanket_ID
+                                                             AND COALESCE(bo.IsActive, 'Y') = 'Y'",
+                            new SqlParameter[] { new SqlParameter("@Blanket_ID", blanketId) }, null);
+                        if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                        {
+                            DataRow r = ds.Tables[0].Rows[0];
+                            d.BlanketOrderId = Util.GetValueOfInt(r["BlanketOrderId"]);
+                            d.BlanketOrderNo = Util.GetValueOfString(r["BlanketOrderNo"]);
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Severe("LoadBlanketOrigin/blanket (C_Order_ID=" + C_Order_ID + ", blanket=" + blanketId + "): " + ex.Message);
+                    }
                 }
             }
 

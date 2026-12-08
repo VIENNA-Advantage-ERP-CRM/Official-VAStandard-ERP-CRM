@@ -3,6 +3,7 @@ using System;
 using System.Data;
 using System.Data.SqlClient;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -32,7 +33,11 @@ namespace VIS.Controllers
     ///   VAS163     2026-11-30 Completed POs only (closed left out), Item product lines only (no service /
     ///              other product types, no charge lines), month of a line = its promise date (line, else
     ///              PO) - same filters for the current and the previous month; previous month % returned.
+    ///   VAS163     2026-12-07 Performance: received / returned quantities summed once per order line and
+    ///              hash-joined instead of two correlated subqueries per PO line (each a full M_InOutLine scan:
+    ///              no index on C_OrderLine_ID, and the OR across two tables blocked any index); read-only session.
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_085_POFulfilmentWidgetController : Controller
     {
         /// <summary>
@@ -110,23 +115,52 @@ namespace VIS.Controllers
                                 THEN LEAST(GREATEST(l.ReceivedQty - l.ReturnedQty, 0), l.OrderedQty) ELSE 0 END) AS Previous_Delivered
                 FROM (
                     SELECT po.DateOrdered, po.OrderedQty,
-                           COALESCE((SELECT SUM(RcvLine.MovementQty)
-                                     FROM M_InOutLine RcvLine
-                                     INNER JOIN M_InOut Rcv ON (Rcv.M_InOut_ID=RcvLine.M_InOut_ID)
-                                     WHERE RcvLine.C_OrderLine_ID=po.C_OrderLine_ID
-                                       AND Rcv.IsSOTrx='N'
-                                       AND COALESCE(Rcv.IsReturnTrx, 'N')='N'
-                                       AND Rcv.DocStatus IN ('CO', 'CL')), 0) AS ReceivedQty,
-                           COALESCE((SELECT SUM(RetInLine.MovementQty)
-                                     FROM M_InOutLine RetInLine
-                                     INNER JOIN M_InOut RetIn ON (RetIn.M_InOut_ID=RetInLine.M_InOut_ID)
-                                     LEFT JOIN C_OrderLine RetLine ON (RetLine.C_OrderLine_ID=RetInLine.C_OrderLine_ID)
-                                     WHERE (RetLine.Orig_OrderLine_ID=po.C_OrderLine_ID
-                                            OR RetInLine.C_OrderLine_ID=po.C_OrderLine_ID) -- VAS163 2026-11-11: Row 5 also a vendor return shipment whose line points straight at the PO line (no return order)
-                                       AND RetIn.IsSOTrx='N'
-                                       AND RetIn.IsReturnTrx='Y'
-                                       AND RetIn.DocStatus IN ('CO', 'CL')), 0) AS ReturnedQty
+                           COALESCE(Received.Qty, 0) AS ReceivedQty,
+                           COALESCE(Returned.Qty, 0) AS ReturnedQty
                     FROM (" + poLines + @") po
+                    LEFT OUTER JOIN (
+                        SELECT RcvLine.C_OrderLine_ID AS Line_ID,
+                               SUM(RcvLine.MovementQty) AS Qty
+                        FROM M_InOutLine RcvLine
+                        INNER JOIN M_InOut Rcv ON (Rcv.M_InOut_ID=RcvLine.M_InOut_ID)
+                        WHERE RcvLine.C_OrderLine_ID IS NOT NULL
+                          AND Rcv.IsSOTrx='N'
+                          AND COALESCE(Rcv.IsReturnTrx, 'N')='N'
+                          AND Rcv.DocStatus IN ('CO', 'CL')
+                          AND Rcv.AD_Client_ID=@Received_AD_Client_ID
+                        GROUP BY RcvLine.C_OrderLine_ID
+                    ) Received ON (Received.Line_ID=po.C_OrderLine_ID)
+                    LEFT OUTER JOIN (
+                        SELECT ReturnData.Line_ID,
+                               SUM(ReturnData.Qty) AS Qty
+                        FROM (
+                            -- VAS163 2026-11-11: Row 5 also a vendor return shipment whose line points straight at the PO line (no return order)
+                            SELECT RetInLine.C_OrderLine_ID AS Line_ID,
+                                   RetInLine.MovementQty AS Qty
+                            FROM M_InOutLine RetInLine
+                            INNER JOIN M_InOut RetIn ON (RetIn.M_InOut_ID=RetInLine.M_InOut_ID)
+                            WHERE RetInLine.C_OrderLine_ID IS NOT NULL
+                              AND RetIn.IsSOTrx='N'
+                              AND RetIn.IsReturnTrx='Y'
+                              AND RetIn.DocStatus IN ('CO', 'CL')
+                              AND RetIn.AD_Client_ID=@Return_AD_Client_ID
+                            UNION ALL
+                            -- return shipment against a return-order line that points at the PO line
+                            -- (a return-order line pointing at itself is already counted above)
+                            SELECT RetLine.Orig_OrderLine_ID AS Line_ID,
+                                   RetInLine.MovementQty AS Qty
+                            FROM M_InOutLine RetInLine
+                            INNER JOIN M_InOut RetIn ON (RetIn.M_InOut_ID=RetInLine.M_InOut_ID)
+                            INNER JOIN C_OrderLine RetLine ON (RetLine.C_OrderLine_ID=RetInLine.C_OrderLine_ID)
+                            WHERE RetLine.Orig_OrderLine_ID IS NOT NULL
+                              AND RetLine.Orig_OrderLine_ID<>RetLine.C_OrderLine_ID
+                              AND RetIn.IsSOTrx='N'
+                              AND RetIn.IsReturnTrx='Y'
+                              AND RetIn.DocStatus IN ('CO', 'CL')
+                              AND RetIn.AD_Client_ID=@ReturnOrder_AD_Client_ID
+                        ) ReturnData
+                        GROUP BY ReturnData.Line_ID
+                    ) Returned ON (Returned.Line_ID=po.C_OrderLine_ID)
                 ) l";
 
             /* The database layer binds positionally: one parameter per placeholder occurrence, in order. */
@@ -141,7 +175,10 @@ namespace VIS.Controllers
                 new SqlParameter("@PreviousStart2", previousStart),
                 new SqlParameter("@PreviousEndNext2", previousEndNext),
                 new SqlParameter("@RangeStart", previousStart),
-                new SqlParameter("@RangeEndNext", currentEndNext)
+                new SqlParameter("@RangeEndNext", currentEndNext),
+                new SqlParameter("@Received_AD_Client_ID", ctx.GetAD_Client_ID()),
+                new SqlParameter("@Return_AD_Client_ID", ctx.GetAD_Client_ID()),
+                new SqlParameter("@ReturnOrder_AD_Client_ID", ctx.GetAD_Client_ID())
             };
 
             IDataReader dr = null;

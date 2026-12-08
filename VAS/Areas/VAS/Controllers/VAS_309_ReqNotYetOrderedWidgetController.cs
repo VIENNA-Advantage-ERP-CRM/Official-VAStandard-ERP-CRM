@@ -38,8 +38,9 @@ namespace VIS.Controllers
                 // created (PO / blanket PO, Material Transfer, Inventory Use, RFQ - drafts included, voided / reversed
                 // documents not): the same rule as Open Requisitions (VAS_307). Delivered requisitions drop out through
                 // NotOrderedQty > 0 (a fully delivered line has nothing left to order).
-                List<VAS_ReqLine> lines = VAS_ReqWidgetData.LoadLines(ctx, cur, "r.DocStatus = 'CO' AND " + VAS_ReqWidgetData.NoDocumentSql(), null)
-                    .Where(l => l.NotOrderedQty > 0).ToList();
+                // VAS163 2026-12-07: all loaded lines kept for the row status (the requisition's overall status)
+                List<VAS_ReqLine> allLines = VAS_ReqWidgetData.LoadLines(ctx, cur, "r.DocStatus = 'CO' AND " + VAS_ReqWidgetData.NoDocumentSql(), null);
+                List<VAS_ReqLine> lines = allLines.Where(l => l.NotOrderedQty > 0).ToList();
                 var data = new
                 {
                     count = lines.Count,
@@ -47,7 +48,7 @@ namespace VIS.Controllers
                     requisitions = lines.Select(l => l.RequisitionId).Distinct().Count(),
                     currency = cur,
                     // VAS163 2026-11-17: Sr 27 - rows also carry the value in the requisition's price-list currency
-                    records = VAS_ReqWidgetData.RequisitionRows(ctx, lines, l => l.Amount(l.NotOrderedQty), l => l.DocAmount(l.NotOrderedQty))
+                    records = VAS_ReqWidgetData.RequisitionRows(ctx, lines, l => l.Amount(l.NotOrderedQty), l => l.DocAmount(l.NotOrderedQty), allLines)
                 };
                 return Json(JsonConvert.SerializeObject(data), JsonRequestBehavior.AllowGet);
             }

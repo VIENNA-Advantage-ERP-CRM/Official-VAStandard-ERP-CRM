@@ -416,17 +416,18 @@ namespace VAS.Controllers
         private List<int> GetYears(Ctx ctx, int currentYear)
         {
             string sql = @"
-                SELECT DISTINCT EXTRACT(YEAR FROM i.MovementDate) AS Yr
+                SELECT i.MovementDate
                 FROM M_InOut i
                 WHERE i.IsActive = 'Y' AND i.IsSOTrx = 'Y' AND COALESCE(i.IsReturnTrx, 'N') = 'N'
                   AND i.DocStatus NOT IN ('VO', 'RE')
                   AND i.DeliveryViaRule IN ('D', 'P', 'S')
                   AND i.MovementDate IS NOT NULL";
-            // EXTRACT(YEAR ...) in the SELECT only builds the dropdown list (allowed).
-            // AddAccessSQL runs before the ORDER BY is appended (it appends to the
-            // string end -> ORA-00933 if the ORDER BY is already there).
+            // VAS163 2026-12-07: EXTRACT(YEAR FROM ...) sits in an outer query, not in the string
+            // passed to AddAccessSQL - its FROM keyword in the SELECT list made AccessSqlParser
+            // misread the main table ("TableName not correctly parsed", no record access on M_InOut).
+            // The ORDER BY is added only on the outer query, after AddAccessSQL.
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-            sql += " ORDER BY Yr DESC";
+            sql = "SELECT DISTINCT EXTRACT(YEAR FROM d.MovementDate) AS Yr FROM (" + sql + ") d ORDER BY Yr DESC";
 
             List<int> years = new List<int>();
             IDataReader dr = null;

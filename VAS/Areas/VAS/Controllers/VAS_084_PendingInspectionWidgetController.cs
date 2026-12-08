@@ -1,7 +1,10 @@
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Data;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -21,9 +24,20 @@ namespace VIS.Controllers
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-18 Created
     ///   2026-09-15 Criteria aligned with QA sheet GRN #2 (In Progress ship-confirm GRNs, parameter records only)
+    ///   VAS163     2026-12-07 Performance: read-only session (no session lock), physical-schema lookups cached per process
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_084_PendingInspectionWidgetController : Controller
     {
+        /* VAS163 2026-12-07: the schema checks (information_schema on PostgreSQL) ran on every
+           open; their results are cached per process - an object that exists is kept, a missing
+           one is re-checked after SchemaMissRecheck. */
+        private static readonly ConcurrentDictionary<string, KeyValuePair<bool, DateTime>> SchemaCache =
+            new ConcurrentDictionary<string, KeyValuePair<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan SchemaMissRecheck = TimeSpan.FromMinutes(10);
+        private static string _qaOwnerCache;
+        private static DateTime _qaOwnerCheckedAt = DateTime.MinValue;
+
         /// <summary>
         /// KPI tile data: count of GRN lines awaiting QA inspection.
         /// </summary>
@@ -134,6 +148,12 @@ namespace VIS.Controllers
                 return "";
             }
 
+            string cachedOwner = _qaOwnerCache;
+            if (cachedOwner != null && (cachedOwner.Length > 0 || DateTime.UtcNow - _qaOwnerCheckedAt < SchemaMissRecheck))
+            {
+                return cachedOwner;
+            }
+
             string sql = @"
                 SELECT OwnerName
                 FROM (
@@ -149,11 +169,51 @@ namespace VIS.Controllers
                 WHERE ROWNUM=1";
 
             string owner = Util.GetValueOfString(DB.ExecuteScalar(sql, null, null));
-            return IsSafeDbIdentifier(owner) ? owner : "";
+            string resolvedOwner = IsSafeDbIdentifier(owner) ? owner : "";
+            _qaOwnerCheckedAt = DateTime.UtcNow;
+            _qaOwnerCache = resolvedOwner;
+            return resolvedOwner;
+        }
+
+        /// <summary>
+        /// Returns a cached table/column existence result when there is a usable one: a found
+        /// object is kept for the life of the process, a missing one only for SchemaMissRecheck.
+        /// </summary>
+        /// <param name="key">Cache key (kind, table, column).</param>
+        /// <param name="exists">The cached result.</param>
+        /// <returns>True when the cache answered.</returns>
+        private static bool TryGetCachedSchema(string key, out bool exists)
+        {
+            KeyValuePair<bool, DateTime> entry;
+            if (SchemaCache.TryGetValue(key, out entry) && (entry.Key || DateTime.UtcNow - entry.Value < SchemaMissRecheck))
+            {
+                exists = entry.Key;
+                return true;
+            }
+
+            exists = false;
+            return false;
+        }
+
+        /// <summary>Stores a table/column existence result and returns it.</summary>
+        /// <param name="key">Cache key.</param>
+        /// <param name="exists">Result of the dictionary lookup.</param>
+        /// <returns>The stored result.</returns>
+        private static bool CacheSchema(string key, bool exists)
+        {
+            SchemaCache[key] = new KeyValuePair<bool, DateTime>(exists, DateTime.UtcNow);
+            return exists;
         }
 
         private bool HasTable(string tableName)
         {
+            string cacheKey = "T|" + tableName;
+            bool cachedExists;
+            if (TryGetCachedSchema(cacheKey, out cachedExists))
+            {
+                return cachedExists;
+            }
+
             string sql;
             if (DB.IsPostgreSQL())
             {
@@ -170,11 +230,18 @@ namespace VIS.Controllers
                     WHERE TABLE_NAME=UPPER(@TableName)";
             }
 
-            return Util.GetValueOfInt(DB.ExecuteScalar(sql, new[] { new System.Data.SqlClient.SqlParameter("@TableName", tableName) }, null)) > 0;
+            return CacheSchema(cacheKey, Util.GetValueOfInt(DB.ExecuteScalar(sql, new[] { new System.Data.SqlClient.SqlParameter("@TableName", tableName) }, null)) > 0);
         }
 
         private bool HasColumn(string tableName, string columnName)
         {
+            string cacheKey = "C|" + tableName + "|" + columnName;
+            bool cachedExists;
+            if (TryGetCachedSchema(cacheKey, out cachedExists))
+            {
+                return cachedExists;
+            }
+
             string sql;
             if (DB.IsPostgreSQL())
             {
@@ -198,7 +265,7 @@ namespace VIS.Controllers
                 new System.Data.SqlClient.SqlParameter("@TableName", tableName),
                 new System.Data.SqlClient.SqlParameter("@ColumnName", columnName)
             };
-            return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+            return CacheSchema(cacheKey, Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0);
         }
 
         private bool IsSafeDbIdentifier(string value)

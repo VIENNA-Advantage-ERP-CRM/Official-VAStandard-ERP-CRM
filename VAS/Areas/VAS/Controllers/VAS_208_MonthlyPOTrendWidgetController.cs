@@ -274,8 +274,11 @@ namespace VAS.Areas.VAS.Controllers
                 // Month filter options: only months that actually hold PO data,
                 // so the From/To pickers do not offer empty months.
                 var availableMonths = new List<object>();
+                // VAS163 2026-12-07: EXTRACT(... FROM ...) sits in an outer query, not in the string passed
+                // to AddAccessSQL - its FROM keyword in the SELECT list made AccessSqlParser misread the
+                // main table ("TableName not correctly parsed", no record access on C_Order).
                 string monthsSql = @"
-                    SELECT DISTINCT EXTRACT(YEAR FROM o.DateOrdered) AS Yr, EXTRACT(MONTH FROM o.DateOrdered) AS Mo
+                    SELECT o.DateOrdered
                     FROM C_Order o
                     WHERE o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
@@ -285,7 +288,8 @@ namespace VAS.Areas.VAS.Controllers
                       AND o.DocStatus <> 'VO'
                       AND o.DateOrdered IS NOT NULL";
                 monthsSql = MRole.GetDefault(ctx).AddAccessSQL(monthsSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                monthsSql += " ORDER BY Yr, Mo";
+                monthsSql = "SELECT DISTINCT EXTRACT(YEAR FROM d.DateOrdered) AS Yr, EXTRACT(MONTH FROM d.DateOrdered) AS Mo FROM ("
+                    + monthsSql + ") d ORDER BY Yr, Mo";
                 using (IDataReader mdr = CoreLibrary.DataBase.DB.ExecuteReader(monthsSql, null, null))
                 {
                     while (mdr != null && mdr.Read())

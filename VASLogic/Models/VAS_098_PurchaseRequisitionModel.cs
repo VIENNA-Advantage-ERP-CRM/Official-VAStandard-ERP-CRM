@@ -456,6 +456,10 @@
 ///                          DocDate — as do the shared appointment / task / call /
 ///                          letter sources in VAS_ActivitySourcesModel, where the
 ///                          helper lives. A no-op on Oracle.
+///   VAS163   2026-12-07  Blanket Order header route failed on PostgreSQL
+///                          (COALESCE(o.C_Order_Blanket, 0) mixes the VARCHAR column
+///                          with a number): the values are read and parsed in code,
+///                          and the blanket is looked up by numeric id.
 /// </summary>
 
 using System;
@@ -3043,12 +3047,45 @@ namespace VASLogic.Models
                 ref _blanketFlagRouteUsable);
 
             // 2. It is a RELEASE of one, per its header.
-            if (!found)
-                found = TryBlanketRoute(M_Requisition_ID, d, "header",
-                    @"SELECT o.C_Order_Blanket AS BLANKET_ID " + REF_JOIN + @"
+            //    VAS163 2026-12-07: C_Order_Blanket is a VARCHAR column (Search reference). COALESCE(o.C_Order_Blanket, 0)
+            //    and "bo.C_Order_ID IN (SELECT o.C_Order_Blanket ...)" mix text and numbers, which PostgreSQL rejects -
+            //    and that failure switched this route off until the app restarted. The values are now read as they are
+            //    and parsed here; the blanket lookup gets plain numeric ids.
+            if (!found && _blanketHeaderRouteUsable != false)
+            {
+                List<string> ids = new List<string>();
+                try
+                {
+                    DataSet hs = DB.ExecuteDataset(@"SELECT o.C_Order_Blanket AS BLANKET_ID " + REF_JOIN + @"
                        INNER JOIN C_Order o ON (o.C_Order_ID = ol.C_Order_ID)
-                       " + where + @" AND COALESCE(o.C_Order_Blanket, 0) > 0",
-                    ref _blanketHeaderRouteUsable);
+                       " + where + @" AND o.C_Order_Blanket IS NOT NULL", null, null);
+                    if (hs != null && hs.Tables.Count > 0)
+                    {
+                        foreach (DataRow hr in hs.Tables[0].Rows)
+                        {
+                            object v = hr["BLANKET_ID"];
+                            string raw = v == null || v == DBNull.Value ? null : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture);
+                            decimal parsed;
+                            if (!string.IsNullOrWhiteSpace(raw)
+                                && decimal.TryParse(raw.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                                && parsed > 0m && parsed <= int.MaxValue)
+                            {
+                                string id = ((int)parsed).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                if (!ids.Contains(id)) ids.Add(id);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // A schema without the column simply has no such route.
+                    _blanketHeaderRouteUsable = false;
+                    _log.Severe("LoadBlanketOrderOrigin/header (M_Requisition_ID=" + M_Requisition_ID + "): " + ex.Message);
+                }
+                if (ids.Count > 0)
+                    found = TryBlanketRoute(M_Requisition_ID, d, "header", string.Join(",", ids),
+                        ref _blanketHeaderRouteUsable);
+            }
 
             // 3. Its LINE is a release of one — the route the header misses.
             if (!found)
