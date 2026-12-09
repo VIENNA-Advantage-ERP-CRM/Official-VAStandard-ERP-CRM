@@ -35,16 +35,17 @@ namespace VAS.Controllers
     ///               tiles open (unbilled / billing overdue / billed),
     ///               each paged @7 with its own "Open in browser" IN-list.
     ///               Set = live (co.Processed='Y' AND IsCancel='N' AND
-    ///               EndDate&gt;=CURRENT_DATE) contracts joined to the sole
-    ///               sanctioned money-rollup view CR_SERVICECONTRACT_V;
-    ///               billing-overdue is derived from the C_ContractSchedule
-    ///               child (C_Invoice_ID IS NULL AND FROMDATE &lt;
-    ///               CURRENT_DATE), never a hardcoded schedule/status code.
+    ///               EndDate&gt;=CURRENT_DATE) contracts. Billed/unbilled
+    ///               amounts and billing-overdue are derived from the
+    ///               C_ContractSchedule child (billed = C_Invoice_ID set,
+    ///               unbilled = C_Invoice_ID null, overdue = unbilled and
+    ///               FROMDATE &lt; CURRENT_DATE), never a hardcoded
+    ///               schedule/status code.
     ///               Every summed/drilled amount goes through
     ///               CurrencyConvert to base currency. A drill row's detail
     ///               (Renew / Generate invoice actions) reuses the already-
     ///               built VAS_241_ContractSearchWidget/GetContract,
-    ///               RunRenew and RunGenerateInvoice endpoints rather than
+    ///               GetContractProcess endpoints rather than
     ///               duplicating that logic - the same shared-endpoint reuse
     ///               VAS_120 set with VAS_126 and
     ///               VAS_244/245/246/258/259/264/265 already reused too.
@@ -60,6 +61,13 @@ namespace VAS.Controllers
     ///   VAI052      2026-11-26 Summary query bound @BaseCurrency_ID twice; split into
     ///                          @BaseCurrency_ID_1/_2 (Oracle positional binding), fixing
     ///                          the "Couldn't load" state.
+    ///   VAI052      2026-12-07 Billed/unbilled read from C_ContractSchedule instead of
+    ///                          CR_SERVICECONTRACT_V, whose negative UNBILLED_AMT made the
+    ///                          percent billed show 100%.
+    ///   VAI052      2026-12-07 Percent billed rounded to two decimals instead of a whole number.
+    ///   VAS         2026-12-08 Billed/unbilled totals, percent billed, drill amounts and
+    ///                          the amount sort order exclude tax and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_266_BillingProgressWidgetController : Controller
     {
@@ -206,6 +214,33 @@ namespace VAS.Controllers
                             AND cs.IsActive = 'Y' )";
         }
 
+        /// <summary>Correlated probe: the contract has an invoiced (or still uninvoiced) C_ContractSchedule period with a positive amount.</summary>
+        /// <param name="invoiced">True for billed periods, false for unbilled ones.</param>
+        /// <returns>EXISTS predicate correlated to alias "co".</returns>
+        private static string ScheduleExistsSql(bool invoiced)
+        {
+            return @"
+                EXISTS ( SELECT 1 FROM C_ContractSchedule cs
+                          WHERE cs.C_Contract_ID = co.C_Contract_ID
+                            AND cs.C_Invoice_ID IS " + (invoiced ? "NOT NULL" : "NULL") + @"
+                            AND cs.GrandTotal > 0
+                            AND cs.AD_Client_ID = co.AD_Client_ID
+                            AND cs.IsActive = 'Y' )";
+        }
+
+        /// <summary>Correlated total of the contract's billed (or unbilled) schedule periods, used as a drill sort key.</summary>
+        /// <param name="invoiced">True for billed periods, false for unbilled ones.</param>
+        /// <returns>Scalar subquery correlated to alias "co".</returns>
+        private static string ScheduleAmountSql(bool invoiced)
+        {
+            return @"
+                ( SELECT SUM(cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)) FROM C_ContractSchedule cs
+                   WHERE cs.C_Contract_ID = co.C_Contract_ID
+                     AND cs.C_Invoice_ID IS " + (invoiced ? "NOT NULL" : "NULL") + @"
+                     AND cs.AD_Client_ID = co.AD_Client_ID
+                     AND cs.IsActive = 'Y' )";
+        }
+
         /// <summary>
         /// Fresh parameter array for one command execution against
         /// <see cref="LiveWhereSql"/> - every placeholder occurs exactly
@@ -235,20 +270,28 @@ namespace VAS.Controllers
             result.CurrencySymbol = baseSymbol;
             result.CurrencyPrecision = basePrecision;
 
-            string sql = @"
-                SELECT SUM( CurrencyConvert(v.BILLED_AMOUNT, co.C_Currency_ID, @BaseCurrency_ID_1,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Billed_Base,
-                       SUM( CurrencyConvert(v.UNBILLED_AMT, co.C_Currency_ID, @BaseCurrency_ID_2,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Unbilled_Base,
-                       SUM( CASE WHEN v.UNBILLED_AMT > 0 THEN 1 ELSE 0 END )                          AS Unbilled_Contracts,
-                       SUM( CASE WHEN " + BillingOverdueExistsSql() + @" THEN 1 ELSE 0 END )          AS Billing_Overdue_Contracts
+            // Amounts: one row per schedule period - invoiced periods are billed, the rest unbilled.
+            string amountSql = @"
+                SELECT SUM( CASE WHEN cs.C_Invoice_ID IS NOT NULL THEN CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID_1,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ELSE 0 END ) AS Billed_Base,
+                       SUM( CASE WHEN cs.C_Invoice_ID IS NULL THEN CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID_2,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ELSE 0 END ) AS Unbilled_Base
                   FROM C_Contract co
-                  LEFT OUTER JOIN CR_SERVICECONTRACT_V v ON ( v.C_Contract_ID = co.C_Contract_ID )
+                  INNER JOIN C_ContractSchedule cs ON ( cs.C_Contract_ID = co.C_Contract_ID AND cs.AD_Client_ID = co.AD_Client_ID AND cs.IsActive = 'Y' )
                  WHERE " + LiveWhereSql();
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            amountSql = MRole.GetDefault(ctx).AddAccessSQL(amountSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
-            IDataReader dr = null;
+            // Counts stay one row per contract, so they are not multiplied by the schedule join.
+            string sql = @"
+                SELECT SUM( CASE WHEN " + ScheduleExistsSql(false) + @" THEN 1 ELSE 0 END ) AS Unbilled_Contracts,
+                       SUM( CASE WHEN " + BillingOverdueExistsSql() + @" THEN 1 ELSE 0 END ) AS Billing_Overdue_Contracts
+                  FROM C_Contract co
+                 WHERE " + LiveWhereSql();
+
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
+
+            IDataReader amountReader = null;
             try
             {
                 List<SqlParameter> parameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
@@ -256,11 +299,24 @@ namespace VAS.Controllers
                 parameters.Add(new SqlParameter("@BaseCurrency_ID_1", baseCurrencyId));
                 parameters.Add(new SqlParameter("@BaseCurrency_ID_2", baseCurrencyId));
 
-                dr = VAS_ContractSqlCompat.ExecuteReader(sql, parameters.ToArray());
+                amountReader = VAS_ContractSqlCompat.ExecuteReader(amountSql, parameters.ToArray());
+                if (amountReader != null && amountReader.Read())
+                {
+                    result.BilledBase = amountReader["Billed_Base"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(amountReader["Billed_Base"]);
+                    result.UnbilledBase = amountReader["Unbilled_Base"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(amountReader["Unbilled_Base"]);
+                }
+            }
+            finally
+            {
+                CloseReader(amountReader);
+            }
+
+            IDataReader dr = null;
+            try
+            {
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, BuildPredicateParameters(ctx));
                 if (dr != null && dr.Read())
                 {
-                    result.BilledBase = dr["Billed_Base"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Billed_Base"]);
-                    result.UnbilledBase = dr["Unbilled_Base"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Unbilled_Base"]);
                     result.UnbilledContracts = dr["Unbilled_Contracts"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Unbilled_Contracts"]);
                     result.BillingOverdueContracts = dr["Billing_Overdue_Contracts"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Billing_Overdue_Contracts"]);
                 }
@@ -271,7 +327,7 @@ namespace VAS.Controllers
             }
 
             decimal total = result.BilledBase + result.UnbilledBase;
-            result.PctBilled = total > 0m ? (int)Math.Round(result.BilledBase / total * 100m, MidpointRounding.AwayFromZero) : 0;
+            result.PctBilled = total > 0m ? Math.Round(result.BilledBase / total * 100m, 2, MidpointRounding.AwayFromZero) : 0m;
 
             return result;
         }
@@ -286,8 +342,8 @@ namespace VAS.Controllers
         /// lists literally show (2026-09-09 fix - the mock's own rendered
         /// list dialogs for "Unbilled contracts" / "Billing overdue" both
         /// carry Value/Ends/Renewal/Status columns that the original build
-        /// omitted). "Value" is the contract's own GrandTotal (base
-        /// currency), matching the mock's c.grandTotal - not the drill's
+        /// omitted). "Value" is the contract's own tax-exclusive value (base
+        /// currency), matching the mock's c.grandTotal column - not the drill's
         /// Unbilled/Billed figure, which only drives the WHERE/ORDER here,
         /// never a displayed column. The base SQL is WHERE-only until MRole
         /// is applied to alias "co", then ORDER BY / OFFSET..FETCH are
@@ -319,7 +375,7 @@ namespace VAS.Controllers
                        co.RenewalType        AS Renewal_Type_Code,
                        co.EndDate            AS End_Date,
                        CAST(DAYSBETWEEN(co.EndDate, CURRENT_DATE) AS INTEGER) AS Days_To_End,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total_Base";
 
             string baseSql;
@@ -337,7 +393,7 @@ namespace VAS.Controllers
                                 AND cs.IsActive = 'Y' )         AS Sort_Key
                       FROM C_Contract co
                       LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                      LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                      LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                      WHERE " + LiveWhereSql() + @"
                        AND " + BillingOverdueExistsSql();
 
@@ -345,23 +401,19 @@ namespace VAS.Controllers
             }
             else
             {
-                string amountFilter = isBilled ? "v.BILLED_AMOUNT > 0" : "v.UNBILLED_AMT > 0";
-                string sortExpr = isBilled ? "v.BILLED_AMOUNT" : "v.UNBILLED_AMT";
-
                 baseSql = @"
                     SELECT " + commonSelect + @",
-                           " + sortExpr + @" AS Sort_Key
+                           " + ScheduleAmountSql(isBilled) + @" AS Sort_Key
                       FROM C_Contract co
-                      LEFT OUTER JOIN CR_SERVICECONTRACT_V v ON ( v.C_Contract_ID = co.C_Contract_ID )
                       LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                      LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                      LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                      WHERE " + LiveWhereSql() + @"
-                       AND " + amountFilter;
+                       AND " + ScheduleExistsSql(isBilled);
 
                 orderSql = "ORDER BY Sort_Key DESC";
             }
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + " " + orderSql + " OFFSET @Off ROWS FETCH NEXT @Lim ROWS ONLY";
             string countSql = "SELECT COUNT(1) AS Total_Count FROM ( " + baseSql + " ) cnt_wrap";
@@ -462,24 +514,19 @@ namespace VAS.Controllers
             }
             else
             {
-                string amountFilter = string.Equals(kind, DrillBilled, StringComparison.OrdinalIgnoreCase)
-                    ? "v.BILLED_AMOUNT > 0"
-                    : "v.UNBILLED_AMT > 0";
-                string orderExpr = string.Equals(kind, DrillBilled, StringComparison.OrdinalIgnoreCase)
-                    ? "v.BILLED_AMOUNT"
-                    : "v.UNBILLED_AMT";
+                bool isBilled = string.Equals(kind, DrillBilled, StringComparison.OrdinalIgnoreCase);
 
                 sql = @"
-                    SELECT co.C_Contract_ID AS Contract_Id
+                    SELECT co.C_Contract_ID AS Contract_Id,
+                           " + ScheduleAmountSql(isBilled) + @" AS Sort_Key
                       FROM C_Contract co
-                      LEFT OUTER JOIN CR_SERVICECONTRACT_V v ON ( v.C_Contract_ID = co.C_Contract_ID )
                      WHERE " + LiveWhereSql() + @"
-                       AND " + amountFilter;
+                       AND " + ScheduleExistsSql(isBilled);
 
-                orderSql = "ORDER BY " + orderExpr + " DESC";
+                orderSql = "ORDER BY Sort_Key DESC";
             }
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
             sql += " " + orderSql + " OFFSET 0 ROWS FETCH NEXT @MaxIds ROWS ONLY";
 
             IDataReader dr = null;
@@ -673,7 +720,7 @@ namespace VAS.Controllers
         {
             public decimal BilledBase { get; set; }
             public decimal UnbilledBase { get; set; }
-            public int PctBilled { get; set; }
+            public decimal PctBilled { get; set; }
             public int UnbilledContracts { get; set; }
             public int BillingOverdueContracts { get; set; }
             public string CurrencyIso { get; set; }

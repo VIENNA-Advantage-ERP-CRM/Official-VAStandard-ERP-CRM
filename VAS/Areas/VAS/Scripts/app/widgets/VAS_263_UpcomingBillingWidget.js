@@ -11,8 +11,8 @@
  *           (title), DocumentNo / FrequencyLabel / overdue-or-due-in text
  *           (meta), the base-currency next-invoice amount, and an Invoice
  *           button. Row -> the shared contract detail modal (reusing
- *           VAS_241_ContractSearchWidget's GetContract / RunRenew /
- *           RunGenerateInvoice endpoints, the same cross-widget endpoint-reuse
+ *           VAS_241_ContractSearchWidget's GetContract / GetContractProcess
+ *           (process flow) endpoints, the same cross-widget endpoint-reuse
  *           pattern VAS_120 set with VAS_126 and VAS_244/245/246/258/259/261/
  *           262 already reused too), whose "Generate invoice" (and the
  *           row's own Invoice button) run the real CreateContractInvoice
@@ -41,7 +41,7 @@
  *           install). "Live" reads Processed instead of DocStatus, the same
  *           fix already applied to VAS_243/244/245/246/258/259/260/261/262
  *           (see the controller's own header note). The per-row Invoice
- *           button posts to VAS_241's RunGenerateInvoice with the row's
+ *           button runs the GenerateInvoice process flow with the row's
  *           ContractId (not a separate schedule-scoped write path) - the
  *           underlying CreateContractInvoice process already picks up
  *           whichever period(s) are due for that contract.
@@ -50,15 +50,13 @@
  *           VAS_263_UpcomingBillingWidget/GetUpcomingBillingContracts   (GET offset,limit -> rows + total)
  *           VAS_263_UpcomingBillingWidget/GetUpcomingBillingContractIds (GET -> Ids[])
  *           VAS_241_ContractSearchWidget/GetContract                    (GET id -> contract detail + windowId) [reused]
- *           VAS_241_ContractSearchWidget/RunRenew                       (POST id -> { Success, Message })       [reused]
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice             (POST id -> { Success, Message })       [reused]
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                          | Message Key
  * ----+---------------------------------------+--------------------------------
  *  1  | Upcoming Billing                      | VAS_263_Title
  *  2  | {n} periods due ≤60d                  | VAS_263_SubCount
- *  3  | C_ContractSchedule                    | VAS_263_SubSuffix
  *  4  | All                                   | VAS_263_All
  *  5  | Couldn't load                         | VAS_263_LoadError
  *  6  | Upcoming Billing (list title)         | VAS_263_ListTitle
@@ -118,6 +116,7 @@
  * 60  | Invoice                               | VAS_263_InvoiceBtn
  * ──────────────────────────────────────────────────────────────────────────
  * Tooltip - 2026-11-18: compact amounts carry the full amount (browser culture, currency precision) as a hover tooltip; no K/M/B literals here.
+ * Footer  - 2026-12-08 (VAI052): the card footer always reads "Showing a – b of N" with "page of pages" between the arrows (reuses VAS_241_Showing).
  */
 ; VAS = window.VAS || {};
 
@@ -138,9 +137,9 @@
     /** Loads every message key used by this widget in ONE VIS.Msg.translate call. */
     function loadMessages() {
         var elements = [
-            'VAS_263_Title', 'VAS_263_SubCount', 'VAS_263_SubSuffix', 'VAS_263_All', 'VAS_263_LoadError',
+            'VAS_263_Title', 'VAS_263_SubCount', 'VAS_263_All', 'VAS_263_LoadError',
             'VAS_263_ListTitle', 'VAS_263_ContractsCount', 'VAS_263_ColContract', 'VAS_263_ColValue', 'VAS_263_ColEnds',
-            'VAS_263_Of', 'VAS_263_PrevPage', 'VAS_263_NextPage', 'VAS_263_Empty', 'VAS_263_UnableToLoad',
+            'VAS_263_Of', 'VAS_241_Showing', 'VAS_263_PrevPage', 'VAS_263_NextPage', 'VAS_263_Empty', 'VAS_263_UnableToLoad',
             'VAS_263_Close', 'VAS_263_OpenInBrowser', 'VAS_263_ContractTitle', 'VAS_263_OpenRecord', 'VAS_263_Rep',
             'VAS_263_Cycles', 'VAS_263_Value', 'VAS_263_Status', 'VAS_263_Type', 'VAS_263_Renewal', 'VAS_263_Ends',
             'VAS_263_EndsIn', 'VAS_263_EndedAgo', 'VAS_263_NoticeDays', 'VAS_263_Billed', 'VAS_263_Unbilled',
@@ -435,7 +434,7 @@
         }
 
         function subLine(count, valueText) {
-            return formatCount(count) + ' ' + label('VAS_263_SubCount', 'periods due ≤60d') + ' · ' + valueText + ' · ' + label('VAS_263_SubSuffix', 'C_ContractSchedule');
+            return formatCount(count) + ' ' + label('VAS_263_SubCount', 'periods due ≤60d') + ' · ' + valueText;
         }
 
         function renderBodyError() {
@@ -505,16 +504,19 @@
             $bodyList.html(rows.map(rowHtml).join(''));
 
             var pages = Math.max(1, Math.ceil(bodyTotal / BODY_PAGE));
-            if (pages <= 1) { $bodyPager.empty(); return; }
 
             var current = Math.floor(bodyOffset / BODY_PAGE);
             var start = bodyOffset + 1, end = bodyOffset + rows.length;
             var of = label('VAS_263_Of', 'of');
 
             $bodyPager.html(
-                '<span class="vas263-pglabel">' + escapeHtml(formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(bodyTotal)) + '</span>' +
+                '<span class="vas263-pglabel">' + escapeHtml(label('VAS_241_Showing', 'Showing')) +
+                    ' <b>' + escapeHtml(formatCount(start) + ' – ' + formatCount(end)) + '</b> ' +
+                    escapeHtml(of) + ' <b>' + escapeHtml(formatCount(bodyTotal)) + '</b></span>' +
                 '<span class="vas263-pgctl">' +
                     '<button type="button" class="vas263-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_263_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas263-pgnum"><b>' + escapeHtml(formatCount(current + 1)) + '</b> ' +
+                        escapeHtml(of) + ' <b>' + escapeHtml(formatCount(pages)) + '</b></span>' +
                     '<button type="button" class="vas263-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_263_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
@@ -528,30 +530,23 @@
             loadBody();
         }
 
-        // Row-level Invoice runs standalone (confirm -> POST -> refresh the row
-        // list) - it does NOT open the detail modal first. Routing it through
-        // openDetail() used to show both the detail modal and the confirm
-        // dialog stacked on top of each other at once (2026-09-09 fix).
+        // Row-level action through the framework's process flow; it does not open the
+        // detail modal, and refreshes the row list when the process succeeds.
         function runRowInvoice(contractId) {
             if (!contractId) { return; }
-            showConfirm(label('VAS_263_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?'), function () {
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + 'RunGenerateInvoice',
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            if (window.VIS && VIS.ADialog) { VIS.ADialog.error('', false, (parsed && parsed.Message) || label('VAS_263_ActionFailed', 'The action failed.'), ''); }
-                            return;
-                        }
-                        if (window.VIS && VIS.ADialog && parsed.Message) { VIS.ADialog.info(parsed.Message); }
-                        loadBody();
-                    },
-                    error: function () {
-                        if (window.VIS && VIS.ADialog) { VIS.ADialog.error('', false, label('VAS_263_ActionFailed', 'The action failed.'), ''); }
-                    }
-                });
+
+            VAS.ContractProcessRunner.run({
+                buttonColumn: 'GenerateInvoice',
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_263_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(label('VAS_263_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?'), proceed); },
+                setBusy: function () { },
+                onDone: function (success, message) {
+                    if (!success) { VIS.ADialog.error('', false, message || label('VAS_263_ActionFailed', 'The action failed.'), ''); return; }
+                    if (message) { VIS.ADialog.info(message); }
+                    loadBody();
+                }
             });
         }
 
@@ -742,8 +737,8 @@
             $detailMsg = $detail.find('.vas263-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_263_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_263_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_263_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_263_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -936,35 +931,27 @@
             $detailBody.html(html);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_263_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_263_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadBody();
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_263_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_263_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_263_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 

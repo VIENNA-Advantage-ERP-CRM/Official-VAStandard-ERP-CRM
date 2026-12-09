@@ -46,8 +46,8 @@ namespace VAS.Controllers
     ///               per-column decode-map pattern VAS_258 already uses. A
     ///               row's detail (its Reactivate/Renew / Generate invoice
     ///               actions) reuses the already-built
-    ///               VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120 set with
     ///               VAS_126 and VAS_244/245/246/258/259 already reused too.
     ///               Read-only here; no writes.
@@ -78,6 +78,9 @@ namespace VAS.Controllers
     ///                          contract's "Reactivate" as every other
     ///                          contract's "Renew" ("Renewal created ·
     ///                          RenewContract", not "· ReActiveContract").
+    ///   VAS         2026-12-08 Value lost and row amounts are shown without tax and
+    ///                          surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_264_RecentlyLapsedWidgetController : Controller
     {
@@ -232,13 +235,15 @@ namespace VAS.Controllers
             result.CurrencyPrecision = basePrecision;
 
             string sql = @"
-                SELECT COUNT(co.C_Contract_ID) AS Lapsed_Count,
-                       SUM( CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Value_Lost_Base
+                SELECT co.C_Contract_ID AS Contract_Id,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Value_Base
                   FROM C_Contract co
                  WHERE " + LapsedWhereSql();
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
+            // totalled outside, so the SUM never wraps the value's subquery
+            sql = "SELECT COUNT(v.Contract_Id) AS Lapsed_Count, SUM(v.Value_Base) AS Value_Lost_Base FROM ( " + sql + " ) v";
 
             IDataReader dr = null;
             try
@@ -289,14 +294,14 @@ namespace VAS.Controllers
                        co.RenewalType        AS Renewal_Type_Code,
                        co.EndDate            AS End_Date,
                        CAST(DAYSBETWEEN(co.EndDate, CURRENT_DATE) AS INTEGER) AS Days_To_End,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total_Base
                   FROM C_Contract co
                   LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                  LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                  LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + LapsedWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY co.EndDate DESC

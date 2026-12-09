@@ -253,10 +253,46 @@
 
 .vas264-pager:empty { display: none; }
 
-.vas264-pglabel {
-    font-size: 0.73rem;
+.vas264-pager {
+    gap: 0.5rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid #D9E2EB;
+}
+
+.vas264-pager .vas264-pglabel {
+    font-size: 0.8125rem;
     color: #5F7283;
 }
+
+.vas264-pager .vas264-pgctl { gap: 0.875rem; }
+
+.vas264-pager .vas264-pgnum {
+    font-size: 0.9375rem;
+    color: #5F7283;
+    white-space: nowrap;
+}
+
+.vas264-pager b {
+    font-weight: 700;
+    color: #102C3F;
+}
+
+.vas264-pager .vas264-pgbtn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    color: #0083DA;
+}
+
+    .vas264-pager .vas264-pgbtn:disabled {
+        opacity: 1;
+        color: #B8C6D2;
+    }
+
+    .vas264-pager .vas264-pgbtn svg {
+        width: 14px;
+        height: 14px;
+    }
 
 /* ── Shared modal / dialog chrome (list modal + contract detail) ────────
  * Fixed scrim + white panel on <body>, own font anchor, px chrome.

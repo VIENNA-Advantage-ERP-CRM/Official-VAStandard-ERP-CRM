@@ -43,8 +43,8 @@ namespace VAS.Controllers
     ///               AD_Ref_List/AD_Ref_List_Trl dictionary, never a hard-coded
     ///               A/M -&gt; Auto/Manual map. A drill row's detail (and its
     ///               Renew / Generate invoice actions) reuses the already-built
-    ///               VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120's Log-
     ///               activity quick action already established against VAS_126.
     ///               Read-only here; no writes.
@@ -77,6 +77,9 @@ namespace VAS.Controllers
     ///                          fixing rows showing a negative "Ends" day count for
     ///                          contracts that have not ended yet (confirmed
     ///                          DAYSBETWEEN(a,b) = a-b in this install).
+    ///   VAS         2026-12-08 Expiring value and the drill list's Value column are
+    ///                          shown without tax and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_244_ContractsExpiringWidgetController : Controller
     {
@@ -265,13 +268,15 @@ namespace VAS.Controllers
             result.CurrencyPrecision = precision;
 
             string sql = @"
-                SELECT COUNT(co.C_Contract_ID) AS Expiring_Count,
-                       SUM( CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Expiring_Value_Base
+                SELECT co.C_Contract_ID AS Contract_Id,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Value_Base
                   FROM C_Contract co
                  WHERE " + LiveExpiringWhereSql();
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
+            // totalled outside, so the SUM never wraps the value's subquery
+            sql = "SELECT COUNT(v.Contract_Id) AS Expiring_Count, SUM(v.Value_Base) AS Expiring_Value_Base FROM ( " + sql + " ) v";
 
             IDataReader dr = null;
             try
@@ -307,7 +312,7 @@ namespace VAS.Controllers
                        co.DocumentNo     AS Document_No,
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.RenewalType    AS Renewal_Type_Code,
                        co.EndDate        AS End_Date,
@@ -317,7 +322,7 @@ namespace VAS.Controllers
                   LEFT JOIN M_Product  pr  ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + LiveExpiringWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY co.EndDate ASC

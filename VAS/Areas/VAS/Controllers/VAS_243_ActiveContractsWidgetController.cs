@@ -48,6 +48,8 @@ namespace VAS.Controllers
     ///                          counted every live contract (Active + Expiring),
     ///                          disagreeing with VAS_260's stricter Active band on
     ///                          the same dashboard.
+    ///   VAS         2026-12-08 Portfolio value is shown without tax and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_243_ActiveContractsWidgetController : Controller
     {
@@ -105,7 +107,8 @@ namespace VAS.Controllers
         /// <summary>
         /// Resolves the count + base-currency value of the live contract set
         /// (kpi-active-contracts.queries.md §D): completed, not cancelled, not
-        /// yet ended. GrandTotal is converted per-row to the base currency via
+        /// yet ended. The tax-exclusive value (GrandTotal less TaxAmt and
+        /// SurchargeAmt) is converted per-row to the base currency via
         /// CurrencyConvert before summing - never a raw cross-currency SUM.
         /// </summary>
         private ActiveContractsResult GetActiveContractsData(Ctx ctx)
@@ -136,9 +139,9 @@ namespace VAS.Controllers
             }
 
             string sql = @"
-                SELECT COUNT(co.C_Contract_ID) AS Live_Count,
-                       SUM( CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Live_Value_Base
+                SELECT co.C_Contract_ID AS Contract_Id,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Value_Base
                   FROM C_Contract co
                  WHERE co.AD_Client_ID = @AD_Client_ID
                    AND co.IsActive = 'Y'
@@ -147,7 +150,9 @@ namespace VAS.Controllers
                    AND co.EndDate >= CURRENT_DATE
                    AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) > @ExpiringWindowDays";
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
+            // totalled outside, so the SUM never wraps the value's subquery
+            sql = "SELECT COUNT(v.Contract_Id) AS Live_Count, SUM(v.Value_Base) AS Live_Value_Base FROM ( " + sql + " ) v";
 
             IDataReader dr = null;
             try

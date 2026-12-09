@@ -107,14 +107,15 @@
     .vas262-skel-sub { animation: none; }
 }
 
-/* ── Body: value-ranked bars, vertically centred, never scrolls ─────────── */
+/* ── Body: value-ranked bars, from the top, never scrolls ───────────────── */
+/* VAI052 2026-12-08: the bars start under the header (were vertically centred). */
 
 .vas262-body {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-start;
     overflow: hidden;
 }
 

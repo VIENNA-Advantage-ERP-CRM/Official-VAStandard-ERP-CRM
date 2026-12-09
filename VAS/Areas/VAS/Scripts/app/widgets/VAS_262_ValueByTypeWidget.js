@@ -9,7 +9,7 @@
  *           all types. Each bar is clickable -> the "Type - <label>" contract
  *           list modal (paged @7, value-descending). Row -> the shared
  *           contract detail modal (reusing VAS_241_ContractSearchWidget's
- *           GetContract / RunRenew / RunGenerateInvoice endpoints, the same
+ *           GetContract / GetContractProcess endpoints, the same
  *           cross-widget endpoint-reuse pattern VAS_120 set with VAS_126 and
  *           VAS_244/245/246/258/259/260/261 already reused too), whose "Renew"
  *           runs the real RenewContract process, "Generate invoice" runs
@@ -47,14 +47,13 @@
  *           VAS_262_ValueByTypeWidget/GetValueByTypeDrill      (GET typeCode,offset,limit -> rows + total)
  *           VAS_262_ValueByTypeWidget/GetValueByTypeIds        (GET typeCode -> Ids[])
  *           VAS_241_ContractSearchWidget/GetContract            (GET id -> contract detail + windowId) [reused]
- *           VAS_241_ContractSearchWidget/RunRenew                (POST id -> { Success, Message })       [reused]
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice       (POST id -> { Success, Message })       [reused]
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                          | Message Key
  * ----+---------------------------------------+--------------------------------
  *  1  | Value by Active Contract Type         | VAS_262_Title
- *  2  | across ContractType                   | VAS_262_SubSuffix
+ *  2  | across contract types                 | VAS_262_SubAcross
  *  3  | No contracts.                         | VAS_262_NoTypes
  *  4  | Nothing here right now.               | VAS_262_Nothing
  *  5  | Couldn't load                         | VAS_262_LoadError
@@ -148,7 +147,7 @@
     /** Loads every message key used by this widget in ONE VIS.Msg.translate call. */
     function loadMessages() {
         var elements = [
-            'VAS_262_Title', 'VAS_262_SubSuffix', 'VAS_262_Nothing', 'VAS_262_LoadError', 'VAS_262_ListTitlePrefix',
+            'VAS_262_Title', 'VAS_262_SubAcross', 'VAS_262_Nothing', 'VAS_262_LoadError', 'VAS_262_ListTitlePrefix',
             'VAS_262_ContractsCount', 'VAS_262_ColContract', 'VAS_262_ColValue', 'VAS_262_ColEnds',
             'VAS_262_ColRenewal', 'VAS_262_ColStatus', 'VAS_262_Of', 'VAS_262_PrevPage', 'VAS_262_NextPage',
             'VAS_262_Empty', 'VAS_262_UnableToLoad', 'VAS_262_Close', 'VAS_262_OpenInBrowser',
@@ -451,7 +450,7 @@
         function renderBreakdown(data) {
             var currencyIso = data.CurrencyIso, currencySymbol = data.CurrencySymbol, currencyPrecision = data.CurrencyPrecision;
             $sub.removeClass('vas262-skel-sub').text(
-                formatMoney(data.TotalValueBase, currencyIso, currencySymbol, currencyPrecision) + ' ' + label('VAS_262_SubSuffix', 'across ContractType'))
+                formatMoney(data.TotalValueBase, currencyIso, currencySymbol, currencyPrecision) + ' ' + label('VAS_262_SubAcross', 'across contract types'))
                 .attr('title', fullMoney(data.TotalValueBase, currencyIso, currencyPrecision) || null);
 
             var types = data.Types || [];
@@ -582,7 +581,7 @@
                 '</span>' +
                 '<span class="vas262-col-r"><b' + titleAttr(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</b></span>' +
                 '<span class="vas262-col-r">' + escapeHtml(Number(row.DaysToEnd || 0) < 0 ? formatCount(-row.DaysToEnd) + label('VAS_262_DaysAgoSuffix', 'd ago') : formatCount(row.DaysToEnd) + label('VAS_262_DaysSuffix', 'd')) + '</span>' +
-                '<span><span class="vas262-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas262-dot"></span>' + escapeHtml(row.RenewalType || '') + '</span></span>' +
+                '<span>' + (row.RenewalType ? '<span class="vas262-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas262-dot"></span>' + escapeHtml(row.RenewalType) + '</span>' : '') + '</span>' +
                 '<span class="vas262-col-r"><span class="vas262-status ' + rowLifecycleClass(row.DaysToEnd) + '">' + escapeHtml(rowLifecycleStatus(row.DaysToEnd)) + '</span></span>' +
             '</div>';
         }
@@ -678,8 +677,8 @@
             $detailMsg = $detail.find('.vas262-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_262_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_262_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_262_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_262_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -872,35 +871,27 @@
             $detailBody.html(html);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_262_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_262_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadBreakdown();
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_262_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_262_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_262_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 
