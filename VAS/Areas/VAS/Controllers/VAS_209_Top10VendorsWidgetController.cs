@@ -6,6 +6,7 @@
  *                  vendor purchase orders modal and PO lines inspection.
  * Created Date   : 17 Aug 2026
  * ID Prefix      : VAS_209_
+ * VAS163 2026-12-09: role access (MRole) on the vendor ranking, vendor PO list, PO header and PO lines.
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -90,6 +91,7 @@ namespace VIS.Controllers
                           AND o.DocStatus <> 'VO'
                           AND o.DateOrdered >= @MonthStart
                           AND o.DateOrdered < @MonthEnd
+                          " + OrderAccessFilter(ctx, "o") + @"
                         GROUP BY
                             o.C_Order_ID,
                             o.C_BPartner_ID,
@@ -342,6 +344,7 @@ namespace VIS.Controllers
                       AND o.C_BPartner_ID = @VendorID
                       AND o.DateOrdered >= @MonthStart
                       AND o.DateOrdered < @MonthEnd
+                      " + OrderAccessFilter(ctx, "o") + @"
                     GROUP BY
                         o.C_Order_ID,
                         o.DocumentNo,
@@ -544,7 +547,8 @@ namespace VIS.Controllers
                     LEFT JOIN AD_User usr ON usr.AD_User_ID = o.CreatedBy
                     LEFT JOIN C_Currency cur ON cur.C_Currency_ID = o.C_Currency_ID
                     WHERE o.C_Order_ID = @OrderID
-                      AND o.AD_Client_ID = @ClientID";
+                      AND o.AD_Client_ID = @ClientID
+                      " + OrderAccessFilter(ctx, "o");
 
                 SqlParameter[] orderParams = new SqlParameter[]
                 {
@@ -632,6 +636,7 @@ namespace VIS.Controllers
                     LEFT JOIN M_AttributeSetInstance asi ON asi.M_AttributeSetInstance_ID = ol.M_AttributeSetInstance_ID
                     WHERE ol.C_Order_ID = @OrderID
                       AND ol.IsActive = 'Y'
+                      " + OrderAccessFilter(ctx, "o") + @"
                     ORDER BY ol.Line ASC, ol.C_OrderLine_ID ASC";
 
                 List<object> linesList = new List<object>();
@@ -763,6 +768,23 @@ namespace VIS.Controllers
         }
 
         #region Helpers
+
+        /// <summary>
+        /// VAS163 2026-12-09: role access on the purchase orders. The widget queries group and use scalar
+        /// sub-selects, which AccessSqlParser does not always parse, so the access predicates are applied to a
+        /// plain C_Order sub-query (same pattern as VAS_211) and the order is kept only when it is in it.
+        /// The client id is an int from the context, inlined so no bind name is used twice (ORA-01008).
+        /// </summary>
+        /// <param name="ctx">Login context.</param>
+        /// <param name="o">Alias of C_Order in the calling query.</param>
+        /// <returns>" AND o.C_Order_ID IN (...)" predicate.</returns>
+        private static string OrderAccessFilter(Ctx ctx, string o)
+        {
+            string accessSql = MRole.GetDefault(ctx).AddAccessSQL(
+                "SELECT accessOrd.C_Order_ID FROM C_Order accessOrd WHERE accessOrd.AD_Client_ID = " + ctx.GetAD_Client_ID(),
+                "accessOrd", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            return "AND " + o + ".C_Order_ID IN (" + accessSql + ")";
+        }
 
         /// <summary>
         /// PO line amount without taxes. When the order is tax-inclusive (C_Order.IsTaxIncluded - the order's own

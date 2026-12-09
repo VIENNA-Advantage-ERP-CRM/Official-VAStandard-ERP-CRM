@@ -74,6 +74,8 @@ namespace VAS.Controllers
     ///   VAS163      2026-11-20 Sr 254 dispatch value / SO value / line amounts WITHOUT tax;
     ///                          Sr 255 mix, share and Dispatch value card in the base currency;
     ///                          Sr 248-253 SO lines: charge name, item-only qty/status, line UOM.
+    ///   VAS163      2026-12-09 Dispatch value / SO value / line amounts use the Sales Order window's
+    ///                          Sub Total rule (order IsTaxIncluded; line tax and surcharge taken off).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_282_DeliveryModeWidgetController : Controller
@@ -207,29 +209,38 @@ namespace VAS.Controllers
         // PostgreSQL quotient inside System.Decimal.
         // The tax-inclusive test is made once per shipment on its order (io.C_Order_ID), outside the
         // SUM, so no scalar sub-select sits inside an aggregate.
+        // VAS163 2026-12-09: one "value without tax" rule for the SO dashboard - the Sales Order window's
+        // Sub Total (as VAS_268 / VAS_281). Each shipped line is valued at its order line's ex-tax amount
+        // pro rata to the shipped quantity: MovementQty x (LineNetAmt - (TaxAmt + SurchargeAmt when the
+        // order's own IsTaxIncluded = Y)) / QtyOrdered (both base UOM). Before, the tax was taken out with
+        // the line's tax rate from PriceActual and tax-inclusive was guessed from the C_OrderTax totals,
+        // so the surcharge stayed in. A fully shipped order now equals its SO value (Sub Total).
         private const string DispatchValueSubquery = @"
-            (CASE WHEN (SELECT 2 * (COALESCE(so.GrandTotal, 0) - COALESCE(so.TotalLines, 0)) FROM C_Order so WHERE so.C_Order_ID = io.C_Order_ID)
-                       < (SELECT COALESCE(SUM(COALESCE(sot.TaxAmt, 0)), 0) FROM C_OrderTax sot WHERE sot.C_Order_ID = io.C_Order_ID AND sot.IsActive = 'Y')
-                  THEN (SELECT COALESCE(ROUND(SUM(iol.MovementQty * COALESCE(ol.PriceActual, 0) * 100 / (100 + COALESCE(t.Rate, 0))), 6), 0)
+            (CASE WHEN (SELECT COALESCE(so.IsTaxIncluded, 'N') FROM C_Order so WHERE so.C_Order_ID = io.C_Order_ID) = 'Y'
+                  THEN (SELECT COALESCE(ROUND(SUM(CASE WHEN COALESCE(ol.QtyOrdered, 0) <> 0
+                                   THEN iol.MovementQty * (COALESCE(ol.LineNetAmt, 0) - COALESCE(ol.TaxAmt, 0) - COALESCE(ol.SurchargeAmt, 0)) / ol.QtyOrdered
+                                   ELSE 0 END), 6), 0)
                           FROM M_InOutLine iol
-                          JOIN C_OrderLine ol ON ol.C_OrderLine_ID = iol.C_OrderLine_ID
-                          LEFT JOIN C_Tax t ON t.C_Tax_ID = ol.C_Tax_ID
+                          INNER JOIN C_OrderLine ol ON ( ol.C_OrderLine_ID = iol.C_OrderLine_ID )
                          WHERE iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')
-                  ELSE (SELECT COALESCE(ROUND(SUM(iol.MovementQty * COALESCE(ol.PriceActual, 0)), 6), 0)
+                  ELSE (SELECT COALESCE(ROUND(SUM(CASE WHEN COALESCE(ol.QtyOrdered, 0) <> 0
+                                   THEN iol.MovementQty * COALESCE(ol.LineNetAmt, 0) / ol.QtyOrdered
+                                   ELSE 0 END), 6), 0)
                           FROM M_InOutLine iol
-                          JOIN C_OrderLine ol ON ol.C_OrderLine_ID = iol.C_OrderLine_ID
+                          INNER JOIN C_OrderLine ol ON ( ol.C_OrderLine_ID = iol.C_OrderLine_ID )
                          WHERE iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')
              END)";
 
-        // VAS163 2026-11-20: Sr 254 order tax-inclusive / ex-tax order value (alias "o"), as VAS_271 / VAS_286.
-        private const string TaxIncludedSql =
-            "(CASE WHEN 2 * (COALESCE(o.GrandTotal, 0) - COALESCE(o.TotalLines, 0)) < " +
-            "(SELECT COALESCE(SUM(COALESCE(ott.TaxAmt, 0)), 0) FROM C_OrderTax ott WHERE ott.C_Order_ID = o.C_Order_ID AND ott.IsActive = 'Y') " +
-            "THEN 'Y' ELSE 'N' END)";
+        // VAS163 2026-11-20: Sr 254 order tax-inclusive / ex-tax order value (alias "o").
+        // VAS163 2026-12-09: the Sales Order window's Sub Total rule (as VAS_268 / VAS_281):
+        // tax-included = the order's own IsTaxIncluded flag; then SUM(LineNetAmt - TaxAmt - SurchargeAmt)
+        // over the active lines, else TotalLines (the C_OrderTax derivation missed the surcharge).
+        private const string TaxIncludedSql = "COALESCE(o.IsTaxIncluded, 'N')";
 
         private const string OrderValueExclTaxSql =
             "CASE WHEN " + TaxIncludedSql + " = 'Y' " +
-            "THEN COALESCE(o.TotalLines, 0) - (SELECT COALESCE(SUM(COALESCE(ot.TaxAmt, 0)), 0) FROM C_OrderTax ot WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y') " +
+            "THEN (SELECT COALESCE(SUM(COALESCE(olx.LineNetAmt, 0) - COALESCE(olx.TaxAmt, 0) - COALESCE(olx.SurchargeAmt, 0)), 0) " +
+            "FROM C_OrderLine olx WHERE olx.C_Order_ID = o.C_Order_ID AND olx.IsActive = 'Y') " +
             "ELSE COALESCE(o.TotalLines, 0) END";
 
         /// <summary>
@@ -632,6 +643,7 @@ namespace VAS.Controllers
                        ol.PriceEntered AS Price_Entered,
                        ol.LineNetAmt AS Line_Net_Amt,
                        ol.TaxAmt AS Line_Tax_Amt,
+                       ol.SurchargeAmt AS Line_Surcharge_Amt,
                        ol.C_Tax_ID AS Line_Tax_Id,
                        tx.Rate AS Tax_Rate,
                        ol.M_AttributeSetInstance_ID AS Asi_Id,
@@ -654,8 +666,6 @@ namespace VAS.Controllers
                    AND ol.IsActive = 'Y'
                  ORDER BY ol.Line ASC
                  OFFSET 0 ROWS FETCH NEXT @Max_Line_Rows ROWS ONLY";
-
-            Dictionary<int, decimal> netRatioByTax = taxIncluded ? GetOrderTaxNetRatios(orderId) : new Dictionary<int, decimal>();
 
             IDataReader dr = null;
             try
@@ -690,24 +700,17 @@ namespace VAS.Controllers
                     if (string.IsNullOrEmpty(productName)) { productName = Util.GetValueOfString(dr["Charge_Name"]); }
                     if (string.IsNullOrEmpty(productName)) { productName = Util.GetValueOfString(dr["Description"]); }
 
-                    // VAS163 2026-11-20: Sr 254 line amount without tax (as VAS_271): on a tax-inclusive order
-                    // LineNetAmt is scaled by its tax's net ratio from C_OrderTax, else line TaxAmt / rate is taken off.
+                    // VAS163 2026-11-20: Sr 254 line amount without tax.
+                    // VAS163 2026-12-09: the Sales Order window's Sub Total rule (as VAS_281):
+                    // LineNetAmt - (line TaxAmt + SurchargeAmt) on a tax-included order, else LineNetAmt,
+                    // so the lines add up to the header SO value (was a C_OrderTax net/gross ratio).
                     decimal lineGross = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"]);
                     decimal lineAmt = lineGross;
-                    int lineTaxId = dr["Line_Tax_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Line_Tax_Id"]);
-                    if (taxIncluded && netRatioByTax.ContainsKey(lineTaxId))
-                    {
-                        lineAmt = Math.Round(lineGross * netRatioByTax[lineTaxId], stdPrecision, MidpointRounding.AwayFromZero);
-                    }
-                    else if (taxIncluded)
+                    if (taxIncluded)
                     {
                         decimal lineTax = dr["Line_Tax_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Tax_Amt"]);
-                        decimal taxRate = dr["Tax_Rate"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Tax_Rate"]);
-                        if (lineTax == 0m && taxRate > 0m)
-                        {
-                            lineTax = Math.Round(lineGross * taxRate / (100m + taxRate), stdPrecision, MidpointRounding.AwayFromZero);
-                        }
-                        lineAmt = lineGross - lineTax;
+                        decimal lineSurcharge = dr["Line_Surcharge_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Surcharge_Amt"]);
+                        lineAmt = lineGross - lineTax - lineSurcharge;
                     }
 
                     // Rate per selected UOM (PriceEntered, fallback PriceActual), restated without tax with the same proportion.
@@ -928,61 +931,6 @@ namespace VAS.Controllers
                 Log.Log(Level.WARNING, "VAS_282_DeliveryModeWidget.GetBaseCurrencyId", ex);
                 return 0;
             }
-        }
-
-        /// <summary>
-        /// VAS163 2026-11-20: Sr 254 (copied from VAS_271). Tax-inclusive order only: per C_Tax_ID,
-        /// the share of the lines' gross (SUM(LineNetAmt)) that is NOT tax, from the order's own tax
-        /// summary (C_OrderTax.TaxAmt). A tax without a plausible summary row is left out and the
-        /// caller falls back to the line's own TaxAmt / rate.
-        /// </summary>
-        /// <param name="orderId">C_Order_ID.</param>
-        /// <returns>C_Tax_ID -> net ratio.</returns>
-        private static Dictionary<int, decimal> GetOrderTaxNetRatios(int orderId)
-        {
-            Dictionary<int, decimal> ratios = new Dictionary<int, decimal>();
-            try
-            {
-                Dictionary<int, decimal> grossByTax = new Dictionary<int, decimal>();
-                DataSet grossDs = DB.ExecuteDataset(@"
-                    SELECT ol.C_Tax_ID AS Tax_Id, COALESCE(SUM(ol.LineNetAmt), 0) AS Gross
-                      FROM C_OrderLine ol
-                     WHERE ol.C_Order_ID = @Order_Id
-                       AND ol.IsActive = 'Y'
-                     GROUP BY ol.C_Tax_ID", new[] { new SqlParameter("@Order_Id", orderId) }, null);
-                if (grossDs != null && grossDs.Tables.Count > 0)
-                {
-                    foreach (DataRow row in grossDs.Tables[0].Rows)
-                    {
-                        grossByTax[Util.GetValueOfInt(row["Tax_Id"])] = Util.GetValueOfDecimal(row["Gross"]);
-                    }
-                }
-
-                DataSet taxDs = DB.ExecuteDataset(@"
-                    SELECT ot.C_Tax_ID AS Tax_Id, COALESCE(SUM(ot.TaxAmt), 0) AS Tax_Amt
-                      FROM C_OrderTax ot
-                     WHERE ot.C_Order_ID = @Order_Id
-                       AND ot.IsActive = 'Y'
-                     GROUP BY ot.C_Tax_ID", new[] { new SqlParameter("@Order_Id", orderId) }, null);
-                if (taxDs != null && taxDs.Tables.Count > 0)
-                {
-                    foreach (DataRow row in taxDs.Tables[0].Rows)
-                    {
-                        int taxId = Util.GetValueOfInt(row["Tax_Id"]);
-                        decimal taxAmt = Util.GetValueOfDecimal(row["Tax_Amt"]);
-                        decimal gross;
-                        if (grossByTax.TryGetValue(taxId, out gross) && gross > 0m && taxAmt >= 0m && taxAmt < gross)
-                        {
-                            ratios[taxId] = (gross - taxAmt) / gross;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Log(Level.SEVERE, "VAS_282_DeliveryModeWidget.GetOrderTaxNetRatios", ex);
-            }
-            return ratios;
         }
 
         /// <summary>VAS163 2026-11-10: base (accounting-schema) currency carried by the widget's first payload.</summary>

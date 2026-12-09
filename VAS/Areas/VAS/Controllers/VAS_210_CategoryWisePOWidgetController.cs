@@ -6,6 +6,7 @@
  *                  and PO line items drill-down.
  * Created Date   : 17 Aug 2026
  * Created by     : Builder Agent 8 (AI-Dev)
+ * VAS163 2026-12-09: role access (MRole) on the category values, category PO list, PO header and PO lines.
  ***********************************************************/
 using CoreLibrary.DataBase;
 using Newtonsoft.Json;
@@ -95,6 +96,7 @@ namespace VAS.Areas.VAS.Controllers
                       AND o.DocStatus <> 'VO'
                       AND o.DateOrdered >= " + ToSqlDate(monthStart) + @"
                       AND o.DateOrdered < " + ToSqlDate(monthEndExclusive) + @"
+                      " + OrderAccessFilter(ctx, "o") + @"
                     GROUP BY
                         o.C_Order_ID,
                         o.C_BPartner_ID,
@@ -389,6 +391,7 @@ namespace VAS.Areas.VAS.Controllers
                       AND o.DateOrdered >= " + ToSqlDate(monthStart) + @"
                       AND o.DateOrdered < " + ToSqlDate(monthEndExclusive) + @"
                       " + catCondition + @"
+                      " + OrderAccessFilter(ctx, "o") + @"
                     GROUP BY
                         o.C_Order_ID,
                         o.DocumentNo,
@@ -584,6 +587,7 @@ namespace VAS.Areas.VAS.Controllers
                     WHERE o.C_Order_ID = " + orderId + @"
                       AND o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
+                      " + OrderAccessFilter(ctx, "o") + @"
                     GROUP BY
                         o.C_Order_ID,
                         o.DocumentNo,
@@ -683,6 +687,7 @@ namespace VAS.Areas.VAS.Controllers
                     LEFT JOIN C_Currency dcur ON (dcur.C_Currency_ID = o.C_Currency_ID)
                     WHERE ol.C_Order_ID = " + orderId + @"
                       AND ol.IsActive = 'Y'
+                      " + OrderAccessFilter(ctx, "o") + @"
                     ORDER BY ol.Line, ol.C_OrderLine_ID";
 
                 List<POLineRecord> lines = new List<POLineRecord>();
@@ -867,6 +872,22 @@ namespace VAS.Areas.VAS.Controllers
             }
 
             return amount;
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-09: role access on the purchase orders. The widget queries group and use scalar
+        /// sub-selects, which AccessSqlParser does not always parse, so the access predicates are applied to a
+        /// plain C_Order sub-query (same pattern as VAS_211) and the order is kept only when it is in it.
+        /// </summary>
+        /// <param name="ctx">Login context.</param>
+        /// <param name="o">Alias of C_Order in the calling query.</param>
+        /// <returns>"AND o.C_Order_ID IN (...)" predicate.</returns>
+        private static string OrderAccessFilter(Ctx ctx, string o)
+        {
+            string accessSql = MRole.GetDefault(ctx).AddAccessSQL(
+                "SELECT accessOrd.C_Order_ID FROM C_Order accessOrd WHERE accessOrd.AD_Client_ID = " + ctx.GetAD_Client_ID(),
+                "accessOrd", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            return "AND " + o + ".C_Order_ID IN (" + accessSql + ")";
         }
 
         /// <summary>

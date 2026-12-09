@@ -377,6 +377,12 @@
 ///                        and the cast failed, which also switched the lookup off for
 ///                        every order until restart. The value is now read as it is
 ///                        and parsed in code before the blanket is looked up by id.
+///   VAS163   2026-12-09  Invoiced card added invoice amounts of different
+///                        currencies. LoadInvoices now converts each invoice's
+///                        ex-tax subtotal into the ORDER's currency (the currency
+///                        every other card of the panel shows) with CURRENCYCONVERT
+///                        on the invoice's DateAcct and conversion type before the
+///                        panel sums it.
 /// </summary>
 
 using System;
@@ -1882,8 +1888,23 @@ namespace VASLogic.Models
                                      FROM C_InvoiceTax it
                                     WHERE it.C_Invoice_ID = inv.C_Invoice_ID
                                       AND it.IsActive     = 'Y') AS InvoiceTaxAmt,
+                                  -- VAS163 2026-12-09: the ex-tax subtotal converted into the ORDER's currency
+                                  -- (the currency of every other card) on the invoice's DateAcct, so invoices in
+                                  -- another currency are not added unconverted. NULL when no rate is defined.
+                                  CURRENCYCONVERT(COALESCE(inv.TotalLines, 0)
+                                      - CASE WHEN COALESCE(inv.IsTaxIncluded, 'N') = 'Y'
+                                             THEN (SELECT COALESCE(SUM(ct.TaxAmt), 0)
+                                                     FROM C_InvoiceTax ct
+                                                    WHERE ct.C_Invoice_ID = inv.C_Invoice_ID
+                                                      AND ct.IsActive     = 'Y')
+                                             ELSE 0 END,
+                                      inv.C_Currency_ID, o.C_Currency_ID, inv.DateAcct,
+                                      inv.C_ConversionType_ID, inv.AD_Client_ID, inv.AD_Org_ID) AS SubTotalConverted,
+                                  inv.C_Currency_ID AS InvoiceCurrency_ID,
+                                  o.C_Currency_ID   AS OrderCurrency_ID,
                                   inv.IsPaid
                                 FROM C_Invoice inv
+                                INNER JOIN C_Order o ON (o.C_Order_ID = inv.C_Order_ID)
                                 WHERE inv.C_Order_ID = @C_Order_ID
                                   AND inv.IsActive   = 'Y'
                                   AND inv.IsSOTrx    = 'Y'
@@ -1911,7 +1932,22 @@ namespace VASLogic.Models
                     // VAS163 2026-12-03: Invoiced card shows the amount excluding taxes.
                     if (Util.GetValueOfString(r["IsTaxIncluded"]) == "Y")
                         iv.SubTotal -= Util.GetValueOfDecimal(r["InvoiceTaxAmt"]);
-                    iv.IsPaid      =Util.GetValueOfString(r["IsPaid"]) == "Y";
+                    // VAS163 2026-12-09: the card sums SubTotal against the order's TotalLines, so it
+                    // carries the amount converted into the order's currency. An invoice in another
+                    // currency with no conversion rate is left out (0) and logged rather than added
+                    // unconverted.
+                    if (Util.GetValueOfInt(r["InvoiceCurrency_ID"]) != Util.GetValueOfInt(r["OrderCurrency_ID"]))
+                    {
+                        if (r["SubTotalConverted"] == DBNull.Value)
+                        {
+                            _log.Warning("LoadInvoices: no conversion rate for invoice " + iv.DocumentNo
+                                + " (C_Invoice_ID=" + iv.C_Invoice_ID + ") into the order currency.");
+                            iv.SubTotal = 0;
+                        }
+                        else
+                            iv.SubTotal = Util.GetValueOfDecimal(r["SubTotalConverted"]);
+                    }
+                    iv.IsPaid     =Util.GetValueOfString(r["IsPaid"]) == "Y";
                     iv.CompletedDate = CompletedOn(stamps, iv.C_Invoice_ID, iv.DocStatus,
                                                    Stamp(r["Updated"]));
                     rows.Add(iv);
@@ -3581,7 +3617,8 @@ namespace VASLogic.Models
             /// The Invoiced stage reports the LATEST of these.</summary>
             public DateTime? CompletedDate { get; set; }
             public decimal  GrandTotal   { get; set; }
-            /// <summary>C_Invoice.TotalLines - the invoice subtotal, before tax.</summary>
+            /// <summary>C_Invoice.TotalLines - the invoice subtotal, before tax, in the
+            /// ORDER's currency (converted on DateAcct; VAS163 2026-12-09).</summary>
             public decimal  SubTotal     { get; set; }
             public bool     IsPaid       { get; set; }
         }

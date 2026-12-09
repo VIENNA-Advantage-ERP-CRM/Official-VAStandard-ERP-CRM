@@ -21,6 +21,9 @@
  *                  PRC / PAQ): header flag IsBlanketPriceFixed locks a saved line's
  *                  price on the client, and a refused save reads "The price can't be
  *                  changed..." instead of the bare "[PriceCantChange]".
+ *   VAS163         09-Dec-2026 Order-line lookups (Blanket Order Line) list each line as the
+ *                  window's dropdown does: "<order no> - <date ordered>_<product>_<line no>"
+ *                  (same as VAS_304).
  ******************************************************/
 
 using System;
@@ -676,15 +679,23 @@ namespace VASLogic.Models.VAS_303
         /// <summary>
         /// Display expression for a lookup that points at C_OrderLine (blanket order line,
         /// quotation line). C_OrderLine has no identifier column, so the generic builder
-        /// would fall back to showing the raw id — name the line by its document instead:
-        /// "&lt;order DocumentNo&gt; - &lt;line no&gt;".
+        /// would fall back to showing the raw id — name the line as the window does:
+        /// "&lt;order DocumentNo&gt; - &lt;date ordered&gt;_&lt;product&gt;_&lt;line no&gt;".
         /// </summary>
         private string OrderLineDisplayExpr()
         {
-            const string docNo = "(SELECT o.DocumentNo FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
-            if (DB.IsPostgreSQL() || DB.IsOracle())
-                return docNo + " || ' - ' || {a}.Line";
-            return "CONCAT(" + docNo + ", ' - ', {a}.Line)";
+            // VAS163 2026-12-09: same as VAS_304 (2026-12-08) - the text the window's own Blanket Order Line dropdown
+            // shows (the framework's C_OrderLine identifier): "<order no> - <date ordered yyyy-MM-dd>_<product name>_<line no>".
+            // On PostgreSQL each part is COALESCEd, so a NULL part (a charge line has no product) leaves it empty
+            // instead of blanking the whole text; Oracle's || already skips a NULL, and COALESCE there would mix
+            // NVARCHAR names with a VARCHAR '' (ORA-12704).
+            const string order = "(SELECT o.DocumentNo || ' - ' || TO_CHAR(o.DateOrdered, 'YYYY-MM-DD') FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
+            const string product = "(SELECT p.Name FROM M_Product p WHERE p.M_Product_ID = {a}.M_Product_ID)";
+            if (DB.IsOracle())
+                return order + " || '_' || " + product + " || '_' || TO_CHAR({a}.Line)";
+            if (DB.IsPostgreSQL())
+                return "COALESCE(" + order + ", '') || '_' || COALESCE(" + product + ", '') || '_' || COALESCE(CAST({a}.Line AS VARCHAR(20)), '')";
+            return "CONCAT(COALESCE(" + order + ", ''), '_', COALESCE(" + product + ", ''), '_', COALESCE(CAST({a}.Line AS VARCHAR(20)), ''))";
         }
 
         private Dictionary<string, RefLookupDef> _refDefByColumn;

@@ -34,6 +34,11 @@ namespace VAS.Controllers
     /// Widget number 147.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-22 Created
+    ///   VAS163      2026-12-09 Drill-down total added DO values of different currencies. Each DO's
+    ///                          value is now also converted to the base currency (accounting schema 1)
+    ///                          per DO before summing, like VAS_143 / VAS_145 / VAS_154; the total is
+    ///                          shown in the base currency. DO values are without tax (Sales Order window's
+    ///                          Sub Total rule, as VAS_282).
     /// </summary>
     public class VAS_147_DeliveryStatusMixWidgetController : Controller
     {
@@ -139,7 +144,8 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Drill-down: the Delivery Orders for one rep in a given period, each
-        /// with a computed value (sum of line MovementQty * C_OrderLine.PriceActual).
+        /// with a computed value without tax (VAS163 2026-12-09: shipped qty x order line amount without
+        /// tax and surcharge / ordered qty; was MovementQty * C_OrderLine.PriceActual).
         /// </summary>
         /// <param name="repId">SalesRep_ID; 0 means the unassigned (null rep) bucket.</param>
         /// <param name="month">1-12.</param>
@@ -169,6 +175,7 @@ namespace VAS.Controllers
             string sql = @"
                 SELECT io.DocumentNo, bp.Name AS Customer_Name, io.MovementDate, io.DocStatus,
                     COALESCE(__DO_VALUE__, 0) AS DO_Value,
+                    COALESCE(__DO_BASE_VALUE__, 0) AS DO_Base_Value,
                     __DO_CURRENCY__ AS Currency_Id
                 FROM M_InOut io
                 LEFT JOIN C_BPartner bp ON bp.C_BPartner_ID = io.C_BPartner_ID
@@ -182,13 +189,38 @@ namespace VAS.Controllers
 
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-12-09: a DO line is valued without tax by the Sales Order window's Sub Total rule, as
+            // VAS_282's dispatch value: shipped qty x (order line amount - tax - surcharge when the SO's prices
+            // include tax) / ordered qty. MovementQty * PriceActual kept the tax and surcharge in on such orders.
+            string lineAmt = "(iol.MovementQty * (COALESCE(ol.LineNetAmt, 0) - CASE WHEN COALESCE(so.IsTaxIncluded, 'N') = 'Y' " +
+                "THEN COALESCE(ol.TaxAmt, 0) + COALESCE(ol.SurchargeAmt, 0) ELSE 0 END) / NULLIF(ol.QtyOrdered, 0))";
             sql = sql.Replace("__DO_VALUE__", @"(
-                     SELECT SUM(iol.MovementQty * COALESCE(ol.PriceActual, 0))
+                     SELECT SUM(" + lineAmt + @")
                      FROM M_InOutLine iol
-                     LEFT JOIN C_OrderLine ol ON ol.C_OrderLine_ID = iol.C_OrderLine_ID
+                     LEFT OUTER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
+                     LEFT OUTER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
                      WHERE iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')");
             // VAS163 2026-11-12: the linked order's currency, injected after AddAccessSQL like the value.
             sql = sql.Replace("__DO_CURRENCY__", @"(SELECT o.C_Currency_ID FROM C_Order o WHERE o.C_Order_ID = io.C_Order_ID)");
+            // VAS163 2026-12-09: the same value converted per DO line from its sales order's currency to the
+            // base currency (accounting schema 1; the session currency when the tenant has none) with the SO's
+            // conversion type and COALESCE(DateAcct, DateOrdered), as VAS_145 / VAS_154 do. A missing rate
+            // gives 0. The modal total sums this, so it never adds amounts of different currencies.
+            int baseCurrencyId = 0;
+            try { baseCurrencyId = GetBaseCurrencyId(ctx); }
+            catch (Exception) { baseCurrencyId = 0; } // falls back to the session currency below, no HTTP 500
+            if (baseCurrencyId <= 0) { baseCurrencyId = ctx.GetContextAsInt("$C_Currency_ID"); }
+            string baseAmt = baseCurrencyId > 0
+                ? "(CASE WHEN so.C_Currency_ID = " + baseCurrencyId + " THEN " + lineAmt + " " +
+                  "ELSE COALESCE(currencyConvert(" + lineAmt + ", so.C_Currency_ID, " + baseCurrencyId + ", " +
+                  "COALESCE(so.DateAcct, so.DateOrdered), so.C_ConversionType_ID, so.AD_Client_ID, so.AD_Org_ID), 0) END)"
+                : lineAmt;
+            sql = sql.Replace("__DO_BASE_VALUE__", @"(
+                     SELECT SUM(" + baseAmt + @")
+                     FROM M_InOutLine iol
+                     LEFT OUTER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = iol.C_OrderLine_ID)
+                     LEFT OUTER JOIN C_Order so ON (so.C_Order_ID = ol.C_Order_ID)
+                     WHERE iol.M_InOut_ID = io.M_InOut_ID AND iol.IsActive = 'Y')");
 
             sql += " ORDER BY io.MovementDate DESC, io.DocumentNo DESC";
 
@@ -207,7 +239,8 @@ namespace VAS.Controllers
                 while (dr != null && dr.Read())
                 {
                     decimal value = Util.GetValueOfDecimal(dr["DO_Value"]);
-                    totalValue += value;
+                    // VAS163 2026-12-09: the total sums the base-currency value, not the order-currency one.
+                    totalValue += Util.GetValueOfDecimal(dr["DO_Base_Value"]);
                     DateTime? d = Util.GetValueOfDateTime(dr["MovementDate"]);
                     int curId = Util.GetValueOfInt(dr["Currency_Id"]);
                     if (!curCache.ContainsKey(curId)) { curCache[curId] = LookupCurrency(curId); }
@@ -234,19 +267,35 @@ namespace VAS.Controllers
                 if (dr != null) { dr.Close(); dr.Dispose(); }
             }
 
-            return Ok(new { rows = rows, totalValue = totalValue, currency = GetCurrencyInfo(ctx) });
+            // VAS163 2026-12-09: currency = the base currency totalValue is in.
+            return Ok(new { rows = rows, totalValue = totalValue, currency = GetCurrencyInfo(baseCurrencyId) });
         }
 
         /// <summary>
-        /// The system currency (the session's base currency, $C_Currency_ID) as
-        /// ISO code + symbol, so the modal shows amounts in the tenant's real
+        /// The currency of the modal total (the base currency) as ISO code +
+        /// symbol + precision, so the modal shows amounts in the tenant's real
         /// currency instead of a hardcoded rupee. Returns empties if unavailable.
         /// </summary>
-        private object GetCurrencyInfo(Ctx ctx)
+        /// <param name="currencyId">VAS163 2026-12-09: base currency (accounting schema 1, else session currency).</param>
+        private object GetCurrencyInfo(int currencyId)
         {
             // VAS163 2026-11-12: StdPrecision sent too (the modal showed 0 decimals).
-            object[] cur = LookupCurrency(ctx.GetContextAsInt("$C_Currency_ID"));
+            object[] cur = LookupCurrency(currencyId);
             return new { iso = (string)cur[0], symbol = (string)cur[1], precision = (int)cur[2] };
+        }
+
+        /// <summary>VAS163 2026-12-09: base currency = currency of the tenant's accounting schema 1 (as VAS_145).</summary>
+        /// <param name="ctx">Context.</param>
+        /// <returns>C_Currency_ID or 0.</returns>
+        private static int GetBaseCurrencyId(Ctx ctx)
+        {
+            if (ctx == null) { return 0; }
+            return Util.GetValueOfInt(DB.ExecuteScalar(@"
+                SELECT cs.C_Currency_ID
+                  FROM AD_ClientInfo ci
+                 INNER JOIN C_AcctSchema cs ON (cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID)
+                 WHERE ci.AD_Client_ID = @AD_Client_ID",
+                new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) }, null));
         }
 
         /// <summary>VAS163 2026-11-12: { ISO_Code, CurSymbol, StdPrecision } of a currency; empties / 2 if unavailable.</summary>
