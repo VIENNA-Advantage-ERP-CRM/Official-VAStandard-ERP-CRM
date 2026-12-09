@@ -75,6 +75,7 @@ namespace VAS.Controllers
     ///   Read-only here; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-14 Created
+    ///   VAS163      2026-12-09 Value quoted / converted use the Sales Order window's Sub Total rule
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_276_QuotationConversionWidgetController : Controller
@@ -176,15 +177,17 @@ namespace VAS.Controllers
         // tax is inside TotalLines when GrandTotal is not raised by it), not from the order /
         // price-list flags, which disagree with the stored amounts on several documents (e.g.
         // SO 50209: order N, price list Y, tax added on top). Same rule as VAS_270/271/273/274.
-        private const string QuoteTaxIncludedSql =
-            "(CASE WHEN 2 * (COALESCE(q.GrandTotal, 0) - COALESCE(q.TotalLines, 0)) < " +
-            "(SELECT COALESCE(SUM(COALESCE(ott.TaxAmt, 0)), 0) FROM C_OrderTax ott WHERE ott.C_Order_ID = q.C_Order_ID AND ott.IsActive = 'Y') " +
-            "THEN 'Y' ELSE 'N' END)";
+        // VAS163 2026-12-09: one "value without tax" rule for the SO dashboard - the Sales Order
+        // window's Sub Total (as VAS_268 / VAS_281): tax-included = the quotation's own IsTaxIncluded
+        // flag; on such a quotation SUM(LineNetAmt - TaxAmt - SurchargeAmt) over its active lines,
+        // else TotalLines. The C_OrderTax derivation used before missed the surcharge.
+        private const string QuoteTaxIncludedSql = "COALESCE(q.IsTaxIncluded, 'N')";
 
         private const string QuotedValueBaseSql =
             "COALESCE(CurrencyConvert(" +
             "CASE WHEN " + QuoteTaxIncludedSql + " = 'Y' " +
-            "THEN COALESCE(q.TotalLines, 0) - (SELECT COALESCE(SUM(COALESCE(ot.TaxAmt, 0)), 0) FROM C_OrderTax ot WHERE ot.C_Order_ID = q.C_Order_ID AND ot.IsActive = 'Y') " +
+            "THEN (SELECT COALESCE(SUM(COALESCE(olx.LineNetAmt, 0) - COALESCE(olx.TaxAmt, 0) - COALESCE(olx.SurchargeAmt, 0)), 0) " +
+            "FROM C_OrderLine olx WHERE olx.C_Order_ID = q.C_Order_ID AND olx.IsActive = 'Y') " +
             "ELSE COALESCE(q.TotalLines, 0) END" +
             ", q.C_Currency_ID, @Base_Currency_ID, COALESCE(q.DateAcct, q.DateOrdered), q.C_ConversionType_ID, q.AD_Client_ID, q.AD_Org_ID), 0)";
 
@@ -200,13 +203,12 @@ namespace VAS.Controllers
         /// On a tax-inclusive quotation the line's share of its tax's C_OrderTax.TaxAmt (by gross
         /// proportion) is taken off. Binds @Base_Currency_ID.
         /// </summary>
+        // VAS163 2026-12-09: line ex-tax = LineNetAmt - (line TaxAmt + SurchargeAmt when the quotation
+        // is tax-included), the Sales Order window's Sub Total rule, instead of a pro-rata C_OrderTax share.
         private const string ConvertedQuoteValueBaseSql =
             "COALESCE(CurrencyConvert(" +
-            "ROUND(CASE WHEN COALESCE(ql.QtyEntered, 0) <> 0 THEN (CASE WHEN bq1.Tax_Included = 'Y' " +
-            "THEN COALESCE(ql.LineNetAmt, 0) - COALESCE(ROUND(COALESCE(ql.LineNetAmt, 0) * " +
-            "(SELECT SUM(COALESCE(ot.TaxAmt, 0)) FROM C_OrderTax ot WHERE ot.C_Order_ID = ql.C_Order_ID AND ot.C_Tax_ID = ql.C_Tax_ID AND ot.IsActive = 'Y') / " +
-            "NULLIF((SELECT SUM(COALESCE(ol2.LineNetAmt, 0)) FROM C_OrderLine ol2 WHERE ol2.C_Order_ID = ql.C_Order_ID AND ol2.C_Tax_ID = ql.C_Tax_ID AND ol2.IsActive = 'Y'), 0), 6), 0) " +
-            "ELSE COALESCE(ql.LineNetAmt, 0) END) " +
+            "ROUND(CASE WHEN COALESCE(ql.QtyEntered, 0) <> 0 THEN (COALESCE(ql.LineNetAmt, 0) - CASE WHEN bq1.Tax_Included = 'Y' " +
+            "THEN COALESCE(ql.TaxAmt, 0) + COALESCE(ql.SurchargeAmt, 0) ELSE 0 END) " +
             "* (CASE WHEN COALESCE(cl.Converted_Qty, 0) > COALESCE(ql.QtyEntered, 0) THEN COALESCE(ql.QtyEntered, 0) ELSE COALESCE(cl.Converted_Qty, 0) END) " +
             "/ ql.QtyEntered ELSE 0 END, 6)" +
             ", bq1.Currency_Id, @Base_Currency_ID, bq1.Date_Acct, bq1.Conversion_Type_Id, bq1.Client_Id, bq1.Org_Id), 0)";

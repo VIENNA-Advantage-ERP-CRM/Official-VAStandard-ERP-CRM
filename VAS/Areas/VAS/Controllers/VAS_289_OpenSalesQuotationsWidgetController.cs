@@ -89,11 +89,22 @@ namespace VAS.Controllers
     ///                          editable rate, Drafted/Completed document status.
     ///   VAS163      2026-11-20 Sr 216 list pending qty in the line UOM; Sr 218 created SO line
     ///                          PriceActual per selected UOM; Sr 219 status label via VAS_PartlyOrdered.
+    ///   VAS163      2026-12-09 Order creation serialised: the controller keeps its read-only session (the
+    ///                          list calls must not wait on the user's session lock), so CreateSalesOrder runs
+    ///                          one at a time per quotation through QuotationLocks; a double click, a second tab
+    ///                          or another user re-reads the pending quantity after the first order committed.
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_289_OpenSalesQuotationsWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_289_OpenSalesQuotationsWidgetController).FullName);
+
+        /// <summary>
+        /// VAS163 2026-12-09: one gate per quotation id - CreateSalesOrder for the same quotation runs one at a
+        /// time on this application server (double click, two tabs or two users), so the pending-quantity
+        /// re-check inside the transaction always sees the order the previous request committed.
+        /// </summary>
+        private static readonly ConcurrentDictionary<int, object> QuotationLocks = new ConcurrentDictionary<int, object>();
 
         private const int DefaultPageSize = 6;
         private const int MaxPageSize = 10;
@@ -1211,8 +1222,12 @@ namespace VAS.Controllers
             }
 
             Trx trx = null;
+            // VAS163 2026-12-09: serialise the conversion per quotation (see QuotationLocks).
+            object quotationGate = QuotationLocks.GetOrAdd(request.QuotationId, id => new object());
+            bool gateTaken = false;
             try
             {
+                System.Threading.Monitor.Enter(quotationGate, ref gateTaken);
                 trx = Trx.Get("VAS_289_Convert_" + DateTime.Now.Ticks);
 
                 // 1) Quotation must still exist, be active, a quotation, firm, and not expired.
@@ -1523,6 +1538,7 @@ namespace VAS.Controllers
             finally
             {
                 if (trx != null) { trx.Close(); }
+                if (gateTaken) { System.Threading.Monitor.Exit(quotationGate); }
             }
         }
 

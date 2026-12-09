@@ -131,15 +131,8 @@
             return (d && d.currencyIso) ? { iso: d.currencyIso, symbol: d.currencySymbol, precision: d.currencyPrecision } : currency;
         }
 
-        // The modal total: one currency when every row shares it, else a plain number (never guessed).
-        function totalCurrency(list) {
-            var first = null;
-            for (var i = 0; i < list.length; i++) {
-                var rc = rowCurrency(list[i]);
-                if (first === null) { first = rc; } else if ((rc.iso || '') !== (first.iso || '')) { return { iso: '', symbol: '', precision: first.precision }; }
-            }
-            return first || currency;
-        }
+        // VAS163 2026-12-09: totalCurrency() removed - the modal total is in the base currency
+        // (converted per DO on the server) and is formatted with `currency`.
 
         function formatCount(value) {
             return (Number(value) || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
@@ -384,8 +377,10 @@
 
             $dialog.find('.vas-dsm-mbody').html(head + '<div class="vas-dsm-dolist">' + body + '</div>');
 
+            // VAS163 2026-12-09: the total is converted per DO to the base currency on the server, so it is
+            // shown in that currency (data.currency), never in a row's order currency or as a plain number.
             var footHtml =
-                '<span class="vas-dsm-mtotal">' + escapeHtml(lbl('VAS_147_DSM_TotalValue', 'Total value')) + ' ' + escapeHtml(formatMoney(modalTotalValue, totalCurrency(modalRows))) + '</span>' +
+                '<span class="vas-dsm-mtotal" data-msgkey="VAS_147_DSM_TotalValue">' + escapeHtml(lbl('VAS_147_DSM_TotalValue', 'Total value')) + ' ' + escapeHtml(formatMoney(modalTotalValue, currency)) + '</span>' +
                 '<span class="vas-dsm-pager">' +
                 '<button type="button" class="vas-dsm-pgbtn vas-dsm-mprev"' + (modalPage <= 0 ? ' disabled' : '') + '>' + chevL() + '</button>' +
                 '<span class="vas-dsm-pgtext">' + formatCount(modalPage + 1) + ' ' + lbl('VAS_147_DSM_Of', 'of') + ' ' + formatCount(pageCount) + '</span>' +
