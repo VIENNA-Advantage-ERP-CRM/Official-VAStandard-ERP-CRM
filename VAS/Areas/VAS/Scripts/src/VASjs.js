@@ -188,6 +188,7 @@ import "../app/util/VAS_ZoomUtil.js";
 import "../app/util/VAS_TabNavUtil.js";
 import "../app/util/VAS_PanelShortcuts.js";
 import "../app/util/VAS_OverlayWatch.js";
+import "../app/util/VAS_ContractProcessRunner.js";
 import "../app/widgets/RequestWidget.js";
 import "../app/widgets/AgingReceivablesWidget.js";
 import "../app/widgets/AvgDaysToPayWidget.js";

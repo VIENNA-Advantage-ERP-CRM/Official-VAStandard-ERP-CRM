@@ -68,6 +68,11 @@ namespace VAS.Controllers
     ///                          Active) and the summary COUNT(CASE...) query - the
     ///                          Service Contract window does not rely on
     ///                          DocStatus for this.
+    ///   VAS         2026-12-08 The drill list's amounts are shown without tax and
+    ///                          surcharge.
+    ///   VAS         2026-12-08 The drill list's Status column shows the same lifecycle
+    ///                          status as the detail dialog, not the raw DocStatus.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_260_ContractsByStatusWidgetController : Controller
     {
@@ -304,7 +309,7 @@ namespace VAS.Controllers
                   FROM C_Contract co
                  WHERE co.AD_Client_ID = @AD_Client_ID AND co.IsActive = 'Y'";
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
 
             IDataReader dr = null;
             try
@@ -366,15 +371,17 @@ namespace VAS.Controllers
                        co.EndDate            AS End_Date,
                        co.RenewalType        AS Renewal_Type_Code,
                        co.DocStatus          AS Doc_Status_Code,
+                       co.IsCancel           AS Is_Cancel,
+                       co.Processed          AS Is_Processed,
                        CAST(DAYSBETWEEN(co.EndDate, CURRENT_DATE) AS INTEGER) AS Days_To_End,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total_Base
                   FROM C_Contract co
                   LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                  LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                  LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + BandWhereSql(band);
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY co.EndDate ASC
@@ -398,6 +405,14 @@ namespace VAS.Controllers
                     DateTime? endDate = dr["End_Date"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["End_Date"]);
                     int daysToEnd = dr["Days_To_End"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Days_To_End"]);
 
+                    // Same status the shared detail dialog (VAS_241 GetContract) shows for this contract.
+                    string docStatusLabel = DecodeLabel(docStatusMap, docStatusCode);
+                    string lifecycleCode = VAS_241_ContractSearchWidgetController.ComputeLifecycleStatusCode(
+                        "Y".Equals(Util.GetValueOfString(dr["Is_Cancel"]), StringComparison.OrdinalIgnoreCase),
+                        docStatusCode,
+                        "Y".Equals(Util.GetValueOfString(dr["Is_Processed"]), StringComparison.OrdinalIgnoreCase),
+                        daysToEnd);
+
                     result.Rows.Add(new DistributionDrillRow
                     {
                         ContractId = Util.GetValueOfInt(dr["Contract_Id"]),
@@ -411,7 +426,9 @@ namespace VAS.Controllers
                         RenewalTypeCode = renewalTypeCode,
                         RenewalType = DecodeLabel(renewalTypeMap, renewalTypeCode),
                         DocStatusCode = docStatusCode,
-                        DocStatus = DecodeLabel(docStatusMap, docStatusCode),
+                        DocStatus = docStatusLabel,
+                        LifecycleStatusCode = lifecycleCode,
+                        LifecycleStatus = VAS_241_ContractSearchWidgetController.LifecycleStatusLabel(ctx, lifecycleCode, docStatusLabel),
                         EndDate = endDate.HasValue ? endDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         DaysToEnd = daysToEnd
                     });
@@ -679,6 +696,8 @@ namespace VAS.Controllers
             public string RenewalType { get; set; }
             public string DocStatusCode { get; set; }
             public string DocStatus { get; set; }
+            public string LifecycleStatusCode { get; set; }
+            public string LifecycleStatus { get; set; }
             public string EndDate { get; set; }
             public int DaysToEnd { get; set; }
         }

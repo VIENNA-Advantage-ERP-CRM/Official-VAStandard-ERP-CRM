@@ -24,6 +24,8 @@
 //                     New AD_Message keys: VAS_218_PriceKeptNotOnList, VAS_218_PriceZeroNotOnList,
 //                     VAS_218_HeaderNotSaved, VAS_218_HeaderNotConfirmed, VAS_218_LinesChangedOnServer,
 //                     VAS_218_LinesChangedOnServerKept
+//   VAI052 08-Dec-2026  Description: two-line text with "..." at rest and a two-line textarea editor (as VAS_074);
+//                       column headings wrap to two lines before they are cut off
 
 ;VAS = window.VAS || {};
 (function (VAS, $) {
@@ -1822,6 +1824,23 @@
         }
 
         /**
+         * Resting cell for free text that may be long (Description): a <div> instead of the
+         * single-line readonly <input>, so the text wraps to at most two lines and ends in "…"
+         * (CSS .vas-ol-cell-disp--clamp). Full text on hover; a click opens the editor.
+         * @param {object} line
+         * @param {string} field       - Logical field name.
+         * @param {string} text        - Value to show.
+         * @param {string} placeholder - Shown while the value is empty.
+         * @returns {jQuery}
+         */
+        function dispText(line, field, text, placeholder) {
+            var $d = $('<div class="vas-ol-cell-disp vas-ol-cell-disp--clamp"></div>');
+            $d.text(text).attr({ title: text, "data-placeholder": placeholder });
+            $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /**
          * Sets the editing state to the given line+field and re-renders that row.
          * @param {object} line  - Line object.
          * @param {string} field - Field being edited.
@@ -1841,7 +1860,7 @@
         function commitEditing() {
             if (!editing) return;
             if ($linesBody) {
-                $linesBody.find(".vas-ol-cell-edit.is-editing input, .vas-ol-cell-edit.is-editing select").first().trigger("blur");
+                $linesBody.find(".vas-ol-cell-edit.is-editing input, .vas-ol-cell-edit.is-editing textarea, .vas-ol-cell-edit.is-editing select").first().trigger("blur");
             }
         }
 
@@ -2403,9 +2422,19 @@
             cell.append(wrap);
 
             if (isEditingThis) {
-                var $inp = $('<input type="text" class="vas-ol-cell-edit__input" />').val(line.values.Description || "");
+                // Two-line <textarea> so long text wraps while typing, as in the AP Invoice panel (VAS_074)
+                var $inp = $('<textarea rows="2" class="vas-ol-cell-edit__input vas-ol-cell-edit__text"></textarea>')
+                    .val(line.values.Description || "")
+                    .attr("placeholder", lbl("VAS_218_AddDescription", "Add description…"));
                 var dLen = colFieldLength("Description");
                 if (dLen > 0) $inp.attr("maxlength", dLen);
+                // Height follows the text: one line, at most two (CSS max-height), then it scrolls
+                var fitText = function () {
+                    var el = $inp[0];
+                    el.style.height = "auto";
+                    el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+                };
+                $inp.on("input", fitText);
                 $inp.on("blur", function () {
                     fieldSet(line, "Description", $inp.val());
                     // Guard: Tab navigation already moved editing forward — don't reset it
@@ -2415,7 +2444,12 @@
                 });
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
-                    if (e.key === "Enter") { $inp.trigger("blur"); }
+                    // Enter commits; Shift+Enter adds a line break
+                    if (e.key === "Enter") {
+                        if (e.shiftKey) { setTimeout(fitText, 0); return; }
+                        e.preventDefault();
+                        $inp.trigger("blur");
+                    }
                     if (e.key === "Tab") {
                         e.preventDefault();
                         fieldSet(line, "Description", $inp.val());
@@ -2425,10 +2459,17 @@
                     if (e.key === "Escape") { editing = null; renderRow(idx); }
                 });
                 wrap.append($inp);
-                setTimeout(function () { $inp.focus(); $inp.select(); }, 0);
+                // caret at the end, so an existing description is edited rather than replaced
+                setTimeout(function () {
+                    fitText();
+                    $inp.focus();
+                    var len = $inp.val().length;
+                    $inp[0].setSelectionRange(len, len);
+                    $inp[0].scrollTop = $inp[0].scrollHeight;
+                }, 0);
             } else {
-                wrap.append(dispInput(line, "description", line.values.Description || "",
-                    { placeholder: lbl("VAS_218_AddDescription", "Add description…") }));
+                wrap.append(dispText(line, "description", line.values.Description || "",
+                    lbl("VAS_218_AddDescription", "Add description…")));
             }
             return cell;
         }
@@ -2639,7 +2680,7 @@
             // Clicks on interactive controls (inputs, selects, buttons, links, attr-link)
             // keep their own behaviour and must NOT also toggle selection.
             $row.on("click", function (e) {
-                if ($(e.target).closest("input, select, textarea, button, a, [role=button], .vas-ol-attr-link").length) return;
+                if ($(e.target).closest("input, select, textarea, button, a, [role=button], .vas-ol-attr-link, .vas-ol-cell-disp--clamp").length) return;
                 var nowChecked = !$cb.prop("checked");
                 line._sel = nowChecked;
                 $cb.prop("checked", nowChecked);

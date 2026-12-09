@@ -29,8 +29,7 @@
  * Backend - VAS_241_ContractSearchWidget/SearchContracts     (dropdown: q -> rows[≤7] + total)
  *           VAS_241_ContractSearchWidget/GetContracts        (paged "See all": q, offset -> rows[≤7] + total)
  *           VAS_241_ContractSearchWidget/GetContract         (detail modal: id -> contract + windowId)
- *           VAS_241_ContractSearchWidget/RunRenew             (POST id -> { Success, Message })
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice   (POST id -> { Success, Message })
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * Routing - Prompt_Instructions "Scenario 1 / Scenario 2": hosted on the Service
  *           Contracts window itself, opening a hit navigates that host grid in
@@ -723,8 +722,8 @@
             $detailMsg = $detail.find('.vas241-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_241_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_241_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_241_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_241_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -927,38 +926,27 @@
             $detailBody.html(html);
         }
 
-        // Runs a mutating contract action (Renew / Generate invoice) through its
-        // POST endpoint, gated by a confirm step since both mutate real documents.
-        // On success the detail is re-fetched so the stat grid / schedule reflect
-        // what the process actually did.
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_241_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + WIDGET_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_241_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_241_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_241_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_241_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 

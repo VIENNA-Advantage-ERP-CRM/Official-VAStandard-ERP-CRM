@@ -35,7 +35,7 @@ namespace VAS.Controllers
     ///               everywhere). VAS eligible = IsActive='Y', VAS_Status='ARD',
     ///               VAS_IsApproved='Y', IsExpiredContracts<>'Y', VAS_Terminate<>'Y';
     ///               core eligible = IsActive='Y', Processed='Y'. Each source's contract
-    ///               amount (VAS_ContractAmount / GrandTotal) is converted to the tenant
+    ///               amount (VAS_ContractAmount / GrandTotal less tax and surcharge) is converted to the tenant
     ///               accounting currency via CurrencyConvert as-of the contract StartDate
     ///               so mixed currencies rank on one comparable base. MRole (tenant + org
     ///               + record access) is applied to each source's own physical table.
@@ -65,6 +65,9 @@ namespace VAS.Controllers
     ///                          ToSqlDate so they stay dialect-correct literals and the SQL
     ///                          still does no date arithmetic. The standalone currency read
     ///                          keeps its @Client_ID bind - one occurrence, one parameter.
+    ///               2026-12-08 Core C_Contract value excludes tax and surcharge (bucket value,
+    ///                          rows and high-value threshold). VAS_ContractMaster has no tax
+    ///                          breakdown, so VAS_ContractAmount is used as is.
     /// </summary>
     public class VAS_140_ContractsExpiringWidgetController : Controller
     {
@@ -210,15 +213,17 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Core C_Contract eligible rows: active, Processed='Y', Accounts Receivable
-        /// type, with an EndDate in [today, today+91). Value = GrandTotal converted to
+        /// type, with an EndDate in [today, today+91). Value = GrandTotal less tax and surcharge, converted to
         /// the tenant accounting currency as-of the contract StartDate (own
         /// C_ConversionType_ID, tenant default as fallback). Owner = SalesRep_ID. Alias
         /// "c" is the MRole physical table.
         /// </summary>
         private static string CoreEligibleSql(SqlLiterals lit)
         {
-            string valueConv = @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(c.GrandTotal, 0)
-                                     ELSE CurrencyConvert(COALESCE(c.GrandTotal, 0), c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
+            // Contract value excluding tax and surcharge.
+            string netAmt = "(COALESCE(c.GrandTotal, 0) - COALESCE(c.TaxAmt, 0) - COALESCE(c.SurchargeAmt, 0))";
+            string valueConv = @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN " + netAmt + @"
+                                     ELSE CurrencyConvert(" + netAmt + @", c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
                                              CASE WHEN COALESCE(c.C_ConversionType_ID, 0) = 0 THEN " + lit.ConversionTypeId + @" ELSE c.C_ConversionType_ID END,
                                              c.AD_Client_ID, c.AD_Org_ID) END";
             return @"

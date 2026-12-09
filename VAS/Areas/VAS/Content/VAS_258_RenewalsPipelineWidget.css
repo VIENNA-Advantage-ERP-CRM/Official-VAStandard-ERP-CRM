@@ -272,10 +272,46 @@
 
 .vas258-pager:empty { display: none; }
 
-.vas258-pglabel {
-    font-size: 0.73rem;
+.vas258-pager {
+    gap: 0.5rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid #D9E2EB;
+}
+
+.vas258-pager .vas258-pglabel {
+    font-size: 0.8125rem;
     color: #5F7283;
 }
+
+.vas258-pager .vas258-pgctl { gap: 0.875rem; }
+
+.vas258-pager .vas258-pgnum {
+    font-size: 0.9375rem;
+    color: #5F7283;
+    white-space: nowrap;
+}
+
+.vas258-pager b {
+    font-weight: 700;
+    color: #102C3F;
+}
+
+.vas258-pager .vas258-pgbtn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    color: #0083DA;
+}
+
+    .vas258-pager .vas258-pgbtn:disabled {
+        opacity: 1;
+        color: #B8C6D2;
+    }
+
+    .vas258-pager .vas258-pgbtn svg {
+        width: 14px;
+        height: 14px;
+    }
 
 /* ── Renewal-type chip: neutral surface, colour-carrying dot only ───────── */
 

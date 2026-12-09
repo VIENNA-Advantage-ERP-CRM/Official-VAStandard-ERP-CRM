@@ -7,8 +7,8 @@
  *           clicking a tile opens that condition's contract list modal (paged
  *           @7, most-urgent first). Header sub-line = "Protect renewals &
  *           billing". Row -> the shared contract detail modal (reusing
- *           VAS_241_ContractSearchWidget's GetContract / RunRenew /
- *           RunGenerateInvoice endpoints, the same cross-widget endpoint-reuse
+ *           VAS_241_ContractSearchWidget's GetContract / GetContractProcess
+ *           (process flow) endpoints, the same cross-widget endpoint-reuse
  *           pattern VAS_120 set with VAS_126 and VAS_244/245/246/258/259/260
  *           already reused too), whose "Renew" runs the real RenewContract
  *           process, "Generate invoice" runs CreateContractInvoice, and "Open
@@ -39,8 +39,7 @@
  *           VAS_261_NeedsAttentionWidget/GetNeedsAttentionDrill    (GET tile,offset,limit -> rows + total)
  *           VAS_261_NeedsAttentionWidget/GetNeedsAttentionIds      (GET tile -> Ids[])
  *           VAS_241_ContractSearchWidget/GetContract                (GET id -> contract detail + windowId) [reused]
- *           VAS_241_ContractSearchWidget/RunRenew                   (POST id -> { Success, Message })       [reused]
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice         (POST id -> { Success, Message })       [reused]
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                          | Message Key
@@ -289,19 +288,8 @@
         var code = String(lifecycleStatusCode || '').toUpperCase();
         if (code === 'ACTIVE') { return 'vas261-band-ok'; }
         if (code === 'EXPIRING') { return 'vas261-band-warn'; }
-        if (code === 'CANCELLED' || code === 'VOIDED' || code === 'REVERSED' || code === 'ENDED') { return 'vas261-band-danger'; }
+        if (code === 'CANCELLED' || code === 'VOIDED' || code === 'REVERSED' || code === 'CLOSED' || code === 'ENDED') { return 'vas261-band-danger'; }
         return 'vas261-band-info';
-    }
-
-    // Drill row Status pill colour - the row itself carries only the raw
-    // DocStatus text (no per-row LifecycleStatusCode field), but every row in
-    // one tile's drill shares the same lifecycle band by construction (each
-    // tile's WHERE clause already is that band), so the CLICKED TILE decides
-    // the colour, same as VAS_260's bandTagClass(currentBand).
-    function tileBandClass(tileKey) {
-        var k = String(tileKey || '').toUpperCase();
-        if (k === 'DRAFT') { return 'vas261-band-info'; }
-        return 'vas261-band-danger';
     }
 
     var AVATAR_COLORS = ['#1F83FF', '#5F4AA6', '#0B6B45', '#D78B10', '#0083DA', '#A33F3F'];
@@ -561,8 +549,8 @@
                 '</span>' +
                 '<span class="vas261-col-r"><b' + titleAttr(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</b></span>' +
                 '<span class="vas261-col-r">' + escapeHtml(Number(row.DaysToEnd || 0) < 0 ? formatCount(-row.DaysToEnd) + label('VAS_261_DaysAgoSuffix', 'd ago') : formatCount(row.DaysToEnd) + label('VAS_261_DaysSuffix', 'd')) + '</span>' +
-                '<span><span class="vas261-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas261-dot"></span>' + escapeHtml(row.RenewalType || '') + '</span></span>' +
-                '<span class="vas261-col-r"><span class="vas261-band ' + tileBandClass(currentTile) + '">' + escapeHtml(row.DocStatus || '') + '</span></span>' +
+                '<span>' + (row.RenewalType ? '<span class="vas261-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas261-dot"></span>' + escapeHtml(row.RenewalType) + '</span>' : '') + '</span>' +
+                '<span class="vas261-col-r"><span class="vas261-band ' + bandClass(row.LifecycleStatusCode) + '">' + escapeHtml(row.LifecycleStatus || '') + '</span></span>' +
             '</div>';
         }
 
@@ -657,8 +645,8 @@
             $detailMsg = $detail.find('.vas261-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_261_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_261_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_261_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_261_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -851,35 +839,27 @@
             $detailBody.html(html);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_261_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_261_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadSummary();
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_261_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_261_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_261_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 

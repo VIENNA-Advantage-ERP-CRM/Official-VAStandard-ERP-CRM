@@ -44,6 +44,8 @@ namespace VAS.Controllers
     ///                          inline view (ORA-00904); each bind placeholder used once (ORA-01008)
     ///   VAI052      2026-11-26 Unsegmented = no active target-list membership (as VAS_141 / VAS_302);
     ///                          the old C_BP_Group_ID IS NULL test always counted 0
+    ///               2026-12-08 Overdue drill-down amount excludes tax (due amount pro-rated
+    ///                          by invoice net / grand total, before conversion)
     /// </summary>
     public class VAS_137_NeedsAttentionWidgetController : Controller
     {
@@ -238,6 +240,10 @@ namespace VAS.Controllers
             }
         }
 
+        /// <summary>Schedule due amount excluding tax (pro-rated by invoice net / grand total, alias "i").</summary>
+        private const string NetDueAmtExpr =
+            "ROUND(COALESCE(COALESCE(ips.DueAmt, 0) * (CASE WHEN COALESCE(i.IsTaxIncluded, 'N') = 'Y' THEN i.GrandTotal - COALESCE((SELECT SUM(it.TaxAmt) FROM C_InvoiceTax it WHERE it.C_Invoice_ID = i.C_Invoice_ID AND it.IsActive = 'Y'), 0) ELSE i.TotalLines END) / NULLIF(i.GrandTotal, 0), 0), 10)";
+
         private JsonResult OverdueList(Ctx ctx, int offset, int limit)
         {
             SchemaCurrency currency = GetSchemaCurrency(ctx);
@@ -246,7 +252,7 @@ namespace VAS.Controllers
                 SELECT i.C_BPartner_ID AS Bp_Id,
                        COUNT(DISTINCT i.C_Invoice_ID) AS Inv_Count,
                        COALESCE(SUM(CASE WHEN COALESCE(i.IsReturnTrx, 'N') = 'Y' THEN -1 ELSE 1 END
-                           * CurrencyConvert(COALESCE(ips.DueAmt, 0), i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)), 0) AS Amt,
+                           * CurrencyConvert(" + NetDueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)), 0) AS Amt,
                        MIN(ips.DueDate) AS Oldest_Due
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')

@@ -11,8 +11,8 @@
  *           ("product · started Nd ago · ContractType") and a right-aligned
  *           value ("value" caption underneath). Read-only drill - no per-row
  *           action button. Row -> the shared contract detail modal (reusing
- *           VAS_241_ContractSearchWidget's GetContract / RunRenew /
- *           RunGenerateInvoice endpoints, the same cross-widget endpoint-
+ *           VAS_241_ContractSearchWidget's GetContract / GetContractProcess
+ *           (process flow) endpoints, the same cross-widget endpoint-
  *           reuse pattern VAS_120 set with VAS_126 and
  *           VAS_244/245/246/258/259/264/265/266 already reused too), whose
  *           "Renew"/"Generate invoice" run the real processes and "Open
@@ -51,8 +51,7 @@
  *           VAS_267_NewContractsWidget/GetNewContractsContracts   (GET offset,limit -> rows + total)
  *           VAS_267_NewContractsWidget/GetNewContractsContractIds (GET -> Ids[])
  *           VAS_241_ContractSearchWidget/GetContract               (GET id -> contract detail + windowId) [reused]
- *           VAS_241_ContractSearchWidget/RunRenew                  (POST id -> { Success, Message })       [reused]
- *           VAS_241_ContractSearchWidget/RunGenerateInvoice        (POST id -> { Success, Message })       [reused]
+ *           VAS_241_ContractSearchWidget/GetContractProcess   (GET id,buttonColumn -> process id; run by VAS.ContractProcessRunner)
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                          | Message Key
@@ -117,6 +116,7 @@
  * 58  | Cancelled                             | VAS_267_StatusCancelled
  * ──────────────────────────────────────────────────────────────────────────
  * Tooltip - 2026-11-18: compact amounts carry the full amount (browser culture, currency precision) as a hover tooltip; no K/M/B literals here.
+ * Footer  - 2026-12-08 (VAI052): the card footer always reads "Showing a – b of N" with "page of pages" between the arrows (reuses VAS_241_Showing).
  */
 ; VAS = window.VAS || {};
 
@@ -139,7 +139,7 @@
         var elements = [
             'VAS_267_Title', 'VAS_267_SubCount', 'VAS_267_SubAdded', 'VAS_267_All', 'VAS_267_LoadError',
             'VAS_267_ListTitle', 'VAS_267_ContractsCount', 'VAS_267_ColContract', 'VAS_267_ColValue', 'VAS_267_ColEnds',
-            'VAS_267_ColRenewal', 'VAS_267_ColStatus', 'VAS_267_Of', 'VAS_267_PrevPage', 'VAS_267_NextPage',
+            'VAS_267_ColRenewal', 'VAS_267_ColStatus', 'VAS_267_Of', 'VAS_241_Showing', 'VAS_267_PrevPage', 'VAS_267_NextPage',
             'VAS_267_Empty', 'VAS_267_UnableToLoad', 'VAS_267_Close', 'VAS_267_OpenInBrowser', 'VAS_267_ContractTitle',
             'VAS_267_OpenRecord', 'VAS_267_Rep', 'VAS_267_Cycles', 'VAS_267_Value', 'VAS_267_Status', 'VAS_267_Type',
             'VAS_267_Renewal', 'VAS_267_Ends', 'VAS_267_EndsIn', 'VAS_267_EndedAgo', 'VAS_267_NoticeDays',
@@ -316,7 +316,8 @@
     // green, else amber), text = the server-decoded AD_Ref_List label
     // (never a hardcoded "Auto"/"Manual").
     function renewalChipHtml(code, renewalLabel) {
-        var isAuto = String(code || '').toUpperCase() === 'A';
+        if (!code) { return ''; }   // no renewal type on the contract
+        var isAuto = String(code).toUpperCase() === 'A';
         return '<span class="vas267-chip ' + (isAuto ? 'vas267-chip-auto' : 'vas267-chip-manual') + '">' +
             '<span class="vas267-dot"></span>' + escapeHtml(renewalLabel || code || '') +
         '</span>';
@@ -509,16 +510,19 @@
             $bodyList.html(rows.map(rowHtml).join(''));
 
             var pages = Math.max(1, Math.ceil(bodyTotal / BODY_PAGE));
-            if (pages <= 1) { $bodyPager.empty(); return; }
 
             var current = Math.floor(bodyOffset / BODY_PAGE);
             var start = bodyOffset + 1, end = bodyOffset + rows.length;
             var of = label('VAS_267_Of', 'of');
 
             $bodyPager.html(
-                '<span class="vas267-pglabel">' + escapeHtml(formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(bodyTotal)) + '</span>' +
+                '<span class="vas267-pglabel">' + escapeHtml(label('VAS_241_Showing', 'Showing')) +
+                    ' <b>' + escapeHtml(formatCount(start) + ' – ' + formatCount(end)) + '</b> ' +
+                    escapeHtml(of) + ' <b>' + escapeHtml(formatCount(bodyTotal)) + '</b></span>' +
                 '<span class="vas267-pgctl">' +
                     '<button type="button" class="vas267-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_267_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas267-pgnum"><b>' + escapeHtml(formatCount(current + 1)) + '</b> ' +
+                        escapeHtml(of) + ' <b>' + escapeHtml(formatCount(pages)) + '</b></span>' +
                     '<button type="button" class="vas267-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_267_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
@@ -723,8 +727,8 @@
             $detailMsg = $detail.find('.vas267-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_267_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_267_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_267_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_267_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -899,35 +903,27 @@
             $detailBody.html(html);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_267_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_267_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadBody();
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_267_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_267_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_267_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 

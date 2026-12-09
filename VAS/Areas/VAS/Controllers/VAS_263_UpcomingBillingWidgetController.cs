@@ -50,19 +50,21 @@ namespace VAS.Controllers
     ///               Frequency is decoded from C_Frequency.Name (a plain join,
     ///               not an AD_Ref_List code). A row's detail (its Renew /
     ///               Generate invoice actions) reuses the already-built
-    ///               VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120's Log-
     ///               activity quick action already established against
     ///               VAS_126, and VAS_244/245/246/258/259/261/262 already
     ///               reused too; the per-row "Invoice" button posts to that
-    ///               same RunGenerateInvoice(contractId) - the underlying
+    ///               same GenerateInvoice process - the underlying
     ///               CreateContractInvoice process already picks up whichever
     ///               period(s) are due for that contract, so no separate
     ///               schedule-scoped write path is needed. Read-only here; no
     ///               writes.
     /// Chronological development:
     ///   VAI052      2026-09-08 Created
+    ///   VAS         2026-12-08 Due total and row amounts are shown without tax and
+    ///                          surcharge.
     /// </summary>
     public class VAS_263_UpcomingBillingWidgetController : Controller
     {
@@ -211,8 +213,9 @@ namespace VAS.Controllers
         /// <summary>
         /// Resolves the header banner: uninvoiced-and-in-window period count plus
         /// the base-currency value at stake. The schedule amount inherits the
-        /// PARENT contract's currency/conversion - CurrencyConvert against "co",
-        /// never raw cs.TotalAmt.
+        /// PARENT contract's currency/conversion - CurrencyConvert against "co".
+        /// It is the tax-exclusive amount (cs.GrandTotal less TaxAmt and
+        /// SurchargeAmt); cs.TotalAmt includes tax on tax-inclusive price lists.
         /// </summary>
         /// <param name="ctx">Session context.</param>
         private BillingSummary GetSummaryData(Ctx ctx)
@@ -228,7 +231,7 @@ namespace VAS.Controllers
 
             string sql = @"
                 SELECT COUNT(cs.C_ContractSchedule_ID) AS Due_Period_Count,
-                       SUM( CurrencyConvert(cs.TotalAmt, co.C_Currency_ID, @BaseCurrency_ID,
+                       SUM( CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Due_Amount_Base
                   FROM C_Contract co
                   INNER JOIN C_ContractSchedule cs ON ( cs.C_Contract_ID = co.C_Contract_ID )
@@ -281,11 +284,11 @@ namespace VAS.Controllers
                        COALESCE(fr.Name, N'') AS Frequency_Label,
                        cs.FROMDATE              AS From_Date,
                        CAST(DAYSBETWEEN(cs.FROMDATE, CURRENT_DATE) AS INTEGER) AS Days_To_Invoice,
-                       CurrencyConvert(cs.TotalAmt, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Next_Invoice_Base
                   FROM C_Contract co
                   INNER JOIN C_ContractSchedule cs ON ( cs.C_Contract_ID = co.C_Contract_ID )
-                  LEFT OUTER JOIN C_BPartner  bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
+                  LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
                   LEFT OUTER JOIN C_Frequency fr ON ( fr.C_Frequency_ID = co.C_Frequency_ID )
                  WHERE " + DueWhereSql();
 

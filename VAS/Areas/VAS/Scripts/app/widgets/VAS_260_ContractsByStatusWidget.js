@@ -8,7 +8,7 @@
  *           clickable and opens that band's own contract list modal (paged
  *           @7, using the band's own CASE predicate as the WHERE). Row -> the
  *           shared contract detail modal (reusing VAS_241_ContractSearchWidget's
- *           GetContract / RunRenew / RunGenerateInvoice endpoints, the same
+ *           GetContract / GetContractProcess endpoints, the same
  *           cross-widget endpoint-reuse pattern VAS_120 set with VAS_126 and
  *           VAS_244/245/246/258/259/261-267 already reused too), whose
  *           "Renew"/"Generate invoice" run the real processes and "Open
@@ -46,7 +46,7 @@
  *  #  | Current Text                          | Message Key
  * ----+---------------------------------------+--------------------------------
  *  1  | Contracts by Status                   | VAS_260_Title
- *  2  | {n} contracts - DocStatus + lifecycle | VAS_260_SubLine
+ *  2  | {n} contracts                         | VAS_260_ContractsCount
  *  3  | Active                                | VAS_260_BandActive
  *  4  | Expiring                              | VAS_260_BandExpiring
  *  5  | Draft                                 | VAS_260_BandDraft
@@ -137,7 +137,7 @@
     /** Loads every message key used by this widget in ONE VIS.Msg.translate call. */
     function loadMessages() {
         var elements = [
-            'VAS_260_Title', 'VAS_260_SubLine', 'VAS_260_BandActive', 'VAS_260_BandExpiring', 'VAS_260_BandDraft',
+            'VAS_260_Title', 'VAS_260_BandActive', 'VAS_260_BandExpiring', 'VAS_260_BandDraft',
             'VAS_260_BandExpired', 'VAS_260_BandCancelled', 'VAS_260_NoContracts', 'VAS_260_LoadError',
             'VAS_260_ListTitlePrefix', 'VAS_260_ContractsCount', 'VAS_260_ColContract', 'VAS_260_ColValue',
             'VAS_260_ColEnds', 'VAS_260_ColRenewal', 'VAS_260_ColStatus', 'VAS_260_Of', 'VAS_260_PrevPage',
@@ -189,12 +189,12 @@
         return Math.round(n).toLocaleString(window.navigator.language);
     }
 
-    // Locale-formatted percentage from a whole-number value (e.g. 25 -> 25%).
+    // Browser-culture percentage with two decimals from a 0-100 value (e.g. 25 -> "25.00%" in en-US, "25,00 %" in de-DE).
     function formatPercent(value) {
         var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
         try {
-            return (n / 100).toLocaleString(window.navigator.language, { style: 'percent', maximumFractionDigits: 0 });
-        } catch (e) { return n + '%'; }
+            return (n / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        } catch (e) { return n.toFixed(2) + '%'; }
     }
 
     // Plain number in the browser culture - fallback only when VIS.Util.BrowserCultureFormatter.formatCompactAmount is unavailable.
@@ -301,17 +301,7 @@
         var code = String(lifecycleStatusCode || '').toUpperCase();
         if (code === 'ACTIVE') { return 'vas260-band-ok'; }
         if (code === 'EXPIRING') { return 'vas260-band-warn'; }
-        if (code === 'CANCELLED' || code === 'VOIDED' || code === 'REVERSED' || code === 'ENDED') { return 'vas260-band-danger'; }
-        return 'vas260-band-info';
-    }
-
-    // Drill row Status column shows the widget's OWN clicked band (decoded
-    // DocStatus alone can't distinguish Expiring from Active - both are 'CO').
-    function bandTagClass(bandKey) {
-        var k = String(bandKey || '').toUpperCase();
-        if (k === 'ACTIVE') { return 'vas260-band-ok'; }
-        if (k === 'EXPIRING') { return 'vas260-band-warn'; }
-        if (k === 'EXPIRED' || k === 'CANCELLED') { return 'vas260-band-danger'; }
+        if (code === 'CANCELLED' || code === 'VOIDED' || code === 'REVERSED' || code === 'CLOSED' || code === 'ENDED') { return 'vas260-band-danger'; }
         return 'vas260-band-info';
     }
 
@@ -440,7 +430,7 @@
 
         function renderSummary(data) {
             var total = Number(data.Total || 0);
-            $sub.removeClass('vas260-skel-sub').text(formatCount(total) + ' ' + label('VAS_260_SubLine', 'contracts · DocStatus + lifecycle'));
+            $sub.removeClass('vas260-skel-sub').text(formatCount(total) + ' ' + label('VAS_260_ContractsCount', 'contracts'));
 
             if (!total) {
                 $segs.html('<div class="vas260-state">' + escapeHtml(label('VAS_260_NoContracts', 'No contracts.')) + '</div>');
@@ -458,7 +448,7 @@
 
             var html = BANDS.map(function (band) {
                 var count = counts[band.key] || 0;
-                var pct = Math.round((count / total) * 100);
+                var pct = (count / total) * 100;   // unrounded - formatPercent applies the two decimals
                 var widthPct = Math.round((count / max) * 100);
                 return segHtml(band, count, pct, widthPct);
             }).join('');
@@ -582,8 +572,8 @@
                 '</span>' +
                 '<span class="vas260-col-r"><b' + titleAttr(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</b></span>' +
                 '<span class="vas260-col-r">' + escapeHtml(Number(row.DaysToEnd || 0) < 0 ? formatCount(-row.DaysToEnd) + label('VAS_260_DaysAgoSuffix', 'd ago') : formatCount(row.DaysToEnd) + label('VAS_260_DaysSuffix', 'd')) + '</span>' +
-                '<span><span class="vas260-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas260-dot"></span>' + escapeHtml(row.RenewalType || '') + '</span></span>' +
-                '<span class="vas260-col-r"><span class="vas260-status ' + bandTagClass(currentBand) + '">' + escapeHtml(row.DocStatus || '') + '</span></span>' +
+                '<span>' + (row.RenewalType ? '<span class="vas260-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas260-dot"></span>' + escapeHtml(row.RenewalType) + '</span>' : '') + '</span>' +
+                '<span class="vas260-col-r"><span class="vas260-status ' + bandClass(row.LifecycleStatusCode) + '">' + escapeHtml(row.LifecycleStatus || '') + '</span></span>' +
             '</div>';
         }
 
@@ -678,8 +668,8 @@
             $detailMsg = $detail.find('.vas260-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RunRenew', label('VAS_260_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('RunGenerateInvoice', label('VAS_260_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_260_ConfirmRenew', 'Run RenewContract for this contract now?')); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_260_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -728,36 +718,27 @@
             $detail.find('[data-detail-renew], [data-detail-invoice]').prop('disabled', busy);
         }
 
-        function runContractAction(endpoint, confirmMessage) {
+        // Renew / Generate invoice through the framework's process flow (parameter
+        // dialog included). The detail is re-fetched when the process succeeds.
+        function runContractAction(buttonColumn, confirmMessage) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
 
-            showConfirm(confirmMessage, function () {
-                setDetailBusy(true);
-                showDetailMessage(label('VAS_260_Working', 'Working…'), false);
-
-                $.ajax({
-                    url: VIS.Application.contextUrl + DETAIL_ENDPOINT + endpoint,
-                    type: 'POST', dataType: 'json', cache: false,
-                    data: { id: contractId },
-                    success: function (response) {
-                        setDetailBusy(false);
-                        var parsed = parseResponse(response);
-                        if (!parsed || !parsed.Success) {
-                            showDetailMessage((parsed && parsed.Message) || label('VAS_260_ActionFailed', 'The action failed.'), true);
-                            return;
-                        }
-                        showDetailMessage(parsed.Message || '', false);
-                        openDetail(contractId);
-                        loadSummary();
-                        if (currentBand) { loadList(); }
-                    },
-                    error: function () {
-                        setDetailBusy(false);
-                        showDetailMessage(label('VAS_260_ActionFailed', 'The action failed.'), true);
-                    }
-                });
+            VAS.ContractProcessRunner.run({
+                buttonColumn: buttonColumn,
+                contractId: contractId,
+                windowNo: $self.windowNo,
+                failedText: label('VAS_260_ActionFailed', 'The action failed.'),
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                setBusy: function (busy) {
+                    setDetailBusy(busy);
+                    showDetailMessage(busy ? label('VAS_260_Working', 'Working…') : '', false);
+                },
+                onDone: function (success, message) {
+                    showDetailMessage(message || '', !success);
+                    if (success) { openDetail(contractId); }
+                }
             });
         }
 
