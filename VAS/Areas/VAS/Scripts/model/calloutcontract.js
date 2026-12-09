@@ -1613,6 +1613,10 @@
     CalloutSetDate.prototype.SetDate = function (ctx, windowNo, mTab, mField, value, oldValue) {
 
         if (value == null || value.toString() == "") {
+            // 09-Dec-2026: End Date is calculated from Start Date, so clearing Start Date clears End Date too
+            if (mField != null && mField.getColumnName() == "StartDate") {
+                mTab.setValue("EndDate", null);
+            }
             return "";
         }
         //if (this.isCalloutActive())
