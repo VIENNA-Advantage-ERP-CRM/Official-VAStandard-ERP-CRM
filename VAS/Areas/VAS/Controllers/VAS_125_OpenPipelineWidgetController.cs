@@ -51,6 +51,12 @@ namespace VAS.Controllers
     ///   VAI052      2026-08-10 Source switched from C_Project (VAS_ProjectStatus
     ///                          'DR'/'IP') to VAS_Opportunity, per the open-stage rule
     ///                          in VA061_056_OpenOpportunitiesModel
+    ///   VAI052      2026-12-10 Business-partner-backed opportunities only (lead-only ones are
+    ///                          no longer counted), same as the Customer details pipeline
+    ///                          (VAS_126), so the tile equals the sum of the customer panels.
+    ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
+    ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
+    ///                          opportunities already linked to an order are no longer dropped.
     /// </summary>
     public class VAS_125_OpenPipelineWidgetController : Controller
     {
@@ -67,7 +73,7 @@ namespace VAS.Controllers
         /// widened form is not used here.
         /// </summary>
         private const string OpenStagePredicate =
-            "(o.VAS_OppStage IN ('10','11','12','13','15') OR o.VAS_OppStage IS NULL)";
+            "(o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
 
         /// <summary>
         /// The account an opportunity belongs to. VAS_Opportunity carries it on
@@ -193,9 +199,7 @@ namespace VAS.Controllers
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = @Client_ID
                       AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL
-                      AND (bp.C_BPartner_ID IS NOT NULL OR ld.C_Lead_ID IS NOT NULL)";
+                      AND bp.C_BPartner_ID IS NOT NULL";
 
                 // MRole supplies tenant + organization + record access on the main
                 // physical table alias "o" (CTE rule: main data source only, not the

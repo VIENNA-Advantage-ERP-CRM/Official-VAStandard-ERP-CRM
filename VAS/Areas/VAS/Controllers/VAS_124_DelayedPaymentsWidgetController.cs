@@ -40,6 +40,7 @@ namespace VAS.Controllers
     ///   VAI052      2026-07-23 Aligned overdue definition to the VAS_138 list (net outstanding, customer-only, open>0, no returns) so both reconcile
     ///               2026-12-08 Overdue amount is shown excluding tax (outstanding pro-rated by
     ///                          invoice net / grand total, before currency conversion)
+    ///               2026-12-10 Overdue amount includes tax again (gross outstanding)
     /// </summary>
     public class VAS_124_DelayedPaymentsWidgetController : Controller
     {
@@ -96,15 +97,9 @@ namespace VAS.Controllers
                 // exactly with that list.
                 string openAmtExpr =
                     "(COALESCE(ips.DueAmt, 0) - COALESCE(ips.VA009_PaidAmntInvce, 0) - COALESCE(ips.VA009_Variance, 0))";
-                // Displayed value excludes tax: the outstanding is pro-rated by the
-                // invoice's net / grand total before conversion. The population
-                // filter below still tests the gross outstanding.
-                string invoiceNetExpr =
-                    "(CASE WHEN COALESCE(i.IsTaxIncluded, 'N') = 'Y' THEN i.GrandTotal - COALESCE((SELECT SUM(it.TaxAmt) FROM C_InvoiceTax it WHERE it.C_Invoice_ID = i.C_Invoice_ID AND it.IsActive = 'Y'), 0) ELSE i.TotalLines END)";
-                string netOpenAmtExpr =
-                    "ROUND(COALESCE(" + openAmtExpr + " * " + invoiceNetExpr + " / NULLIF(i.GrandTotal, 0), 0), 10)";
+                // Displayed value includes tax: the schedule's gross outstanding.
                 string baseAmtExpr =
-                    "CurrencyConvert(" + netOpenAmtExpr + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)";
+                    "CurrencyConvert(" + openAmtExpr + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)";
 
                 // Aggregate the overdue figures in one subquery. An aggregate with
                 // no GROUP BY always yields exactly one row (SUM/COUNT = 0 when
