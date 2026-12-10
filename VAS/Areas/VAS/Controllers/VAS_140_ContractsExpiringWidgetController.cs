@@ -68,6 +68,9 @@ namespace VAS.Controllers
     ///               2026-12-08 Core C_Contract value excludes tax and surcharge (bucket value,
     ///                          rows and high-value threshold). VAS_ContractMaster has no tax
     ///                          breakdown, so VAS_ContractAmount is used as is.
+    ///               2026-12-09 Core C_Contract value is the overall contract value without tax
+    ///                          (VAS_ContractSqlCompat.ContractValueSql - schedule total, else
+    ///                          period amount x invoices), not one billing period's amount.
     /// </summary>
     public class VAS_140_ContractsExpiringWidgetController : Controller
     {
@@ -158,10 +161,10 @@ namespace VAS.Controllers
         /// <summary>
         /// Mutually-exclusive urgency bucket by the boundary dates.
         /// </summary>
-        private static string BucketCase(SqlLiterals lit)
+        private static string BucketCase(SqlLiterals lit, string alias = "c")
         {
-            return @"CASE WHEN c.EndDate < " + lit.Plus31 + @" THEN 'LE_30'
-                          WHEN c.EndDate < " + lit.Plus61 + @" THEN 'D31_60'
+            return @"CASE WHEN " + alias + @".EndDate < " + lit.Plus31 + @" THEN 'LE_30'
+                          WHEN " + alias + @".EndDate < " + lit.Plus61 + @" THEN 'D31_60'
                           ELSE 'D61_90' END";
         }
 
@@ -213,45 +216,49 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Core C_Contract eligible rows: active, Processed='Y', Accounts Receivable
-        /// type, with an EndDate in [today, today+91). Value = GrandTotal less tax and surcharge, converted to
+        /// type, with an EndDate in [today, today+91). Value = the WHOLE contract's value
+        /// excluding tax and surcharge (VAS_ContractSqlCompat.ContractValueSql: sum of the
+        /// schedule periods, else the period amount x number of invoices), converted to
         /// the tenant accounting currency as-of the contract StartDate (own
         /// C_ConversionType_ID, tenant default as fallback). Owner = SalesRep_ID. Alias
-        /// "c" is the MRole physical table.
+        /// "co" is the MRole physical table (the alias ContractValueSql expects); the
+        /// value is a SELECT-list subquery, so access is applied through
+        /// VAS_ContractSqlCompat.AddAccessSQL.
         /// </summary>
         private static string CoreEligibleSql(SqlLiterals lit)
         {
-            // Contract value excluding tax and surcharge.
-            string netAmt = "(COALESCE(c.GrandTotal, 0) - COALESCE(c.TaxAmt, 0) - COALESCE(c.SurchargeAmt, 0))";
-            string valueConv = @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN " + netAmt + @"
-                                     ELSE CurrencyConvert(" + netAmt + @", c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
-                                             CASE WHEN COALESCE(c.C_ConversionType_ID, 0) = 0 THEN " + lit.ConversionTypeId + @" ELSE c.C_ConversionType_ID END,
-                                             c.AD_Client_ID, c.AD_Org_ID) END";
+            // Overall contract value excluding tax and surcharge, in the contract currency.
+            string netAmt = VAS_ContractSqlCompat.ContractValueSql;
+            string valueConv = @"CASE WHEN co.C_Currency_ID = sc.Acct_Currency_ID THEN " + netAmt + @"
+                                     ELSE CurrencyConvert(" + netAmt + @", co.C_Currency_ID, sc.Acct_Currency_ID, co.StartDate,
+                                             CASE WHEN COALESCE(co.C_ConversionType_ID, 0) = 0 THEN " + lit.ConversionTypeId + @" ELSE co.C_ConversionType_ID END,
+                                             co.AD_Client_ID, co.AD_Org_ID) END";
             return @"
                 SELECT 'CORE' AS Source_Type,
-                       c.C_Contract_ID AS Contract_Id,
-                       c.DocumentNo AS Contract_No,
-                       c.C_BPartner_ID AS Customer_Id,
+                       co.C_Contract_ID AS Contract_Id,
+                       co.DocumentNo AS Contract_No,
+                       co.C_BPartner_ID AS Customer_Id,
                        bp.Name AS Customer_Name,
-                       c.EndDate AS End_Date,
-                       c.StartDate AS Start_Date,
-                       c.RenewalType AS Renewal_Type,
-                       c.ContractType AS Contract_Type,
-                       c.DocStatus AS Doc_Status,
+                       co.EndDate AS End_Date,
+                       co.StartDate AS Start_Date,
+                       co.RenewalType AS Renewal_Type,
+                       co.ContractType AS Contract_Type,
+                       co.DocStatus AS Doc_Status,
                        COALESCE(sr.Name, N'') AS Sales_Rep_Name,
-                       " + BucketCase(lit) + @" AS Bucket,
+                       " + BucketCase(lit, "co") + @" AS Bucket,
                        " + valueConv + @" AS Value_Conv
-                FROM C_Contract c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
-                INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
-                LEFT OUTER JOIN AD_User sr ON (sr.AD_User_ID=c.SalesRep_ID AND sr.AD_Client_ID=c.AD_Client_ID AND sr.IsActive = 'Y')
-                WHERE c.IsActive = 'Y'
-                  AND COALESCE(c.Processed, 'N') = 'Y'
-                  AND c.ContractType = " + lit.ContractType + @"
-                  AND c.C_BPartner_ID IS NOT NULL
-                  AND c.EndDate IS NOT NULL
-                  AND c.AD_Client_ID = " + lit.ClientId + @"
-                  AND c.EndDate >= " + lit.Today + @"
-                  AND c.EndDate < " + lit.Plus91;
+                FROM C_Contract co
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=co.C_BPartner_ID AND bp.AD_Client_ID=co.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN schema_currency sc ON (sc.AD_Client_ID=co.AD_Client_ID)
+                LEFT OUTER JOIN AD_User sr ON (sr.AD_User_ID=co.SalesRep_ID AND sr.AD_Client_ID=co.AD_Client_ID AND sr.IsActive = 'Y')
+                WHERE co.IsActive = 'Y'
+                  AND COALESCE(co.Processed, 'N') = 'Y'
+                  AND co.ContractType = " + lit.ContractType + @"
+                  AND co.C_BPartner_ID IS NOT NULL
+                  AND co.EndDate IS NOT NULL
+                  AND co.AD_Client_ID = " + lit.ClientId + @"
+                  AND co.EndDate >= " + lit.Today + @"
+                  AND co.EndDate < " + lit.Plus91;
         }
 
         /// <summary>
@@ -264,7 +271,7 @@ namespace VAS.Controllers
         private string EligibleUnionSql(Ctx ctx, SqlLiterals lit)
         {
             string vas = MRole.GetDefault(ctx).AddAccessSQL(VasEligibleSql(lit), "c", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-            string core = MRole.GetDefault(ctx).AddAccessSQL(CoreEligibleSql(lit), "c", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            string core = VAS_ContractSqlCompat.AddAccessSQL(ctx, CoreEligibleSql(lit), "co");
             return vas + @"
                 UNION ALL
                 " + core;

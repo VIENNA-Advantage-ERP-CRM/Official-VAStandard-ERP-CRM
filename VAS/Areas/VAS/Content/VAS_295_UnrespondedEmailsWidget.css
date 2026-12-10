@@ -576,7 +576,7 @@
 
 .vas295-factgrid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px 18px;                             /* px */
     padding-bottom: 18px;                       /* px */
     border-bottom: 1px solid #E4EDF4;           /* px */
@@ -594,9 +594,9 @@
     font-weight: 700;
     color: #102C3F;
     margin-top: 3px;                            /* px */
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .vas295-signals {

@@ -234,7 +234,7 @@ namespace VIS.Controllers
                        ReceiptsData.Payment_Currency_Symbol,
                        ReceiptsData.Std_Precision,
                        CountData.TotalRecords
-                FROM ReceiptsData
+                FROM ReceiptsData 
                 CROSS JOIN CountData
                 ORDER BY ReceiptsData.Trx_Date DESC, ReceiptsData.Document_No DESC
                 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";

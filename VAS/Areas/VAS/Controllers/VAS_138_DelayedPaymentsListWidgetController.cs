@@ -47,6 +47,7 @@ namespace VAS.Controllers
     ///               2026-12-08 Overdue amounts (header total, rows and ranking) exclude tax
     ///                          (outstanding pro-rated by invoice net / grand total, before
     ///                          currency conversion)
+    ///               2026-12-10 Overdue amounts include tax again (gross outstanding)
     /// </summary>
     public class VAS_138_DelayedPaymentsListWidgetController : Controller
     {
@@ -72,17 +73,9 @@ namespace VAS.Controllers
         private const string OpenAmtExpr =
             "(COALESCE(ips.DueAmt, 0) - COALESCE(ips.VA009_PaidAmntInvce, 0) - COALESCE(ips.VA009_Variance, 0))";
 
-        /// <summary>Invoice total excluding tax (alias "i").</summary>
-        private const string InvoiceNetExpr =
-            "(CASE WHEN COALESCE(i.IsTaxIncluded, 'N') = 'Y' THEN i.GrandTotal - COALESCE((SELECT SUM(it.TaxAmt) FROM C_InvoiceTax it WHERE it.C_Invoice_ID = i.C_Invoice_ID AND it.IsActive = 'Y'), 0) ELSE i.TotalLines END)";
-
-        /// <summary>Outstanding installment excluding tax (pro-rated by invoice net / grand total).</summary>
-        private const string NetOpenAmtExpr =
-            "ROUND(COALESCE(" + OpenAmtExpr + " * " + InvoiceNetExpr + " / NULLIF(i.GrandTotal, 0), 0), 10)";
-
-        /// <summary>Outstanding installment (excluding tax) converted to the tenant accounting currency.</summary>
+        /// <summary>Outstanding installment (including tax) converted to the tenant accounting currency.</summary>
         private const string BaseAmtExpr =
-            "CurrencyConvert(" + NetOpenAmtExpr + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)";
+            "CurrencyConvert(" + OpenAmtExpr + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)";
 
         /// <summary>
         /// Overdue = due strictly before today. Dialect-specific date truncation keeps

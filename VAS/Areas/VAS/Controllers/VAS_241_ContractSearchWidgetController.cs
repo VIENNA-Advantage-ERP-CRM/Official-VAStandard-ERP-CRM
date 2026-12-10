@@ -97,6 +97,8 @@ namespace VAS.Controllers
     ///                          Closed contracts no longer read Active/Expiring, and an
     ///                          ended contract reads "Expired" like the VAS_260 band.
     ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
+    ///   VAI052      2026-12-09 Detail popup amounts (cycle value, billed, unbilled, overdue, schedule
+    ///                          periods) include tax: C_Contract / C_ContractSchedule GrandTotal.
     /// </summary>
     public class VAS_241_ContractSearchWidgetController : Controller
     {
@@ -598,7 +600,7 @@ namespace VAS.Controllers
                        COALESCE(freq.Name, N'') AS Frequency_Name,
                        co.Cycles          AS Cycles,
                        co.CancelBeforeDays AS Notice_Days,
-                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractCycleSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.C_Currency_ID  AS Currency_Id,
                        co.C_ConversionType_ID AS Conversion_Type_Id,
@@ -716,7 +718,7 @@ namespace VAS.Controllers
                 SELECT cs.C_ContractSchedule_ID AS Schedule_Id,
                        cs.FROMDATE  AS From_Date,
                        cs.EndDate   AS Sched_End_Date,
-                       CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), @Contract_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(COALESCE(cs.GrandTotal, 0), @Contract_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, @Conversion_Type_ID, cs.AD_Client_ID, @AD_Org_ID) AS Grand_Total,
                        cs.C_Invoice_ID AS Invoice_Id
                   FROM C_ContractSchedule cs
