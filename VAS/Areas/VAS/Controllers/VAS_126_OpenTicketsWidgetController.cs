@@ -38,6 +38,12 @@ namespace VAS.Controllers
     ///   VAI052      2026-07-21 Created
     ///               2026-12-08 Customer-detail overdue amount excludes tax (due amount
     ///                          pro-rated by invoice net / grand total, before conversion)
+    ///               2026-12-10 Customer-detail pipeline is the open pipeline (open VAS_Opportunity
+    ///                          rows, as VAS_125), not C_Project rows in status DR/IP
+    ///               2026-12-10 Pipeline follows the Account tab panel's open rule (link by
+    ///                          C_BPartner_ID OR Ref_BPartner_ID, terminal stages excluded,
+    ///                          opportunities already linked to an order are kept)
+    ///               2026-12-10 Customer-detail overdue amount includes tax again (gross DueAmt)
     /// </summary>
     public class VAS_126_OpenTicketsWidgetController : Controller
     {
@@ -816,7 +822,14 @@ namespace VAS.Controllers
             return count;
         }
 
-        /// <summary>Open-pipeline value (base currency) + count for one customer.</summary>
+        /// <summary>
+        /// Open-pipeline value (base currency) + count for one customer, by the Account tab panel's
+        /// rule (VAS_105_AccountRightPanel): VAS_Opportunity rows linked to the customer through
+        /// C_BPartner_ID OR Ref_BPartner_ID whose stage is not terminal (Won 16 / Lost-Archived 17,
+        /// or the legacy CO/VO/CL/RE codes; no stage counts as open). Opportunities already linked
+        /// to an order are NOT excluded. An opportunity with no currency is already in the
+        /// tenant's own currency.
+        /// </summary>
         private void GetCustomerPipeline(Ctx ctx, int bpId, int currencyId, out decimal value, out int count)
         {
             value = 0;
@@ -825,18 +838,18 @@ namespace VAS.Controllers
             string conversionDate = DB.IsPostgreSQL() ? "CURRENT_DATE" : "TRUNC(SYSDATE)";
             int conversionTypeId = MConversionType.GetDefault(ctx.GetAD_Client_ID());
 
-            string convertedAmount = @"CurrencyConvert(COALESCE(p.PlannedAmt, 0), p.C_Currency_ID, @Ccy_ID, "
-                + conversionDate + @", @ConvType_ID, p.AD_Client_ID, p.AD_Org_ID)";
+            string convertedAmount = @"CurrencyConvert(COALESCE(o.PlannedAmt, 0), o.C_Currency_ID, @Ccy_ID, "
+                + conversionDate + @", @ConvType_ID, o.AD_Client_ID, o.AD_Org_ID)";
 
             string sql = @"
-                SELECT COALESCE(SUM(CASE WHEN p.C_Currency_ID = @Ccy_ID THEN COALESCE(p.PlannedAmt, 0) ELSE " + convertedAmount + @" END), 0) AS Val,
-                       COUNT(DISTINCT p.C_Project_ID) AS Cnt
-                FROM C_Project p
-                WHERE p.IsActive = 'Y'
-                  AND p.C_BPartner_ID = @BP_ID
-                  AND p.AD_Client_ID = @Client_ID
-                  AND p.VAS_ProjectStatus IN ('DR', 'IP')";
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "p", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                SELECT COALESCE(SUM(CASE WHEN o.C_Currency_ID IS NULL OR o.C_Currency_ID = @Ccy_ID THEN COALESCE(o.PlannedAmt, 0) ELSE " + convertedAmount + @" END), 0) AS Val,
+                       COUNT(DISTINCT o.VAS_Opportunity_ID) AS Cnt
+                FROM VAS_Opportunity o
+                WHERE o.IsActive = 'Y'
+                  AND (o.C_BPartner_ID = @BP_ID OR o.Ref_BPartner_ID = @BP_ID)
+                  AND o.AD_Client_ID = @Client_ID
+                  AND (o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
             IDataReader dr = null;
             try
@@ -862,9 +875,8 @@ namespace VAS.Controllers
             }
         }
 
-        /// <summary>Schedule due amount excluding tax (pro-rated by invoice net / grand total, alias "i").</summary>
-        private const string NetDueAmtExpr =
-            "ROUND(COALESCE(COALESCE(ips.DueAmt, 0) * (CASE WHEN COALESCE(i.IsTaxIncluded, 'N') = 'Y' THEN i.GrandTotal - COALESCE((SELECT SUM(it.TaxAmt) FROM C_InvoiceTax it WHERE it.C_Invoice_ID = i.C_Invoice_ID AND it.IsActive = 'Y'), 0) ELSE i.TotalLines END) / NULLIF(i.GrandTotal, 0), 0), 10)";
+        /// <summary>Schedule due amount including tax (alias "ips").</summary>
+        private const string DueAmtExpr = "COALESCE(ips.DueAmt, 0)";
 
         /// <summary>Overdue receivables for one customer: base-currency amount, invoice
         /// count, the oldest overdue invoice number, and its days past due.</summary>
@@ -890,8 +902,8 @@ namespace VAS.Controllers
             // Aggregate amount + count + oldest due date.
             string aggSql = @"
                 SELECT COALESCE(SUM(CASE
-                           WHEN i.IsReturnTrx = 'N' THEN CurrencyConvert(" + NetDueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
-                           WHEN i.IsReturnTrx = 'Y' THEN -CurrencyConvert(" + NetDueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
+                           WHEN i.IsReturnTrx = 'N' THEN CurrencyConvert(" + DueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
+                           WHEN i.IsReturnTrx = 'Y' THEN -CurrencyConvert(" + DueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
                            ELSE 0 END), 0) AS Amt,
                        COUNT(DISTINCT i.C_Invoice_ID) AS Cnt,
                        MIN(ips.DueDate) AS Oldest_Due

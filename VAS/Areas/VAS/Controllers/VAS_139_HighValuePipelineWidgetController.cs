@@ -66,6 +66,12 @@ namespace VAS.Controllers
     ///                          "Unable to load pipeline"): COALESCE(owner.Name, '') mixed the
     ///                          NVARCHAR2 AD_User.Name with a plain VARCHAR2 '' literal. The
     ///                          empty-string fallback is now N'' (QueryRules N'' rule).
+    ///   VAI052      2026-12-10 Ranked accounts are business-partner-backed only (lead-only
+    ///                          opportunities are no longer counted), same as the Customer
+    ///                          details pipeline (VAS_126) and the VAS_125 tile.
+    ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
+    ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
+    ///                          opportunities already linked to an order are no longer dropped.
     /// </summary>
     public class VAS_139_HighValuePipelineWidgetController : Controller
     {
@@ -110,7 +116,7 @@ namespace VAS.Controllers
         /// VAS_125 KPI, so this list reconciles with that tile.
         /// </summary>
         private const string OpenStagePredicate =
-            "(o.VAS_OppStage IN ('10','11','12','13','15') OR o.VAS_OppStage IS NULL)";
+            "(o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
 
         /// <summary>
         /// The account an opportunity belongs to. VAS_Opportunity carries it on
@@ -189,9 +195,7 @@ namespace VAS.Controllers
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = " + clientIdSql + @"
                       AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL
-                      AND (bp.C_BPartner_ID IS NOT NULL OR ld.C_Lead_ID IS NOT NULL)";
+                      AND bp.C_BPartner_ID IS NOT NULL";
                 openOppSql = MRole.GetDefault(ctx).AddAccessSQL(openOppSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 string sql = @"
@@ -375,9 +379,7 @@ namespace VAS.Controllers
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = " + clientIdSql + @"
                       AND " + accountFilter + @"
-                      AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL";
+                      AND " + OpenStagePredicate + @"";
                 oppRowsSql = MRole.GetDefault(ctx).AddAccessSQL(oppRowsSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 string sql = @"

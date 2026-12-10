@@ -30,6 +30,8 @@ namespace VAS.Controllers
     ///   VAI052      2026-11-26 Created
     ///   VAI052      2026-12-07 AddAccessSQL for statements with SELECT-list subqueries.
     ///   VAI052      2026-12-08 ContractValueSql - the whole contract's value.
+    ///   VAI052      2026-12-09 ContractCycleSql - one cycle's value (contract popup).
+    ///   VAI052      2026-12-09 ContractCycleSql includes tax (contract popup shows amounts with tax).
     /// </summary>
     internal static class VAS_ContractSqlCompat
     {
@@ -47,6 +49,13 @@ namespace VAS.Controllers
             "COALESCE(( SELECT SUM(csv.GrandTotal - COALESCE(csv.TaxAmt, 0) - COALESCE(csv.SurchargeAmt, 0)) FROM C_ContractSchedule csv" +
             " WHERE csv.C_Contract_ID = co.C_Contract_ID AND csv.AD_Client_ID = co.AD_Client_ID AND csv.IsActive = 'Y' )," +
             " (co.GrandTotal - COALESCE(co.TaxAmt, 0) - COALESCE(co.SurchargeAmt, 0)) * COALESCE(NULLIF(co.TotalInvoice, 0), 1))";
+
+        /// <summary>
+        /// Value of ONE billing cycle of the contract "co", INCLUDING tax, in the contract's
+        /// currency - the amount each schedule period carries.
+        /// </summary>
+        public const string ContractCycleSql =
+            "COALESCE(co.GrandTotal, 0)";
 
         /// <summary>A stored code column in the character type of the name columns beside it.</summary>
         /// <param name="codeExpr">Qualified column holding the stored code.</param>

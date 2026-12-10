@@ -324,7 +324,9 @@
 /* ── Shared modal / dialog chrome (detail modal + "See all" list) ─────────
  * Fixed scrim + white panel, sitting on <body> outside .vas241-root, so both
  * carry their own font anchor (px chrome, not widget-relative). z-index clears
- * the suggest popover's 10050.
+ * the suggest popover's 10050. The detail modal is opened from the list, so it
+ * must stack above it (10065 > 10060) and below the confirm overlay (10070);
+ * with equal z-index the later-appended list covered the detail.
  * ───────────────────────────────────────────────────────────────────────── */
 
 .vas241-modal,
@@ -352,6 +354,10 @@
     .vas241-dialog {
         box-sizing: border-box;
     }
+
+.vas241-modal {
+    z-index: 10065;
+}
 
 .vas241-scrim {
     position: absolute;
