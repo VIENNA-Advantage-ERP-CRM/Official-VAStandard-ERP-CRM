@@ -89,6 +89,9 @@
             // (Cancel / ✕) so the host can restore focus. NOT fired on apply or on the
             // programmatic VIS.AttributeControl.close().
             onClose: (typeof opts.onClose === "function") ? opts.onClose : function () { },
+            // VAI154 OPT-IN: okDismisses = true - OK with nothing selected (or the unchanged current instance) closes like
+            // Cancel, so onClose puts the focus back in the row (otherwise it stays on the page body and Tab stops working)
+            okDismisses: opts.okDismisses === true,
             // OPT-IN (23-Sep-2026, the order panel): gridLabels = { code, guaranteeDate,
             // qtyOnHand } - already-translated captions for those instance-list columns;
             // codeByControl = true - the first column shows the Lot No on a lot-controlled
@@ -650,11 +653,11 @@
 
     function commit() {
         var sel = st.options.filter(function (o) { return optionKey(o) === st.selected; })[0];
-        if (!sel) { closeDialog(); return; }
+        if (!sel) { if (cfg.okDismisses) dismiss(); else closeDialog(); return; }   // VAI154: okDismisses
         // Unchanged selection (pre-selected current instance OK'd as-is): no-op close, so the
         // host is not asked to re-apply / re-run a callout.
         var cur = st.M_AttributeSetInstance_ID;
-        if (cur > 0 && (parseInt(sel.M_AttributeSetInstance_ID, 10) || 0) === cur) { closeDialog(); return; }
+        if (cur > 0 && (parseInt(sel.M_AttributeSetInstance_ID, 10) || 0) === cur) { if (cfg.okDismisses) dismiss(); else closeDialog(); return; }   // VAI154: okDismisses
         // Existing instance -> bind it straight to the host (no save needed).
         if (sel.M_AttributeSetInstance_ID > 0) {
             apply({ M_AttributeSetInstance_ID: sel.M_AttributeSetInstance_ID, description: sel.label || sel.code });

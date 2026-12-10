@@ -104,6 +104,8 @@ namespace VAS.Models
                 sb.Append("       c.GrandTotal,");
                 sb.Append("       c.M_PriceList_ID,");
                 sb.Append("       COALESCE(pl.Name, N'') AS PriceListName,");
+                sb.Append("       COALESCE(pl.IsTaxIncluded, 'N') AS IsTaxIncluded,");   // VAI154
+                sb.Append("       c.TotalInvoice,");   // VAI154: draft contract value = GrandTotal x TotalInvoice
                 sb.Append("       c.C_PaymentTerm_ID,");
                 sb.Append("       COALESCE(pt.Name, N'') AS PaymentTermName,");
                 sb.Append("       c.C_Currency_ID,");
@@ -185,6 +187,8 @@ namespace VAS.Models
                 response.lineNetAmt = row["LineNetAmt"] != DBNull.Value ? Convert.ToDecimal(row["LineNetAmt"]) : (decimal?)null;
                 response.grandTotal = row["GrandTotal"] != DBNull.Value ? Convert.ToDecimal(row["GrandTotal"]) : (decimal?)null;
                 response.priceListName = Util.GetValueOfString(row["PriceListName"]);
+                response.isTaxIncluded = Util.GetValueOfString(row["IsTaxIncluded"]) == "Y";
+                response.totalInvoice = Util.GetValueOfDecimal(row["TotalInvoice"]);
                 response.paymentTermName = Util.GetValueOfString(row["PaymentTermName"]);
                 response.currencyIsoCode = Util.GetValueOfString(row["CurrencyISOCode"]);
                 response.currencySymbol = Util.GetValueOfString(row["CurrencySymbol"]);
@@ -376,12 +380,6 @@ namespace VAS.Models
             }
         }
 
-        private static string GetMsgOr(Ctx ctx, string key, string fallback)
-        {
-            string text = Msg.GetMsg(ctx, key);
-            return (string.IsNullOrEmpty(text) || text == key || text == "[" + key + "]") ? fallback : text;
-        }
-
         /// <summary>
         /// Runs one of the header actions through the standard process engine, exactly as the
         /// classic window's own button would. The posted contract id is never trusted on its own:
@@ -402,7 +400,7 @@ namespace VAS.Models
             string buttonColumn = GetActionColumnName(actionName);
             if (contractId <= 0 || buttonColumn == null)
             {
-                response.message = GetMsgOr(ctx, "VAS_290_ActionNotAllowed", "This action is not available for the selected contract.");
+                response.message = Msg.GetMsg(ctx, "VAS_290_ActionNotAllowed");
                 return response;
             }
 
@@ -426,7 +424,7 @@ namespace VAS.Models
 
                 if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
                 {
-                    response.message = GetMsgOr(ctx, "VAS_290_ContractNotFound", "Contract not found or not accessible.");
+                    response.message = Msg.GetMsg(ctx, "VAS_290_ContractNotFound");
                     return response;
                 }
 
@@ -434,21 +432,21 @@ namespace VAS.Models
                 if (!CanRunAction(actionName, NormalizeYN(row["ScheduleContract"]), NormalizeYN(row["RenewContract"]),
                                   Util.GetValueOfString(row["RenewalType"])))
                 {
-                    response.message = GetMsgOr(ctx, "VAS_290_ActionNotAllowed", "This action is not available for the selected contract.");
+                    response.message = Msg.GetMsg(ctx, "VAS_290_ActionNotAllowed");
                     return response;
                 }
 
                 int processId = GetColumnProcessId("C_Contract", buttonColumn);
                 if (processId <= 0)
                 {
-                    response.message = GetMsgOr(ctx, "VAS_290_ProcessNotConfigured", "This action is not configured.");
+                    response.message = Msg.GetMsg(ctx, "VAS_290_ProcessNotConfigured");
                     return response;
                 }
 
                 MPInstance instance = new MPInstance(ctx, processId, contractId);
                 if (!instance.Save())
                 {
-                    response.message = GetMsgOr(ctx, "VAS_290_ProcessStartFailed", "The process could not be started.");
+                    response.message = Msg.GetMsg(ctx, "VAS_290_ProcessStartFailed");
                     return response;
                 }
 
@@ -466,7 +464,7 @@ namespace VAS.Models
                 {
                     response.message = !string.IsNullOrEmpty(summary)
                         ? summary
-                        : GetMsgOr(ctx, "VAS_290_ProcessFailed", "The process reported an error.");
+                        : Msg.GetMsg(ctx, "VAS_290_ProcessFailed");
                     return response;
                 }
 
@@ -560,6 +558,7 @@ namespace VAS.Models
                 // sums these rather than the schedule's planned amounts).
                 sb.Append("       (SELECT inv.GrandTotal FROM C_Invoice inv WHERE inv.C_Invoice_ID = s.C_Invoice_ID AND inv.IsActive = 'Y') AS InvoiceGrandTotal, ");
                 sb.Append("       (SELECT inv.DocStatus FROM C_Invoice inv WHERE inv.C_Invoice_ID = s.C_Invoice_ID AND inv.IsActive = 'Y') AS InvoiceDocStatus, ");
+                sb.Append("       (SELECT inv.IsSOTrx FROM C_Invoice inv WHERE inv.C_Invoice_ID = s.C_Invoice_ID AND inv.IsActive = 'Y') AS InvoiceIsSOTrx, ");
                 sb.Append("       CASE");
                 sb.Append("           WHEN s.C_Invoice_ID IS NOT NULL THEN 'Invoiced'");
                 // Date literal is inlined for both dialects so no bind parameter is needed.
@@ -623,6 +622,7 @@ namespace VAS.Models
                     item.invoiceDocumentNo = Util.GetValueOfString(row["InvoiceDocumentNo"]);
                     item.invoiceGrandTotal = row["InvoiceGrandTotal"] != DBNull.Value ? Convert.ToDecimal(row["InvoiceGrandTotal"]) : (decimal?)null;
                     item.invoiceDocStatus = Util.GetValueOfString(row["InvoiceDocStatus"]);
+                    item.invoiceIsSOTrx = Util.GetValueOfString(row["InvoiceIsSOTrx"]);   // VAI154
                     item.billingStatus = Util.GetValueOfString(row["BillingStatus"]);
                     items.Add(item);
                 }

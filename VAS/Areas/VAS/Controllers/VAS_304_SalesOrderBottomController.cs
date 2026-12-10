@@ -22,6 +22,23 @@ namespace VAS.Controllers
     /// </summary>
     public class VAS_304_SalesOrderBottomController : Controller
     {
+        /// <summary>VAI154: the deleted lines of the order (line history), for viewing only.</summary>
+        /// <param name="C_Order_ID">parent order</param>
+        /// <returns>serialized deleted lines</returns>
+        [AjaxAuthorizeAttribute]
+        [AjaxSessionFilterAttribute]
+        public JsonResult GetDeletedLines(int C_Order_ID)
+        {
+            string retJSON = "";
+            if (Session["ctx"] != null)
+            {
+                Ctx ctx = Session["ctx"] as Ctx;
+                VAS_304_SalesOrderBottomModel model = new VAS_304_SalesOrderBottomModel();
+                retJSON = JsonConvert.SerializeObject(model.LoadDeletedLines(ctx, C_Order_ID));
+            }
+            return Json(retJSON, JsonRequestBehavior.AllowGet);
+        }
+
         /// <summary>Returns the parent-order context and its saved lines.</summary>
         /// <param name="C_Order_ID">parent order</param>
         /// <returns>serialized panel view model</returns>

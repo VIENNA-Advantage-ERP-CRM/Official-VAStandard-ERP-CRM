@@ -2249,3 +2249,10 @@ html[dir="rtl"] .vas_105_acct-tip[data-tip]:hover::after {
 
 /* Overdue text */
 .vas_105_over { color: var(--acct-danger, #DC2626); }
+
+/* VAI154: mail detail - files saved with the mail, each one a download link */
+.vas_105_emd-att { margin: 0.75em 0; }
+.vas_105_emd-attlink { display: flex; align-items: center; gap: 0.4em; margin-top: 0.375em; color: #0083da; cursor: pointer; word-break: break-word; }
+.vas_105_emd-attlink:hover { text-decoration: underline; }
+/* VAI154: meeting detail - the appointment description */
+.vas_105_mtg-desc { font-size: 0.875em; color: var(--acct-text); line-height: 1.5; white-space: pre-wrap; word-break: break-word; padding: 0.375em 0; }
