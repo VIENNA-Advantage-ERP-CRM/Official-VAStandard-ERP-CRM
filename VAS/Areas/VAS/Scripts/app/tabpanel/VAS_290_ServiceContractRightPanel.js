@@ -41,8 +41,18 @@
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
+        // VAI154: texts stored with HTML codes (&amp; ...) are decoded first, so they are not shown as codes
+        var CODES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+        function decodeText(v) {
+            return String(v == null ? '' : v).replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);/g, function (all, code) {
+                if (code.charAt(0) !== '#') return CODES[code];
+                var n = (code.charAt(1) === 'x' || code.charAt(1) === 'X') ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+                return (n > 0 && n <= 0x10FFFF) ? String.fromCodePoint(n) : all;
+            });
+        }
+
         function esc(v) {
-            return String(v == null ? '' : v)
+            return decodeText(v)
                 .replace(/&/g, '&amp;').replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#039;');
@@ -84,12 +94,11 @@
             }
         }
 
-        function msg(k, fallback) {
+        function msg(k) {
             if (translatedTexts === null) loadMessages();
             var v = translatedTexts ? translatedTexts[k] : '';
-            // A missing AD_Message row comes back empty, as the key itself, or as '[KeyName]' —
-            // fall back to the optional fallback text, otherwise to the key
-            if (!v || v === k || String(v).charAt(0) === '[') return fallback || k;
+            // VAI154: texts come from AD_Message only; a missing row shows the key
+            if (!v || v === k || String(v).charAt(0) === '[') return k;
             return v;
         }
 
@@ -110,9 +119,9 @@
         function partnerLabels(data) {
             var isAP = isAPContract(data);
             return {
-                role:    isAP ? msg('VAS_290_Vendor', 'Vendor')                : msg('VAS_290_Customer'),
-                details: isAP ? msg('VAS_290_VendorDetails', 'Vendor Details') : msg('VAS_290_CustomerDetails'),
-                name:    isAP ? msg('VAS_290_VendorName', 'Vendor Name')       : msg('VAS_290_CustomerName')
+                role:    isAP ? msg('VAS_290_Vendor')                : msg('VAS_290_Customer'),
+                details: isAP ? msg('VAS_290_VendorDetails') : msg('VAS_290_CustomerDetails'),
+                name:    isAP ? msg('VAS_290_VendorName')       : msg('VAS_290_CustomerName')
             };
         }
 
@@ -155,27 +164,10 @@
 
         function fmtMoney(amount, currencyCode, precision) {
             if (amount == null) return '—';
-            var n = toNum(amount);
-            var prec = (precision != null && isFinite(precision)) ? Math.max(0, parseInt(precision, 10)) : 2;
-            if (currencyCode) {
-                try {
-                    return new Intl.NumberFormat(lang, {
-                        style: 'currency',
-                        currency: String(currencyCode),
-                        minimumFractionDigits: prec,
-                        maximumFractionDigits: prec,
-                        currencyDisplay: 'symbol'
-                    }).format(n);
-                } catch (e) { /* fall through to manual format */ }
-            }
-            // Manual fallback
             var d = sectionState.header.data;
-            var sym = (d && d.currencySymbol) ? String(d.currencySymbol) : '';
-            try {
-                return sym + n.toLocaleString(lang, { minimumFractionDigits: prec, maximumFractionDigits: prec });
-            } catch (e) {
-                return sym + n.toFixed(prec);
-            }
+            // VAI154: shared VAS formatter; the server symbol is used only when there is no ISO code
+            return VAS.formatAmountByBrowser(toNum(amount), currencyCode || '', precision,
+                { symbol: (d && d.currencySymbol) ? String(d.currencySymbol) : '' });
         }
 
         // Pending-months calculation from spec (§4.8, calendar-month logic in JS)
@@ -443,11 +435,11 @@
 
             // Single status chip driven by Processed: Drafted until processed, then Processed.
             // (The separate "Read Only" chip is dropped - Processed already implies it.)
-            var statusLabel = esc(isProcessed ? msg('VAS_290_Processed', 'Processed') : msg('VAS_290_Drafted', 'Drafted'));
+            var statusLabel = esc(isProcessed ? msg('VAS_290_Processed') : msg('VAS_290_Drafted'));
             var statusCls   = isProcessed ? 'cs' : 'ci';
 
-            var contractTypeTxt = esc(data.contractTypeLabel || (!isAPContract(data)
-                ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable')));
+            var contractTypeTxt = data.contractTypeLabel || (!isAPContract(data)   // VAI154: escaped once, by frowPlain
+                ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable'));
 
             var customerLoc = esc(data.billingLocationName || data.billingLocationAddress || '');
             var partnerLbl  = partnerLabels(data);
@@ -495,6 +487,12 @@
         // All other frequencies: label = VAS_290_TotalContractValue,
         //                        value = grandTotal from the contract header.
         // Null inputs are treated as 0 so the display never shows NaN or "—".
+        // VAI154: on a price list with tax included the line amount already carries tax and surcharge
+        function netLineAmount(d) {
+            if (d.lineNetAmt == null || !d.isTaxIncluded) return d.lineNetAmt == null ? null : toNum(d.lineNetAmt);
+            return toNum(d.lineNetAmt) - toNum(d.taxAmt) - toNum(d.surchargeAmt);
+        }
+
         function refreshHeroContractValue() {
             var d = sectionState.header.data;
             if (!d) return;
@@ -516,13 +514,19 @@
                 var schedItems = (sectionState.schedules.loaded && sectionState.schedules.data && sectionState.schedules.data.items)
                     ? sectionState.schedules.data.items : [];
                 var schedTotal = 0;
-                for (var i = 0; i < schedItems.length; i++) { schedTotal += toNum(schedItems[i].totalAmt); }
+                // VAI154: on a price list with tax included TotalAmt carries the tax, so the taxable amount is added up
+                for (var i = 0; i < schedItems.length; i++) { schedTotal += toNum(d.isTaxIncluded ? schedItems[i].taxableAmt : schedItems[i].totalAmt); }
                 displayLabel = msg('VAS_290_TotalContractValue');
                 displayAmt   = fmtMoney(schedTotal, ccy, prec);
             } else {
                 // Yearly and all other frequencies: Line Net Amount (excl. tax)
                 displayLabel = msg('VAS_290_TotalContractValue');
-                displayAmt   = fmtMoney(toNum(d.lineNetAmt), ccy, prec);
+                displayAmt   = fmtMoney(netLineAmount(d), ccy, prec);
+            }
+
+            // VAI154: a drafted contract is worth all its invoices: GrandTotal x TotalInvoice
+            if (!(d.processed === true || d.processed === 'Y')) {
+                displayAmt = fmtMoney(toNum(d.grandTotal) * toNum(d.totalInvoice), ccy, prec);
             }
 
             amtEl.textContent = displayAmt;
@@ -541,17 +545,17 @@
             var h = '';
             if (data.canGenerateSchedule) {
                 h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateSchedule">' +
-                        svgIcon('refresh') + esc(msg('VAS_290_GenerateSchedule', 'Generate Schedule')) +
+                        svgIcon('refresh') + esc(msg('VAS_290_GenerateSchedule')) +
                      '</button>';
             }
             if (data.canGenerateInvoice) {
                 h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateInvoice">' +
-                        svgIcon('file') + esc(msg('VAS_290_GenerateInvoice', 'Generate Invoice')) +
+                        svgIcon('file') + esc(msg('VAS_290_GenerateInvoice')) +
                      '</button>';
             }
             h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="Renew"' +
                     (data.canRenew ? '' : ' disabled aria-disabled="true"') + '>' +
-                    svgIcon('cal') + esc(msg('VAS_290_Renew', 'Renew')) +
+                    svgIcon('cal') + esc(msg('VAS_290_Renew')) +
                  '</button>';
             return '<div class="vas_290_sc-id-actions">' + h + '</div>';
         }
@@ -610,16 +614,16 @@
                     if (res && res.success) {
                         refreshHostTab();
                         reloadPanel();
-                        showInfo(res.message || msg('VAS_290_ActionDone', 'The action completed successfully.'));
+                        showInfo(res.message || msg('VAS_290_ActionDone'));
                     } else {
                         // Reload as well: a refused action usually means the panel was stale.
                         reloadPanel();
-                        showError((res && res.message) || msg('VAS_290_ActionFailed', 'The action failed.'));
+                        showError((res && res.message) || msg('VAS_290_ActionFailed'));
                     }
                 },
                 error: function () {
                     setActionBusy(false);
-                    showError(msg('VAS_290_ActionFailed', 'The action failed.'));
+                    showError(msg('VAS_290_ActionFailed'));
                 }
             });
         }
@@ -630,17 +634,17 @@
 
             var question;
             if (action === 'GenerateSchedule') {
-                question = msg('VAS_290_ConfirmGenerateSchedule', 'Generate the invoice schedule for this contract?');
+                question = msg('VAS_290_ConfirmGenerateSchedule');
             } else if (action === 'GenerateInvoice') {
-                question = msg('VAS_290_ConfirmGenerateInvoice', 'Generate invoices for the schedules that are due on this contract?');
+                question = msg('VAS_290_ConfirmGenerateInvoice');
             } else {
-                question = msg('VAS_290_ConfirmRenew', 'Renew this contract?');
+                question = msg('VAS_290_ConfirmRenew');
             }
 
             // Platform confirmation dialog, with the question passed as resolved text so an
             // unseeded message key can never surface in the dialog.
             if (window.VIS && VIS.ADialog && typeof VIS.ADialog.confirm === 'function') {
-                VIS.ADialog.confirm('', true, question, msg('VAS_290_Confirm', 'Confirm'), function (ok) {
+                VIS.ADialog.confirm('', true, question, msg('VAS_290_Confirm'), function (ok) {
                     if (ok) executeHeaderAction(action, d.id);
                 });
             } else {
@@ -679,17 +683,31 @@
                 startWindow(wid);
             }
 
-            if (window.VAS && VAS.ZoomUtil && typeof VAS.ZoomUtil.zoomToRecord === 'function') {
-                VAS.ZoomUtil.zoomToRecord('C_Invoice_ID', +invoiceId, 0,
-                        isSOTrx ? INVOICE_WINDOW_AR     : INVOICE_WINDOW_AP,
-                        isSOTrx ? INVOICE_WINDOW_AR_OLD : INVOICE_WINDOW_AP_OLD)
-                    .done(function (usedWindowId) {
-                        // 0 = no window found by name, so nothing opened: try the framework lookup
-                        if (!usedWindowId) zoomFallback();
-                    });
-            } else {
-                zoomFallback();
+            // VAI154: the Zoom Screen Setting for Forms decides first
+            function byName() {
+                if (window.VAS && VAS.ZoomUtil && typeof VAS.ZoomUtil.zoomToRecord === 'function') {
+                    VAS.ZoomUtil.zoomToRecord('C_Invoice_ID', +invoiceId, 0,
+                            isSOTrx ? INVOICE_WINDOW_AR     : INVOICE_WINDOW_AP,
+                            isSOTrx ? INVOICE_WINDOW_AR_OLD : INVOICE_WINDOW_AP_OLD)
+                        .done(function (usedWindowId) {
+                            // 0 = no window found by name, so nothing opened: try the framework lookup
+                            if (!usedWindowId) zoomFallback();
+                        });
+                } else {
+                    zoomFallback();
+                }
             }
+            $.ajax({
+                url:  VIS.Application.contextUrl + 'VAS/VAS_290_ServiceContractRightPanel/GetConfiguredWindowId',
+                type: 'POST',
+                data: { fields: isSOTrx ? INVOICE_WINDOW_AR : INVOICE_WINDOW_AP },
+                success: function (raw) {
+                    var id = 0;
+                    try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10) || 0; } catch (e) {}
+                    if (id > 0) startWindow(id); else byName();
+                },
+                error: function () { byName(); }
+            });
         }
 
         // ── Render all sections from header data ──────────────────────────────
@@ -723,7 +741,7 @@
                 '</div>';
 
             setSecBodyHtml('customer', body);
-            updateSectionSum('customer', esc(data.billingLocationName || data.billingLocationAddress || ''));
+            updateSectionSum('customer', decodeText(data.billingLocationName || data.billingLocationAddress || ''));
         }
 
         // ── Section 3: Contract Details ───────────────────────────────────────
@@ -743,7 +761,7 @@
                 '</div>';
 
             setSecBodyHtml('contractDetails', body);
-            updateSectionSum('contractDetails', esc(refContractTxt));
+            updateSectionSum('contractDetails', decodeText(refContractTxt));
         }
 
         // ── Section 4: Product and Pricing ────────────────────────────────────
@@ -760,14 +778,14 @@
                     frowPlain(msg('VAS_290_Price'),          fmtMoney(data.priceEntered,   ccy, prec)) +
                     frowPlain(msg('VAS_290_ListPrice'),      fmtMoney(data.priceListAmount, ccy, prec)) +
                     frowPlain(msg('VAS_290_Discount'),       (data.discount != null ? fmtPercent(data.discount) : '—')) +
-                    frowPlain(msg('VAS_290_LineNetAmount'),  fmtMoney(data.lineNetAmt,      ccy, prec)) +
+                    frowPlain(msg('VAS_290_LineNetAmount'),  fmtMoney(netLineAmount(data), ccy, prec)) +
                     frowPlain(msg('VAS_290_TaxAmount'),      fmtMoney(data.taxAmt,         ccy, prec)) +
-                    frowPlain(msg('VAS_290_SurchargeAmount', 'Surcharge Amount'), fmtMoney(data.surchargeAmt, ccy, prec)) +
-                    frowPlain(msg('VAS_290_PerScheduleContractValue', 'Per Schedule Contract Value'), fmtMoney(data.grandTotal, ccy, prec), 'va', 'span-full') +
+                    frowPlain(msg('VAS_290_SurchargeAmount'), fmtMoney(data.surchargeAmt, ccy, prec)) +
+                    frowPlain(msg('VAS_290_PerScheduleContractValue'), fmtMoney(data.grandTotal, ccy, prec), 'va', 'span-full') +
                 '</div>';
 
             setSecBodyHtml('productPricing', body);
-            updateSectionSum('productPricing', esc(fmtMoney(data.grandTotal, ccy, prec)));
+            updateSectionSum('productPricing', decodeText(fmtMoney(data.grandTotal, ccy, prec)));
         }
 
         // ── Section 5: Billing ────────────────────────────────────────────────
@@ -799,7 +817,7 @@
                 '</div>';
 
             setSecBodyHtml('billing', body);
-            updateSectionSum('billing', esc(data.frequencyName || ''));
+            updateSectionSum('billing', decodeText(data.frequencyName || ''));
         }
 
         // ── Section 6: Renewal and Cancellation ──────────────────────────────
@@ -822,7 +840,7 @@
                 '</div>';
 
             setSecBodyHtml('renewal', body);
-            updateSectionSum('renewal', esc(data.renewalTypeLabel || data.renewalType || ''));
+            updateSectionSum('renewal', decodeText(data.renewalTypeLabel || data.renewalType || ''));
         }
 
         // ── Section 7: Contract Schedule ──────────────────────────────────────
@@ -882,7 +900,7 @@
                     '<span class="vas_290_sc-cell">' + esc(msg('VAS_290_PeriodEnd')) + '</span>' +
                     '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Amount')) + '</span>' +
                     '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Tax')) + '</span>' +
-                    (hasSurcharge ? '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Surcharge', 'Surcharge')) + '</span>' : '') +
+                    (hasSurcharge ? '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Surcharge')) + '</span>' : '') +
                     '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Total')) + '</span>' +
                     '<span class="vas_290_sc-cell">' + esc(msg('VAS_290_BillingStatus')) + '</span>' +
                 '</div>';
@@ -904,7 +922,7 @@
                 // Invoiced rows are clickable — they carry the invoice ID and open C_Invoice
                 var isInvoiced  = (st === 'Invoiced' && r.cInvoiceId && +r.cInvoiceId > 0);
                 var rowLinkAttr = isInvoiced
-                    ? ' data-open-invoice="' + esc(r.cInvoiceId) + '" data-sotrx="' + hdrIsSOTrx + '"' +
+                    ? ' data-open-invoice="' + esc(r.cInvoiceId) + '" data-sotrx="' + (r.invoiceIsSOTrx || hdrIsSOTrx) + '"' +
                       ' tabindex="0" role="button" aria-label="' + esc(msg(lbl)) +
                       (r.invoiceDocumentNo ? ' ' + r.invoiceDocumentNo : '') + '"'
                     : '';
@@ -936,7 +954,7 @@
                     '<span class="vas_290_sc-dg-foot__lbl">' +
                         esc(msg('VAS_290_Total')) + ' · ' + fmtInt(items.length) + ' ' + esc(msg('VAS_290_Schedules')) +
                         ' · ' + esc(msg('VAS_290_Tax')) + ' ' + esc(fmtMoney(tax, ccy, prec)) +
-                        (hasSurcharge ? ' · ' + esc(msg('VAS_290_Surcharge', 'Surcharge')) + ' ' + esc(fmtMoney(surcharge, ccy, prec)) : '') +
+                        (hasSurcharge ? ' · ' + esc(msg('VAS_290_Surcharge')) + ' ' + esc(fmtMoney(surcharge, ccy, prec)) : '') +
                     '</span>' +
                     '<span class="vas_290_sc-dg-foot__total">' + esc(fmtMoney(total, ccy, prec)) + '</span>' +
                 '</div>';
@@ -1021,6 +1039,23 @@
             }
             pendingXhr = {};
         }
+
+        // VAI154: window -> panel. A changed -> unchanged step (a save) on the shown record reloads the panel.
+        var tabWasChanged = false, tabTimer = null;
+        this.tabDataListener = {
+            dataStatusChanged: function (e) {
+                try {
+                    if (!$self.curTab || !currentCtrId) return;
+                    var rid = (typeof $self.curTab.getRecord_ID === 'function') ? (+$self.curTab.getRecord_ID() || 0) : 0;
+                    if (rid !== currentCtrId) { tabWasChanged = false; return; }
+                    if (e && typeof e.getIsChanged === 'function' && e.getIsChanged()) { tabWasChanged = true; return; }
+                    if (!tabWasChanged || (e && typeof e.getIsError === 'function' && e.getIsError())) return;
+                } catch (ex) { return; }
+                tabWasChanged = false;
+                clearTimeout(tabTimer);
+                tabTimer = setTimeout(reloadPanel, 300);
+            }
+        };
 
         this.cleanup = function () {
             abortAll();
@@ -1128,6 +1163,10 @@
         this.curTab   = curTab;
         this.table_ID = curTab ? curTab.getAD_Table_ID() : 0;
         this.Initialize();
+        // VAI154: changes saved on the window refresh the panel
+        if (curTab && typeof curTab.addDataStatusListener === 'function') {
+            try { curTab.addDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
     };
 
     /** Tab panel interface — called on every record navigation */
@@ -1169,6 +1208,9 @@
 
     VAS.VAS_290_ServiceContractRightPanel.prototype.dispose = function () {
         if (typeof this.cleanup === 'function') this.cleanup();
+        if (this.curTab && typeof this.curTab.removeDataStatusListener === 'function') {
+            try { this.curTab.removeDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
         if (this.frame) this.frame.dispose();
         this.record_ID = this.table_ID = 0;
         this.curTab = this.frame = this.windowNo = null;

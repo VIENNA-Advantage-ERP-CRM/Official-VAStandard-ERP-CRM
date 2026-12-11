@@ -123,5 +123,14 @@ namespace VAS.Controllers
             int wId   = model.GetWindowIdByTable(ctx, Util.GetValueOfString(fields));
             return Json(JsonConvert.SerializeObject(wId), JsonRequestBehavior.AllowGet);
         }
+
+        /// <summary>VAI154: window named by the Zoom Screen Setting for Forms for a screen, 0 when not configured.</summary>
+        [HttpPost]
+        public ActionResult GetConfiguredWindowId(string fields)
+        {
+            Ctx ctx = (Ctx)Session["ctx"];
+            int wId = VAS_105_AccountRightPanelModel.GetConfiguredWindowId(ctx, Util.GetValueOfString(fields));
+            return Json(JsonConvert.SerializeObject(wId), JsonRequestBehavior.AllowGet);
+        }
     }
 }

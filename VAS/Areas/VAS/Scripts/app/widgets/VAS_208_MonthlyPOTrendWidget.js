@@ -11,6 +11,12 @@
  * of "Close". Prefixed to match every other shared label in this file (VAS_Close/VAS_Back/
  * VAS_Showing/VAS_Of).
  *
+ * VAS163 2026-12-10: the chart now always shows the range in the From / To pickers, as VAS_277
+ * does. The pickers snap onto months with PO data after the first load (e.g. Jan -> Mar 2026), but
+ * the chart stayed on the range it had loaded (Jan-Dec), so bars, pickers and the subtitle ("12
+ * months") disagreed; a snapped range is now reloaded. Bar labels carry the base currency and its
+ * precision through VIS.Util.BrowserCultureFormatter ("₹15.94K"), as VAS_277.
+ *
  * Summary Message Table
  *  #  | Current Text                           | Message Key
  * ----+----------------------------------------+-----------------------------------
@@ -205,8 +211,10 @@
 
         function showToast(msg) {
             if (!$toast) {
+                // VAS163 2026-12-10: inside the widget, over the From / To filter (top right), as VAS_277 -
+                // it was a page-wide toast at the bottom of the screen, away from the filter it explains.
                 $toast = $('<div class="vas-mpt-toast"></div>');
-                $('body').append($toast);
+                ($card || $root).append($toast);
             }
             $toast.text(msg).addClass('vas-mpt-toast-show');
             clearTimeout($toast._timer);
@@ -235,35 +243,58 @@
             return values;
         }
 
-        /* Re-fill both pickers from the months that hold PO data and keep the
-           current window sensible: a selection that fell on an empty month moves
-           to the nearest month that has one. */
+        /* Re-fill both pickers from the months that hold PO data and snap the range onto them, as
+           VAS_277 does: "to" down to the latest data month <= to, "from" up to the earliest data month
+           in [from, to] (or, when none, in the last 12 months up to "to").
+           VAS163 2026-12-10: returns true when the range moved - the chart was loaded for the old
+           range, so the caller reloads it (it used to keep showing e.g. Jan-Dec while the pickers and
+           subtitle said Mar-Dec). */
         function refreshFilterOptions() {
-            var fromValues = populateSelectOptions($fromSel, fromIdx);
-            var toValues = populateSelectOptions($toSel, toIdx);
-
-            if (fromValues.length > 0 && fromValues.indexOf(fromIdx) < 0) {
-                fromIdx = nearestValue(fromValues, fromIdx);
-                $fromSel.val(String(fromIdx));
+            var oldFrom = fromIdx, oldTo = toIdx;
+            var list = populateSelectOptions($fromSel, fromIdx);
+            if (list.length > 0) {
+                var to = null, from = null, i;
+                for (i = list.length - 1; i >= 0; i--) { if (list[i] <= toIdx) { to = list[i]; break; } }
+                if (to === null) { to = list[0]; }
+                for (i = 0; i < list.length; i++) { if (list[i] >= fromIdx && list[i] <= to) { from = list[i]; break; } }
+                if (from === null) {
+                    for (i = 0; i < list.length; i++) { if (list[i] >= to - 11 && list[i] <= to) { from = list[i]; break; } }
+                }
+                toIdx = to;
+                fromIdx = (from === null) ? to : from;
             }
-            if (toValues.length > 0 && toValues.indexOf(toIdx) < 0) {
-                toIdx = nearestValue(toValues, toIdx);
-                $toSel.val(String(toIdx));
-            }
-            if (fromIdx > toIdx) {
-                fromIdx = toIdx;
-                $fromSel.val(String(fromIdx));
-            }
+            populateSelectOptions($fromSel, fromIdx);
+            populateSelectOptions($toSel, toIdx);
+            return fromIdx !== oldFrom || toIdx !== oldTo;
         }
 
-        function nearestValue(values, target) {
-            var best = values[0];
-            for (var i = 1; i < values.length; i++) {
-                if (Math.abs(values[i] - target) < Math.abs(best - target)) {
-                    best = values[i];
-                }
+        /* VAS163 2026-12-10: bar label = compact amount WITH the base currency, as VAS_277
+           (e.g. "₹36.82K"): the common VIS.Util.BrowserCultureFormatter gives the unit and digits in the
+           browser culture, the browser culture places the currency sign; ISO code, symbol and precision
+           come from the server. Was a currency-less 1-decimal "15.9K". */
+        function formatBarAmount(value) {
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var sign = n < 0 ? '-' : '';
+            var isoCode = String(currencyInfo.iso || '').trim();
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, isoCode, currencyInfo.precision);
+            if (isoCode) {
+                try {
+                    var parts = new Intl.NumberFormat(window.navigator.language, { style: 'currency', currency: isoCode }).formatToParts(1);
+                    var ci = -1, ni = -1;
+                    parts.forEach(function (p, idx) {
+                        if (p.type === 'currency' && ci < 0) { ci = idx; }
+                        if (p.type === 'integer' && ni < 0) { ni = idx; }
+                    });
+                    if (ci >= 0 && ni >= 0) {
+                        var sym = parts[ci].value;
+                        if (ci < ni) {
+                            return sign + sym + (parts[ci + 1] && parts[ci + 1].type === 'literal' ? parts[ci + 1].value : '') + compact;
+                        }
+                        return sign + compact + (parts[ci - 1] && parts[ci - 1].type === 'literal' ? parts[ci - 1].value : '') + sym;
+                    }
+                } catch (e) { /* fall back to the server symbol in front */ }
             }
-            return best;
+            return sign + (String(currencyInfo.symbol || '').trim() || isoCode) + compact;
         }
 
         function buildWidget() {
@@ -316,6 +347,7 @@
         }
 
         function handleFilterChange(changedSource) {
+            reloadedForSnap = false;
             fromIdx = parseInt($fromSel.val(), 10);
             toIdx = parseInt($toSel.val(), 10);
             var clamped = false;
@@ -352,7 +384,14 @@
             loadTrendData();
         }
 
+        // VAS163 2026-12-10: at most one automatic reload per user action, so a range that cannot
+        // settle never loops.
+        var reloadedForSnap = false;
+
+        var pendingLoads = 0; // VAS163 2026-12-10: the busy overlay stays up through an automatic reload
+
         function loadTrendData() {
+            pendingLoads++;
             showBusy(true);
 
             var fromYM = idxToYearMonth(fromIdx);
@@ -383,7 +422,13 @@
                         // calendar range when absent).
                         if (data.availableMonths && data.availableMonths.length > 0) {
                             availableMonths = data.availableMonths;
-                            refreshFilterOptions();
+                            // VAS163 2026-12-10: the snapped range differs from the one just loaded ->
+                            // load it, so the bars match the pickers and the subtitle.
+                            if (refreshFilterOptions() && !reloadedForSnap) {
+                                reloadedForSnap = true;
+                                loadTrendData();
+                                return;
+                            }
                         }
                     } else {
                         trendSeries = [];
@@ -395,7 +440,8 @@
                     renderChart();
                 },
                 complete: function () {
-                    showBusy(false);
+                    pendingLoads = Math.max(0, pendingLoads - 1);
+                    if (pendingLoads === 0) { showBusy(false); }
                 }
             });
         }
@@ -406,7 +452,7 @@
             var curSym = currencyInfo.symbol || currencyInfo.iso || ''; // VAS163 2026-11-10: browser locale (6-Nov retest2).
             var fromLabel = idxToLabel(fromIdx);
             var toLabel = idxToLabel(toIdx);
-            var monthCount = trendSeries.length || 1;
+            var monthCount = toIdx - fromIdx + 1; // VAS163 2026-12-10: the selected range (the series now always matches it)
 
             var subTxt = fromLabel + ' – ' + toLabel + ' · ' + monthCount + ' ' + lbl("VAS_208_Months", "months") + ' · ' + lbl("VAS_208_POValueIn", "PO value in") + ' ' + curSym;
             $subLabel.text(subTxt);
@@ -440,7 +486,8 @@
                 // VAS163 2026-11-10: browser locale (6-Nov retest2). Bar value and month labels built client-side.
                 // VAS163 2026-11-12: bar label = culture compact magnitude for every value (currency is named in the
                 // subtitle); was a fixed 1e3 threshold + whole-unit rounding.
-                var valDisplay = VIS.Util.formatCompactAmount(item.value > 0 ? item.value : 0, currencyInfo.iso || '', 1);
+                // VAS163 2026-12-10: with the currency and its precision, as VAS_277 ("₹36.82K").
+                var valDisplay = formatBarAmount(item.value > 0 ? item.value : 0);
                 var itemLabel = ymLabel(item.year, item.month);
                 var itemShort = ymShort(item.year, item.month);
 
@@ -897,6 +944,7 @@
         };
 
         this.refreshWidget = function () {
+            reloadedForSnap = false;
             loadTrendData();
         };
 

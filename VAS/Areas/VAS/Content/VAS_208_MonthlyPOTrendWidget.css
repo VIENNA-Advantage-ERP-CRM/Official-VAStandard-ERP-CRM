@@ -45,6 +45,7 @@
     overflow: hidden;
     text-align: left;
     backdrop-filter: blur(8px);
+    position: relative; /* VAS163 2026-12-10: anchors the filter toast (.vas-mpt-toast) */
 }
 
 /* ---------- WIDGET HEADER ---------- */
@@ -251,26 +252,26 @@
 }
 
 /* ---------- TOAST NOTIFICATION ---------- */
+/* VAS163 2026-12-10: shown inside the widget over the From / To filter (top right), same look as
+   VAS_277's .vas277-toast; was a page-wide pill at the bottom of the screen. */
 .vas-mpt-toast {
-    position: fixed;
-    left: 50%;
-    bottom: 56px;
-    transform: translateX(-50%) translateY(10px);
-    background: #002640;
+    position: absolute;
+    top: 0.6em;
+    right: 0.85em;
+    background: #102C3F;
     color: #FFFFFF;
-    font-size: 13px;
-    padding: 10px 18px;
-    border-radius: 999px;
-    box-shadow: 0 12px 28px rgba(0, 38, 64, 0.3);
+    font-size: 0.6875em;
+    padding: 0.5em 0.75em;
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(15, 61, 97, 0.22);
+    z-index: 5;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.22s, transform 0.22s;
-    z-index: 100000;
+    transition: opacity 0.2s ease;
 }
 
 .vas-mpt-toast.vas-mpt-toast-show {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
 }
 
 /* ============================================================

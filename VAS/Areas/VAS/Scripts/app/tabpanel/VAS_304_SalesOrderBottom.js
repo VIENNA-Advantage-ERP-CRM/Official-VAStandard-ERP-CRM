@@ -146,6 +146,8 @@
 
         var $self = this;
         var $root, $busy, $body, $emptyState, $linesBody, $totalsRow, $pager;
+        /* VAI154: deleted lines of the order (line history), shown for viewing only when the history icon is open */
+        var $deletedBtn, $deletedBody, deletedLines = [], showDeleted = false, deletedOrderId = 0;
         var $addBtn, $saveBtn, $deleteBtn, $refreshBtn, $selectAll;
 
         /* parent order context returned by GetPanelData */
@@ -224,6 +226,9 @@
         var grpSep = dotDecimal ? "," : ".";
 
         function parseNum(s) {
+            // VAI154: a real number is already culture-neutral (callouts / server values) - never re-read it through the
+            // browser's separators ("9.58" would become 958 where "." is the thousands mark).
+            if (typeof s === "number") return isFinite(s) ? s : 0;
             s = String(s == null ? "" : s).split(grpSep).join("");
             if (decSep !== ".") s = s.split(decSep).join(".");
             var n = parseFloat(s.replace(/[^0-9.\-]/g, ""));
@@ -317,7 +322,7 @@
             if (!isMsgMiss(t, key)) return t;
             var el = elementCaption(key);
             if (el) return el;
-            return (fallback !== undefined) ? fallback : key;
+            return key;   // VAI154: text only from AD_Message / AD_Element, no text of our own
         }
 
         function precision() { return (parent && parent.StdPrecision >= 0) ? parent.StdPrecision : 2; }
@@ -551,6 +556,7 @@
                     // The header snapshot the unsaved lines were priced against.
                     var prevParent = parent;
                     parent = data || null;
+                    loadDeletedLines((parent && +parent.C_Order_ID) || 0);   // VAI154
                     linesTotal = (parent && parent.LinesTotal) || 0;
                     linePage = (parent && +parent.LinePage) || 0;
                     linePageSize = (parent && +parent.LinePageSize) || 20;
@@ -713,6 +719,7 @@
             // Also tear down any open dialog so a fixed backdrop isn't orphaned over the page.
             closeDialogs();
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
+            deletedLines = []; showDeleted = false; deletedOrderId = 0; renderDeleted();   // VAI154
             parent = null; lines = [];
             if (isNewRecord) {
                 // New unsaved record — show a blank panel (no message).
@@ -1039,7 +1046,13 @@
             var $panel = $('<section class="vas-so304-panel" aria-label="' + esc(docTitle()) + '"></section>');
 
             var $header = $('<header class="vas-so304-panel__header"></header>');
-            $header.append('<div><h2 class="vas-so304-panel__title">' + esc(docTitle()) + '</h2></div>');
+            var $title = $('<div class="vas-so304-panel__titlewrap"><h2 class="vas-so304-panel__title">' + esc(docTitle()) + '</h2></div>');
+            // VAI154: history icon, only there when the order has deleted lines
+            $deletedBtn = $('<button type="button" class="vas-so304-delbtn vas-so304-is-hidden" data-action="toggle-deleted">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></button>');
+            $title.append($deletedBtn);
+            $header.append($title);
 
             var $actions = $('<div class="vas-so304-panel__actions"></div>');
             // Scan hidden for now (handler/markup kept so it can be re-enabled by
@@ -1059,6 +1072,8 @@
 
             var $table = $('<div class="vas-so304-table" role="table"></div>');
             $table.append(buildHeadRow());
+            $deletedBody = $('<div class="vas-so304-tbody vas-so304-tbody--deleted"></div>');   // VAI154: above the lines
+            $table.append($deletedBody);
             $linesBody = $('<div class="vas-so304-tbody"></div>');
             $table.append($linesBody);
             $totalsRow = $('<div class="vas-so304-totals-block"></div>');
@@ -1073,6 +1088,7 @@
 
             $header.on("click", "[data-action=open-scan]", openScanDialog);
             $header.on("click", "[data-action=add-line]", function () { addLine(); });
+            $header.on("click", "[data-action=toggle-deleted]", function () { showDeleted = !showDeleted; renderDeleted(); });   // VAI154
             $header.on("click", "[data-action=refresh]", function () { refreshPanel(); });
             // Save on mousedown (not click): mousedown fires BEFORE the focused cell
             // editor blurs, so we can flush that pending edit ourselves and the action
@@ -1095,17 +1111,18 @@
                 else for (var i = 0; i < lines.length; i++) lines[i]._sel = true;
                 render();
             });
-            $row.append('<div class="vas-so304-cell" role="columnheader">' + esc(lbl("VAS_107_ProductCharge", "Product / Charge")) + "</div>");
-            $row.append('<div class="vas-so304-cell" role="columnheader">' + esc(lbl("VAS_107_Description", "Description")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader">' + esc(lbl("VAS_107_QtyUom", "Quantity / UOM")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="Line" data-msg="">' + esc(headName("Line", "")) + "</div>");
+            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="M_Product_ID,C_Charge_ID" data-msg="VAS_107_ProductCharge">' + esc(headName("M_Product_ID,C_Charge_ID", "VAS_107_ProductCharge")) + "</div>");
+            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="Description" data-msg="VAS_107_Description">' + esc(headName("Description", "VAS_107_Description")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="QtyEntered,C_UOM_ID" data-msg="VAS_107_QtyUom">' + esc(headName("QtyEntered,C_UOM_ID", "VAS_107_QtyUom")) + "</div>");
             $row.append('<div class="vas-so304-cell vas-so304-cell--right vas-so304-hdr-price" role="columnheader">' + priceHeaderHtml() + "</div>");
             // Tax is right-aligned like the three figure columns around it. Left-aligned, its
             // heading sat one 0.75em gap from the RIGHT edge of the right-aligned Price
             // heading, so "Price" and "Tax" collided into what read as a single "Price Tax"
             // label. Right-aligning it puts a whole (empty) track between the two words and
             // makes Quantity / Price / Tax / Taxable Amount one tidy right-hand cluster.
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader">' + esc(lbl("VAS_107_Tax", "Tax")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader">' + esc(lbl("VAS_107_TaxableAmt", "Taxable Amount")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="C_Tax_ID" data-msg="VAS_107_Tax">' + esc(headName("C_Tax_ID", "VAS_107_Tax")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="TaxableAmt" data-msg="VAS_107_TaxableAmt">' + esc(headName("TaxableAmt", "VAS_107_TaxableAmt")) + "</div>");
             $row.append('<div class="vas-so304-cell vas-so304-cell--more" role="columnheader" aria-label="' + esc(lbl("VAS_107_More", "More")) + '"></div>');
             return $row;
         }
@@ -1113,7 +1130,7 @@
         /* Price header markup: "Price" with a smaller "(Incl. Tax)" second line when the
            price list is tax-inclusive. Returns already-escaped (safe) HTML. */
         function priceHeaderHtml() {
-            var main = esc(lbl("VAS_107_Price", "Price"));
+            var main = esc(headName("PriceEntered", "VAS_107_Price"));
             if (parent && parent.IsTaxIncluded)
                 main += '<span class="vas-so304-hdr-price-sub">' + esc(lbl("VAS_107_InclTax", "(Incl. Tax)")) + "</span>";
             return main;
@@ -1122,7 +1139,15 @@
         /* Re-render the (once-built) Price header cell for the current parent tax mode.
            Called from render() so the header tracks the order/price-list data that loads
            AFTER buildHeadRow ran. */
+        // VAI154: a column heading is the AD_Field name (user's language) of its columns; the message only until the metadata is loaded
+        function headName(cols, key) {
+            var names = [], list = cols.split(",");
+            for (var i = 0; i < list.length; i++) { var m = columnMeta[list[i]]; if (m && m.Name) names.push(m.Name); }
+            return names.length ? names.join(" / ") : (key ? lbl(key) : "");
+        }
+
         function updatePriceHeader() {
+            if ($body) $body.find("[data-cols]").each(function () { var h = $(this); h.text(headName(h.attr("data-cols"), h.attr("data-msg"))); });
             if ($body) $body.find(".vas-so304-hdr-price").html(priceHeaderHtml());
         }
 
@@ -1167,6 +1192,60 @@
             renderTotals();
             renderHeaderButtons();
             renderPager();
+            renderDeleted();   // VAI154
+        }
+
+        /* VAI154: reads the deleted lines of the order (line history) and shows the history icon when there are any. */
+        function loadDeletedLines(orderId) {
+            if (orderId !== deletedOrderId) { deletedOrderId = orderId; deletedLines = []; showDeleted = false; renderDeleted(); }
+            if (!orderId) return;
+            $.ajax({
+                url: VIS.Application.contextUrl + "VAS_304_SalesOrderBottom/GetDeletedLines",
+                type: "GET", dataType: "json", data: { C_Order_ID: orderId },
+                success: function (raw) {
+                    if (orderId !== deletedOrderId) return;   // another order is shown by now
+                    var res = (typeof raw === "string" && raw) ? jQuery.parseJSON(raw) : raw;
+                    deletedLines = $.isArray(res) ? res : [];
+                    if (!deletedLines.length) showDeleted = false;
+                    renderDeleted();
+                },
+                error: function (err) { console.log(err); }
+            });
+        }
+
+        /* VAI154: the history icon and, when it is open, the deleted lines in the columns of the line table (view only). */
+        function renderDeleted() {
+            if (!$deletedBtn || !$deletedBody) return;
+            var title = lbl("Deleted") + " (" + deletedLines.length + ")";
+            $deletedBtn.toggleClass("vas-so304-is-hidden", !deletedLines.length).toggleClass("is-open", showDeleted)
+                .attr({ title: title, "aria-label": title, "aria-pressed": showDeleted ? "true" : "false" });
+            $deletedBody.empty();
+            if (!showDeleted) return;
+            var culture = window.navigator.language;
+            function money(n) { return VAS.formatAmountByBrowser(+n || 0, (parent && parent.CurISO) || "", precision(), { symbol: (parent && parent.CurSymbol) || "" }); }
+            function quantity(n, p) { return (+n || 0).toLocaleString(culture, { minimumFractionDigits: p, maximumFractionDigits: p }); }
+            function changed(v) {
+                var dt = new Date(String(v || "").replace(" ", "T"));
+                return isNaN(dt.getTime()) ? "" : dt.toLocaleString(culture, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+            }
+            function cell(html, right) { return '<div class="vas-so304-cell' + (right ? ' vas-so304-cell--right' : '') + '" role="cell">' + html + '</div>'; }
+            function text(v) { return '<span class="vas-so304-deltext" title="' + esc(v) + '">' + esc(v) + '</span>'; }
+            for (var i = 0; i < deletedLines.length; i++) {
+                var d = deletedLines[i];
+                var name = (d.ProductValue ? d.ProductValue + " · " : "") + (d.Name || "");
+                $deletedBody.append('<div class="vas-so304-row vas-so304-row--deleted" role="row">' +
+                    cell("") +
+                    cell("") +
+                    cell(text(name) + '<span class="vas-so304-deltag">' + esc(lbl("Deleted")) + '</span>' +
+                        '<span class="vas-so304-deldate">' + esc(lbl("Updated") + ": " + changed(d.ChangedOn)) + '</span>') +
+                    cell(text(d.Description || "")) +
+                    cell(text(quantity(d.QtyEntered, d.UOMPrecision) + " " + (d.UOMName || "")), true) +
+                    cell(text(money(d.Price)), true) +
+                    cell(text(d.TaxName || ""), true) +
+                    cell(text(money(d.LineNetAmt)), true) +
+                    cell("") +
+                    '</div>');
+            }
         }
 
         /* Server-side line pager: "Showing X-Y of N" on the left, "‹ P of Q ›" on the
@@ -1220,9 +1299,9 @@
             // across all pages. refreshSummary() populates taxSummary after each load/save/delete.
             if (taxSummary && taxSummary.length) {
                 var h = taxSummary[0];
-                var sym = h.CurSymbol ? h.CurSymbol + " " : "";
                 var prec = (h.StdPrecision != null && h.StdPrecision >= 0) ? h.StdPrecision : precision();
-                function fmtP(n) { return sym + (+n || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: prec, maximumFractionDigits: prec }); }
+                // VAI154: the shared VAS formatter places the sign as the browser culture does
+                function fmtP(n) { return VAS.formatAmountByBrowser(+n || 0, h.CurISO || (parent && parent.CurISO) || "", prec, { symbol: h.CurSymbol || "" }); }
                 $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtP(h.TotalLines), false));
                 var taxTotal = 0;
                 for (var i = 0; i < taxSummary.length; i++) {
@@ -1272,8 +1351,7 @@
                 tax += lineTaxSaved(lines[i]) + lineSurcharge(lines[i]);
                 tcs += lineTcs(lines[i]);
             }
-            var sym = (parent && parent.CurSymbol) ? parent.CurSymbol + " " : "";
-            function fmt(n) { return sym + fmtMoney(n); }
+            function fmt(n) { return VAS.formatAmountByBrowser(+n || 0, (parent && parent.CurISO) || "", precision(), { symbol: (parent && parent.CurSymbol) || "" }); }   // VAI154
             $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmt(sub), false));
             $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmt(tax), false));
             if (tcs) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmt(tcs), false));
@@ -1569,9 +1647,7 @@
                 // A blanket may be set OR cleared, so 0 on either side is a real value here.
                 if (idChanged(t, "C_Order_Blanket", +(parent.C_Order_Blanket || lg.C_Order_Blanket || 0), true)) return true;
                 if (flagChanged(t, "IsDropShip", !!parent.IsDropShip)) return true;
-                // The panel follows the ORDER's own Prices-Include-Tax flag (C_Order.IsTaxIncluded,
-                // 21-Oct-2026, no longer the price list's), so a change of it re-fetches.
-                if (flagChanged(t, "IsTaxIncluded", !!parent.IsTaxIncluded)) return true;
+                // VAI154: Prices-Include-Tax is the price list's flag; a change of the price list re-fetches.
                 return false;
             } catch (e) { return false; }
         }
@@ -1754,6 +1830,8 @@
                 renderHeaderButtons();
             });
 
+            // VAI154: the line number as the window holds it, read only
+            $row.append($('<div class="vas-so304-cell vas-so304-cell--right" role="cell"></div>').text(v.Line || ""));
             $row.append(renderPrimaryCell(line));
             $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_107_AddDescription", "Add description…"), { maxLength: colFieldLength("Description") }));
             $row.append(renderQtyUomCell(line));
@@ -1948,11 +2026,11 @@
                 var $inp = field === "description"
                     ? $('<textarea rows="1" class="vas-so304-cell-edit__input vas-so304-cell-edit__textarea"></textarea>')
                     : $('<input type="text" class="vas-so304-cell-edit__input" />');
-                $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? 2 : precision()) : (value || ""));
+                $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? qtyPrec(line) : precision()) : (value || ""));
                 $inp.attr("placeholder", placeholder || "");
                 if (opts.maxLength > 0) $inp.attr("maxlength", opts.maxLength);   // AD_Column.FieldLength cap
                 if (opts.align === "right") $inp.css("text-align", "right");
-                if (opts.amount) bindAmountInput($inp);
+                if (opts.amount) bindAmountInput($inp, field === "quantity" ? qtyPrec(line) : precision());
                 // Taxable Amount follows the PRICE as it is typed (06-Oct-2026): it used to
                 // change only once the cell was left, so a typed price showed beside the old
                 // amount. The line itself is not touched until the commit on blur.
@@ -2001,9 +2079,9 @@
 
             // quantity (top)
             if (editQty) {
-                var $q = $('<input type="text" class="vas-so304-cell-edit__input" inputmode="decimal" />').val(fmtAmtInput(v.QtyEntered, 2)).css("text-align", "right");
+                var $q = $('<input type="text" class="vas-so304-cell-edit__input" inputmode="decimal" />').val(fmtAmtInput(v.QtyEntered, qtyPrec(line))).css("text-align", "right");
                 var qLen = colFieldLength("QtyEntered"); if (qLen > 0) $q.attr("maxlength", qLen);   // AD_Column.FieldLength cap
-                bindAmountInput($q);
+                bindAmountInput($q, qtyPrec(line));
                 $q.on("blur", function () { commitField(line, "quantity", parseNum($q.val())); editing = null; render(); });
                 $q.on("keydown", function (e) {
                     e.stopPropagation();
@@ -2016,7 +2094,7 @@
                 setTimeout(function () { $q.focus(); $q.select(); }, 0);
             } else {
                 var hasQ = v.QtyEntered !== undefined && v.QtyEntered !== "" && +v.QtyEntered !== 0;
-                wrap.append(dispInput(line, "quantity", hasQ ? fmtAmtInput(v.QtyEntered, 2) : "",
+                wrap.append(dispInput(line, "quantity", hasQ ? fmtAmtInput(v.QtyEntered, qtyPrec(line)) : "",
                     { align: "right", placeholder: lbl("VAS_107_Qty", "Qty"), cls: "vas-so304-qtyval", readOnly: isColumnReadOnly(line, "QtyEntered") }));
             }
 
@@ -3046,6 +3124,15 @@
             };
         }
 
+        // VAI154: a date as the browser's culture writes it; yyyy-mm-dd is read as a local date
+        function fmtDateDisplay(d) {
+            if (!d) return "";
+            var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d));
+            var dt = (d instanceof Date) ? d : (m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(d));
+            if (isNaN(dt.getTime())) return String(d).slice(0, 10);
+            return dt.toLocaleDateString(window.navigator.language, { day: "2-digit", month: "short", year: "numeric" });
+        }
+
         function dateStr(d) {
             if (!d) return "";
             var dt = (d instanceof Date) ? d : new Date(d);
@@ -3075,6 +3162,17 @@
             d.taxName = v.C_Tax_ID > 0 ? (taxName(v.C_Tax_ID) || d.taxName) : "";
             line.dirty = true;
         }
+        // VAI154: decimals of a quantity = C_UOM.StdPrecision of the line's unit (2 only while the unit is not known)
+        function qtyPrec(line) {
+            var id = +line.values.C_UOM_ID, lists = [line._lk && line._lk.uom, uomList];
+            for (var k = 0; k < lists.length; k++)
+                for (var i = 0; lists[k] && i < lists[k].length; i++) {
+                    var u = lists[k][i];
+                    if (+u.C_UOM_ID === id && u.StdPrecision != null) return +u.StdPrecision;
+                }
+            return 2;
+        }
+
         function uomName(id) { for (var i = 0; i < uomList.length; i++) if (uomList[i].C_UOM_ID === id) return uomList[i].Name; return ""; }
         function taxName(id) { for (var i = 0; i < taxList.length; i++) if (taxList[i].C_Tax_ID === id) return taxList[i].Name; return ""; }
 
@@ -4664,6 +4762,7 @@
                     if (asi > 0) runCallout(line, "M_AttributeSetInstance_ID");
                     else render();
                 },
+                okDismisses: true,   // VAI154: OK without a selection restores the focus as Cancel does
                 // Picker dismissed without selecting -> don't leave focus stranded;
                 // land on the description field (same as a product with no attribute set).
                 onClose: function () {
@@ -4734,7 +4833,7 @@
                         // Lot No: the lot, else the serial number - never the instance id.
                         code: r.Lot || r.SerNo || "",
                         label: r.Description || "",
-                        spec: r.GuaranteeDate ? dateStr(r.GuaranteeDate) : "",   // guarantee / expiration
+                        spec: r.GuaranteeDate ? fmtDateDisplay(r.GuaranteeDate) : "",   // guarantee / expiration
                         locator: r.Value || "",                                  // l.Value (locator)
                         availability: fmtMoney(qoh),                             // QtyOnHand
                         qtyOnHand: qoh,

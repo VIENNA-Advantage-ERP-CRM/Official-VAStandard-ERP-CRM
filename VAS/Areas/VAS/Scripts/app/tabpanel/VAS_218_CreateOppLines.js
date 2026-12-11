@@ -255,7 +255,7 @@
          * @returns {string} Translated text.
          */
         function msg(key, def) {
-            return translated(key) || def || key;
+            return translated(key) || key;   // VAI154: text only from AD_Message
         }
 
         /**
@@ -265,7 +265,7 @@
          * @returns {string}
          */
         function lbl(key, def) {
-            return translated(key) || def || key;
+            return translated(key) || key;   // VAI154: text only from AD_Message
         }
 
         /**
@@ -402,14 +402,13 @@
          * @param {number} n
          * @returns {string}
          */
+        // VAI154: decimals of the opportunity's currency
+        function amountPrecision() { return (parent && parent.StdPrecision >= 0) ? parent.StdPrecision : 2; }
+
         function fmtMoney(n) {
             var v = (n == null || isNaN(n)) ? 0 : parseFloat(n);
             if (Math.abs(v) > AMOUNT_MAX_VALUE) v = AMOUNT_MAX_VALUE;
-            try {
-                return v.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            } catch (e) {
-                return v.toFixed(2);
-            }
+            return VAS.formatAmountByBrowser(v, "", amountPrecision());   // VAI154
         }
 
         /**
@@ -422,7 +421,7 @@
         function fmtMoneyEdit(n) {
             var v = (n == null || isNaN(n)) ? 0 : parseFloat(n);
             if (Math.abs(v) > AMOUNT_MAX_VALUE) v = AMOUNT_MAX_VALUE;
-            return fmtEditNumber(v, 2, 2);
+            return fmtEditNumber(v, amountPrecision(), amountPrecision());   // VAI154
         }
 
         /**
@@ -433,19 +432,11 @@
          * @returns {string}
          */
         function fmtCurrency(n) {
-            var iso = (parent && parent.CurISO) ? String(parent.CurISO) : "";
-            if (iso) {
-                try {
-                    var v = (n == null || isNaN(n)) ? 0 : parseFloat(n);
-                    if (Math.abs(v) > AMOUNT_MAX_VALUE) v = AMOUNT_MAX_VALUE;
-                    return new Intl.NumberFormat(lang, {
-                        style: "currency", currency: iso,
-                        minimumFractionDigits: 2, maximumFractionDigits: 2
-                    }).format(v);
-                } catch (e) { /* fall through to symbol + number */ }
-            }
-            var sym = (parent && parent.CurSymbol) ? parent.CurSymbol + " " : "";
-            return sym + fmtMoney(n);
+            var v = (n == null || isNaN(n)) ? 0 : parseFloat(n);
+            if (Math.abs(v) > AMOUNT_MAX_VALUE) v = AMOUNT_MAX_VALUE;
+            // VAI154: the shared VAS formatter (browser culture, currency of the opportunity)
+            return VAS.formatAmountByBrowser(v, (parent && parent.CurISO) || "", amountPrecision(),
+                { symbol: (parent && parent.CurSymbol) || "" });
         }
 
         /**
@@ -2367,44 +2358,9 @@
          * @returns {jQuery}
          */
         function renderLineNoCell(line, idx) {
-            var v = line.values;
+            // VAI154: Line No is the number the window holds - shown, not edited
             var cell = $('<div class="vas-ol-cell vas-ol-cell--right" role="cell"></div>');
-            if (!((parseInt(v.VAS_OppLines_ID, 10) || 0) > 0)) {
-                cell.append('<span class="vas-ol-lineno">' + esc(v.Line || "") + '</span>');
-                return cell;
-            }
-            var isEditingThis = editing && editing.rowId === line.rowId && editing.field === "lineno";
-            var wrap = $('<div class="vas-ol-cell-edit"></div>');
-            if (isEditingThis) wrap.addClass("is-editing");
-            cell.append(wrap);
-            if (isEditingThis) {
-                var $inp = $('<input type="text" class="vas-ol-cell-edit__input" inputmode="numeric" maxlength="9" />')
-                    .val(v.Line || "").css("text-align", "right");
-                var commitNo = function () {
-                    var ln = parseInt(String($inp.val()).replace(/[^0-9]/g, ""), 10);
-                    if (!isNaN(ln) && ln > 0) fieldSet(line, "Line", ln);   // empty or 0 keeps the old number
-                };
-                $inp.on("input", function () {
-                    var t = this.value.replace(/[^0-9]/g, "");
-                    if (t !== this.value) this.value = t;
-                });
-                $inp.on("blur", function () {
-                    commitNo();
-                    // Guard: editing may already point at another cell
-                    if (!editing || editing.rowId !== line.rowId || editing.field !== "lineno") return;
-                    editing = null;
-                    renderRow(idx);
-                });
-                $inp.on("keydown", function (e) {
-                    e.stopPropagation();
-                    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); $inp.trigger("blur"); }
-                    if (e.key === "Escape") { editing = null; renderRow(idx); }
-                });
-                wrap.append($inp);
-                setTimeout(function () { $inp.focus(); $inp.select(); }, 0);
-            } else {
-                wrap.append(dispInput(line, "lineno", v.Line ? String(v.Line) : "", { align: "right", cls: "vas-ol-linenoval" }));
-            }
+            cell.append('<span class="vas-ol-lineno">' + esc(line.values.Line || "") + '</span>');
             return cell;
         }
 
@@ -2993,6 +2949,7 @@
                         editing = { rowId: line.rowId, field: "description" };
                         applyAttributePricing(line);
                     },
+                    okDismisses: true,   // VAI154: OK without a selection restores the focus as Cancel does
                     onClose: function () {
                         attrState = null;
                         editing = { rowId: line.rowId, field: "description" };

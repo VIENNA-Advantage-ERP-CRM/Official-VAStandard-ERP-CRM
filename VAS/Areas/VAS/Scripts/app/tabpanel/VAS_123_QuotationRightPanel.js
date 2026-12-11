@@ -61,6 +61,26 @@
         var _taskAssg = [];
 
         // ── Helper: HTML escape ──────────────────────────────────────────────
+        // VAI154: mail bodies are HTML written by outside senders. Before one is put on the page or into the reply editor,
+        // drop elements that can run code or load other pages, and every on* handler / javascript: link.
+        function sanitizeMailHtml(html) {
+            var tpl = document.createElement('template');
+            tpl.innerHTML = String(html || '');
+            var bad = tpl.content.querySelectorAll('script,iframe,object,embed,link,meta,base,form');
+            for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+            var all = tpl.content.querySelectorAll('*');
+            for (var j = 0; j < all.length; j++) {
+                var attrs = all[j].attributes;
+                for (var k = attrs.length - 1; k >= 0; k--) {
+                    var n = attrs[k].name.toLowerCase(), v = String(attrs[k].value || '').replace(/\s+/g, '').toLowerCase();
+                    if (n.indexOf('on') === 0 || ((n === 'href' || n === 'src') && v.indexOf('javascript:') === 0)) {
+                        all[j].removeAttribute(attrs[k].name);
+                    }
+                }
+            }
+            return tpl.innerHTML;
+        }
+
         function esc(v) {
             return String(v == null ? '' : v)
                 .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -2562,7 +2582,7 @@
                     addrRow(msg('To'),   toHtml),
                     addrRow(msg('CC'),   ccHtml),
                     '</table>',
-                    data.body ? '<div class="vas_123_qrp-emd-body">' + data.body + '</div>' : ''
+                    data.body ? '<div class="vas_123_qrp-emd-body">' + sanitizeMailHtml(data.body) + '</div>' : ''
                 ].join('');
 
                 var footHtml = [
@@ -2586,7 +2606,7 @@
                     var tableId   = $self.table_ID || 0;
                     var replyTo   = data.direction === 'in' ? (data.fromEmail || '') : (data.toEmail || '');
                     var subject   = 'RE: ' + (data.subject || '');
-                    var replyBody = '<br><br><hr>' + (data.body || '');
+                    var replyBody = '<br><br><hr>' + sanitizeMailHtml(data.body);
                     var email     = new VIS.Email(replyTo, null, null, currentOrderId, true, true, tableId, replyBody, subject, null);
                     var c         = new VIS.CFrame();
                     c.setName(msg('EMail'));

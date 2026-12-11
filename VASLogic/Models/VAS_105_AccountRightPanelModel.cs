@@ -164,7 +164,7 @@ namespace VAS.Models
                 sb.Append("           WHEN 'B' THEN 'Gold'");
                 sb.Append("           ELSE 'Silver'");
                 sb.Append("       END AS tier,");
-                sb.Append("       u.Name AS contact_name,");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS contact_name,");
                 sb.Append("       u.Title AS contact_title,");
                 sb.Append("       u.EMail AS contact_email,");
                 sb.Append("       u.Phone AS contact_phone,");
@@ -462,24 +462,10 @@ namespace VAS.Models
         // §3  Locations
         // ─────────────────────────────────────────────────────────
 
-        /// <summary>
-        /// Text of a location-type message key (VAS_105_ShipBillTo / ShipTo / BillTo / Site).
-        /// Msg.GetMsg returns the key itself in brackets ("[VAS_105_ShipBillTo]") when AD_Message
-        /// has no row for it; that raw key must never reach the screen, so an English fallback is
-        /// used until the message exists.
-        /// </summary>
+        /// <summary>VAI154: text of a location-type message key, from AD_Message only.</summary>
         private static string LocationTypeText(Ctx ctx, string key)
         {
-            string text = Msg.GetMsg(ctx, key);
-            if (!string.IsNullOrEmpty(text) && !text.StartsWith("[") && text != key)
-                return text;
-            switch (key)
-            {
-                case "VAS_105_ShipBillTo": return "Ship To / Bill To";
-                case "VAS_105_ShipTo": return "Ship To";
-                case "VAS_105_BillTo": return "Bill To";
-                default: return "Site";
-            }
+            return Msg.GetMsg(ctx, key);
         }
 
         /// <summary>
@@ -515,7 +501,7 @@ namespace VAS.Models
                 sb.Append("            WHEN bpl.IsBillTo = 'Y' THEN 'VAS_105_BillTo'");
                 sb.Append("            ELSE 'VAS_105_Site' END AS loc_type,");
                 // Scalar subquery for primary contact — avoids duplicate rows from a JOIN
-                sb.Append("       (SELECT MIN(uu.Name) FROM AD_User uu WHERE uu.C_BPartner_Location_ID = bpl.C_BPartner_Location_ID AND uu.IsActive = 'Y') AS primary_contact");
+                sb.Append("       (SELECT MIN(TRIM(COALESCE(uu.Name,N'') || ' ' || COALESCE(uu.LastName,N''))) FROM AD_User uu WHERE uu.C_BPartner_Location_ID = bpl.C_BPartner_Location_ID AND uu.IsActive = 'Y') AS primary_contact");
                 // Drive FROM C_BPartner_Location directly; the old AD_USER INNER JOIN excluded locations without linked users
                 sb.Append("  FROM C_BPartner_Location bpl");
                 sb.Append("  LEFT OUTER JOIN C_Location l ON (l.C_Location_ID = bpl.C_Location_ID)");
@@ -632,7 +618,7 @@ namespace VAS.Models
                 sb.Append("       cur.ISO_Code AS cur_iso,");
                 sb.Append("       COALESCE(cur.StdPrecision, 2) AS cur_precision,");
                 sb.Append("       COALESCE(vo.Description, N'') AS description,");
-                sb.Append("       pc.Name AS primary_contact,");
+                sb.Append("       TRIM(COALESCE(pc.Name,N'') || ' ' || COALESCE(pc.LastName,N'')) AS primary_contact,");
                 sb.Append("       ns.Name AS next_step,");
                 sb.Append("       TO_CHAR(vo.Updated,'YYYY-MM-DD') AS stage_updated");
                 sb.Append("  FROM VAS_Opportunity vo");
@@ -1186,11 +1172,11 @@ namespace VAS.Models
                 sb.Append("       rs.Name AS status,");
                 sb.Append("       TO_CHAR(r.Created,'YYYY-MM-DD') AS opened,");
                 sb.Append("       CAST(DAYSBETWEEN(CURRENT_DATE, r.Created) AS INTEGER) AS age_days,");
-                sb.Append("       u.Name AS contact,");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS contact,");
                 sb.Append("       r.DateNextAction AS date_next_action,");
                 sb.Append("       CAST(DAYSBETWEEN(r.Updated, CURRENT_DATE) AS INTEGER) AS inactive_days,");
                 sb.Append("       COALESCE(r.Result, N'') AS description,");
-                sb.Append("       COALESCE(sr.Name, N'') AS assigned_to,");
+                sb.Append("       TRIM(COALESCE(sr.Name,N'') || ' ' || COALESCE(sr.LastName,N'')) AS assigned_to,");
                 sb.Append("       COALESCE(bp.Name, N'') AS customer_name");
                 sb.Append("  FROM R_Request r");
                 sb.Append("  LEFT OUTER JOIN R_Status rs ON (rs.R_Status_ID = r.R_Status_ID)");
@@ -1428,6 +1414,35 @@ namespace VAS.Models
         // §7b  GetWindowId — window navigation helper
         // ─────────────────────────────────────────────────────────
 
+        /// <summary>
+        /// VAI154: the window the Zoom Screen Setting for Forms (VAS_ZoomScreenConfig) names for a screen, 0 when the screen is
+        /// not configured. A tenant's own window wins over a system one.
+        /// </summary>
+        public static int GetConfiguredWindowId(Ctx ctx, string screenName)
+        {
+            if (string.IsNullOrWhiteSpace(screenName)) return 0;
+            try
+            {
+                if (MTable.Get_Table_ID("VAS_ZoomScreenConfig") <= 0) return 0;
+                string sql = "SELECT w.AD_Window_ID FROM VAS_ZoomScreenConfig zs"
+                           + " INNER JOIN AD_Window w ON (zs.Value = w.Name)"
+                           + " WHERE w.IsActive = 'Y' AND zs.IsActive = 'Y' AND zs.Name = @screenName"
+                           + " AND w.AD_Client_ID IN (0, @clientId) AND zs.AD_Client_ID IN (0, @clientId2)"
+                           + " ORDER BY w.AD_Client_ID DESC";
+                return Util.GetValueOfInt(DB.ExecuteScalar(sql, new SqlParameter[]
+                {
+                    new SqlParameter("@screenName", screenName.Trim()),
+                    new SqlParameter("@clientId",   ctx.GetAD_Client_ID()),
+                    new SqlParameter("@clientId2",  ctx.GetAD_Client_ID())
+                }, null));
+            }
+            catch (Exception ex)
+            {
+                _log.SaveError("VAS_105_AccountRightPanelModel.GetConfiguredWindowId", ex.Message);
+                return 0;
+            }
+        }
+
         /// <summary>Looks up AD_Window_ID by window Name for client-side navigation.</summary>
         public dynamic GetWindowId(Ctx ctx, string windowName)
         {
@@ -1436,6 +1451,10 @@ namespace VAS.Models
             try
             {
                 if (string.IsNullOrEmpty(windowName)) return response;
+
+                // VAI154: the Zoom Screen Setting for Forms decides first
+                int configuredWindowId = GetConfiguredWindowId(ctx, windowName);
+                if (configuredWindowId > 0) { response.windowId = configuredWindowId; return response; }
 
                 var sb = new StringBuilder();
                 sb.Append("SELECT w.AD_Window_ID FROM AD_Window w");
@@ -1714,7 +1733,7 @@ namespace VAS.Models
                 sb.Append("                                        AND c.IsActive = 'Y')");
                 sb.Append("           AND rl.Value = p.VAS_ProjectStatus AND rl.IsActive = 'Y') AS status_name,");
                 sb.Append("       TO_CHAR(p.DateFinish,'YYYY-MM-DD') AS due,");
-                sb.Append("       lead.Name AS lead,");
+                sb.Append("       TRIM(COALESCE(lead.Name,N'') || ' ' || COALESCE(lead.LastName,N'')) AS lead,");
                 // Budget source depends on the project's line level:
                 // 'P' (Project) → sum of direct project lines (C_ProjectLine.C_Project_ID)
                 // Any other value (Phase/Task/TaskLine) → sum of phase planned amounts (C_ProjectPhase)
@@ -1897,7 +1916,7 @@ namespace VAS.Models
                         sb.Append("       COALESCE(cd.VA048_CallNotes, cd.VA048_To) AS title,");
                     else
                         sb.Append("       COALESCE(NULLIF(cd.VA048_CallNotes, N''), cd.VA048_To, N'') AS title,");
-                    sb.Append("       u.Name AS who");
+                    sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                     sb.Append("  FROM VA048_CallDetails cd");
                     sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = cd.CreatedBy)");
                     sb.Append(" WHERE cd.IsActive = 'Y'");
@@ -1926,7 +1945,7 @@ namespace VAS.Models
                 sb.Append("SELECT TO_CHAR(ai.StartDate,'YYYY-MM-DD HH24:MI') AS when_ts,");
                 sb.Append("       ai.Subject AS title,");
                 sb.Append("       COALESCE(ai.Description, N'') AS description,");
-                sb.Append("       u.Name AS who");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                 sb.Append("  FROM AppointmentsInfo ai");
                 sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = ai.CreatedBy)");
                 sb.Append(" WHERE ai.IsActive = 'Y' AND ai.Record_ID = @bpId AND ai.AD_Table_ID = " + bPartnerTableId);
@@ -1960,7 +1979,7 @@ namespace VAS.Models
                 var sb = new StringBuilder();
                 sb.Append("SELECT TO_CHAR(ai.StartDate,'YYYY-MM-DD HH24:MI') AS when_ts,");
                 sb.Append("       ai.Subject AS title,");
-                sb.Append("       u.Name AS who");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                 sb.Append("  FROM AppointmentsInfo ai");
                 sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = ai.CreatedBy)");
                 sb.Append(" WHERE ai.IsActive = 'Y' AND ai.Record_ID = @bpId AND ai.AD_Table_ID = " + bPartnerTableId);
@@ -1985,7 +2004,7 @@ namespace VAS.Models
                 var sb = new StringBuilder();
                 sb.Append("SELECT TO_CHAR(n.Updated,'YYYY-MM-DD HH24:MI') AS when_ts,");
                 sb.Append("       COALESCE(n.TextMsg, n.Description, N'') AS title,");
-                sb.Append("       u.Name AS who");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                 sb.Append("  FROM AD_Note n");
                 sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = n.CreatedBy)");
                 sb.Append(" WHERE n.IsActive = 'Y' AND n.Record_ID = @bpId AND n.AD_Table_ID = " + bPartnerTableId);
@@ -2055,7 +2074,7 @@ namespace VAS.Models
                 var sb = new StringBuilder();
                 sb.Append("SELECT TO_CHAR(ce.Created,'YYYY-MM-DD HH24:MI') AS when_ts,");
                 sb.Append("       ce.CharacterData AS title,");
-                sb.Append("       u.Name AS who");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                 sb.Append("  FROM CM_Chat c");
                 sb.Append("  INNER JOIN CM_ChatEntry ce ON (ce.CM_Chat_ID = c.CM_Chat_ID AND ce.IsActive = 'Y')");
                 sb.Append("  LEFT OUTER JOIN AD_User u  ON (u.AD_User_ID  = ce.CreatedBy)");
@@ -2140,7 +2159,7 @@ namespace VAS.Models
                 sb.Append("SELECT e.CM_ChatEntry_ID AS id,");
                 sb.Append("       SUBSTR(e.CharacterData, 1, 4000) AS note_text,");
                 sb.Append("       COALESCE(e.Subject, N'') AS subject,");
-                sb.Append("       au.Name AS author,");
+                sb.Append("       TRIM(COALESCE(au.Name,N'') || ' ' || COALESCE(au.LastName,N'')) AS author,");
                 sb.Append("       TO_CHAR(e.Created,'YYYY-MM-DD HH24:MI') AS created,");
                 sb.Append("       e.CM_ChatEntryParent_ID AS parent_id,");
                 sb.Append("       e.ConfidentialType AS confidentiality");
@@ -2563,7 +2582,7 @@ namespace VAS.Models
                 sb.Append("       e.Subject AS Title,");
                 sb.Append("       SUBSTR(e.CharacterData, 1, 4000) AS Body,");
                 sb.Append("       TO_CHAR(e.Created, 'YYYY-MM-DD HH24:MI') AS WhenTs,");
-                sb.Append("       au.Name AS Who");
+                sb.Append("       TRIM(COALESCE(au.Name,N'') || ' ' || COALESCE(au.LastName,N'')) AS Who");
                 sb.Append("  FROM CM_ChatEntry e");
                 sb.Append("  LEFT OUTER JOIN AD_User au ON (au.AD_User_ID = COALESCE(e.AD_User_ID, e.CreatedBy) AND au.IsActive = 'Y')");
                 sb.Append(" WHERE e.IsActive = 'Y'");
@@ -2606,12 +2625,14 @@ namespace VAS.Models
             response.ccEmail     = "";
             response.who         = "";
             response.peopleNames = "";
+            response.attachments = new List<string>();   // VAI154
             try
             {
                 if (emailId <= 0) { response.id = 0; return response; }
 
                 var sb = new StringBuilder();
                 sb.Append("SELECT ma.MailAttachment1_ID AS Id,");
+                sb.Append("       COALESCE(ma.IsAttachment, 'N') AS HasAttach,");
                 sb.Append("       ma.Title AS Subject,");
                 // Full body — no SUBSTR. The detail view must show the whole mail; the old
                 // SUBSTR(..., 1, 4000) cut long (HTML) bodies off. The list preview is the
@@ -2625,7 +2646,7 @@ namespace VAS.Models
                 sb.Append("       ma.MailAddressFrom AS FromEmail,");
                 sb.Append("       ma.MailAddress AS ToEmail,");
                 sb.Append("       COALESCE(ma.MailAddressCc, N'') AS CcEmail,");
-                sb.Append("       u.Name AS Who");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS Who");
                 sb.Append("  FROM MailAttachment1 ma");
                 sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = ma.CreatedBy AND u.IsActive = 'Y')");
                 sb.Append(" WHERE ma.IsActive = 'Y'");
@@ -2652,6 +2673,18 @@ namespace VAS.Models
                     // fromName / people (names; never BCC) — shared with the Sales Quotation panel.
                     ApplyMailPeople(ctx, response, Util.GetValueOfString(row["FromEmail"]),
                         toAddr, ccAddr, Util.GetValueOfString(row["Direction"]), Util.GetValueOfString(row["Who"]));
+
+                    // VAI154: file names saved with the mail (the row was already allowed by the role above)
+                    if (Util.GetValueOfString(row["HasAttach"]) == "Y")
+                    {
+                        var files = (List<string>)response.attachments;
+                        MMailAttachment1 mail = new MMailAttachment1(ctx, emailId, null);
+                        foreach (MAttachmentEntry entry in mail.GetEntries())
+                        {
+                            string fname = entry.GetName();
+                            if (!string.IsNullOrEmpty(fname)) files.Add(fname);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -2660,6 +2693,135 @@ namespace VAS.Models
                 response.error = ex.Message;
             }
             return response;
+        }
+
+        /// <summary>
+        /// Writes one file saved with a mail to the temp download folder and returns its file name.
+        /// The mail must be visible to the role and the file name must be one of the mail's own attachments.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">Current session context.</param>
+        /// <param name="emailId">MailAttachment1_ID of the mail.</param>
+        /// <param name="name">Attachment name as listed by GetEmailDetail.</param>
+        /// <param name="tempDownloadPath">Physical path of the TempDownload folder.</param>
+        /// <returns>The file name inside TempDownload, or empty when nothing matched.</returns>
+        public string GetMailAttachmentFile(Ctx ctx, int emailId, string name, string tempDownloadPath)
+        {
+            try
+            {
+                if (emailId <= 0 || string.IsNullOrWhiteSpace(name)) return string.Empty;
+
+                string sql = "SELECT ma.MailAttachment1_ID AS Id FROM MailAttachment1 ma"
+                           + " WHERE ma.IsActive = 'Y' AND ma.MailAttachment1_ID = @emailId";
+                sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "ma", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                DataSet ds = DB.ExecuteDataset(sql, new SqlParameter[] { new SqlParameter("@emailId", emailId) }, null);
+                if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return string.Empty;
+
+                MMailAttachment1 mail = new MMailAttachment1(ctx, emailId, null);
+                foreach (MAttachmentEntry entry in mail.GetEntries())
+                {
+                    if (!string.Equals(name, entry.GetName(), StringComparison.OrdinalIgnoreCase)) continue;
+
+                    // Only the file-name part is used, so the name can never point outside TempDownload
+                    string fileName = DateTime.Now.Ticks.ToString() + System.IO.Path.GetFileName(entry.GetName());
+                    string path = System.IO.Path.Combine(tempDownloadPath, fileName);
+                    byte[] bytes = entry.GetData();
+                    using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                    }
+                    return fileName;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.SaveError("VAS_105_AccountRightPanelModel.GetMailAttachmentFile", ex.Message);
+            }
+            return string.Empty;
+        }
+
+        // VAI154: phone formats of the countries (VIS.Util.BrowserCultureFormatter.formatPhone)
+        /// <summary>
+        /// The active countries that have an ISD code and a phone format (Country window: ISD Code, Phone Format).
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">Session context (role access).</param>
+        /// <returns>{ formats: list of { iso (ISO country code), isd (ISD code as stored, for example +49), mask (phone format) },
+        /// fallback: the format for a number without a country code, or null }.</returns>
+        public dynamic GetPhoneFormats(Ctx ctx)
+        {
+            List<dynamic> result = new List<dynamic>();
+            dynamic response = new System.Dynamic.ExpandoObject();
+            response.formats = result;
+            response.fallback = null;
+            try
+            {
+                StringBuilder sql = new StringBuilder();
+                sql.Append("SELECT c.CountryCode, c.ISDCode, c.ExpressionPhone");
+                sql.Append(" FROM C_Country c");
+                sql.Append(" WHERE c.IsActive = 'Y'");
+                sql.Append(" AND c.ISDCode IS NOT NULL AND LENGTH(TRIM(c.ISDCode)) > 0");
+                sql.Append(" AND c.ExpressionPhone IS NOT NULL AND LENGTH(TRIM(c.ExpressionPhone)) > 0");
+                string accessSql = MRole.GetDefault(ctx).AddAccessSQL(sql.ToString(), "c", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                accessSql += " ORDER BY c.CountryCode";
+
+                DataSet ds = DB.ExecuteDataset(accessSql, null, null);
+                if (ds != null && ds.Tables.Count > 0)
+                {
+                    foreach (DataRow row in ds.Tables[0].Rows)
+                    {
+                        dynamic item = new System.Dynamic.ExpandoObject();
+                        item.iso  = Util.GetValueOfString(row["CountryCode"]);
+                        item.isd  = Util.GetValueOfString(row["ISDCode"]);
+                        // the format is kept exactly as stored: a space in it is a character of the format
+                        item.mask = Util.GetValueOfString(row["ExpressionPhone"]);
+                        result.Add(item);
+                    }
+                }
+                response.fallback = GetDefaultFormat(ctx);
+            }
+            catch (Exception ex)
+            {
+                _log.SaveError("VAS_105_AccountRightPanelModel.GetPhoneFormats", ex.Message);
+            }
+            return response;
+        }
+
+        /// <summary>
+        /// The phone format for a number that carries no country code: the format of the country that uses the currency of the
+        /// accounting schema of the client (AD_ClientInfo, C_AcctSchema1_ID, C_Currency). When several countries use it (the euro),
+        /// the country of the organization is taken, else the first by ISO country code.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">Session context (client, organization, role access).</param>
+        /// <returns>{ iso, isd, mask }, or null when no country with a phone format uses that currency.</returns>
+        private dynamic GetDefaultFormat(Ctx ctx)
+        {
+            StringBuilder sql = new StringBuilder();
+            sql.Append("SELECT c.CountryCode, c.ISDCode, c.ExpressionPhone");
+            sql.Append(" FROM C_Country c");
+            sql.Append(" WHERE c.IsActive = 'Y'");
+            sql.Append(" AND c.ExpressionPhone IS NOT NULL AND LENGTH(TRIM(c.ExpressionPhone)) > 0");
+            sql.Append(" AND c.C_Currency_ID = (SELECT cs.C_Currency_ID FROM AD_ClientInfo ci");
+            sql.Append(" INNER JOIN C_AcctSchema cs ON (cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID)");
+            sql.Append(" WHERE ci.AD_Client_ID = @clientId)");
+            string accessSql = MRole.GetDefault(ctx).AddAccessSQL(sql.ToString(), "c", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            accessSql += " ORDER BY CASE WHEN c.C_Country_ID = (SELECT l.C_Country_ID FROM AD_OrgInfo oi"
+                       + " INNER JOIN C_Location l ON (l.C_Location_ID = oi.C_Location_ID) WHERE oi.AD_Org_ID = @orgId) THEN 0 ELSE 1 END,"
+                       + " c.CountryCode OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY";
+            System.Data.SqlClient.SqlParameter[] param = new System.Data.SqlClient.SqlParameter[]
+            {
+                new System.Data.SqlClient.SqlParameter("@clientId", ctx.GetAD_Client_ID()),
+                new System.Data.SqlClient.SqlParameter("@orgId", ctx.GetAD_Org_ID())
+            };
+            DataSet ds = DB.ExecuteDataset(accessSql, param, null);
+            if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return null;
+            DataRow row = ds.Tables[0].Rows[0];
+            dynamic item = new System.Dynamic.ExpandoObject();
+            item.iso  = Util.GetValueOfString(row["CountryCode"]);
+            item.isd  = Util.GetValueOfString(row["ISDCode"]);
+            item.mask = Util.GetValueOfString(row["ExpressionPhone"]);
+            return item;
         }
 
         /// <summary>
@@ -2771,7 +2933,7 @@ namespace VAS.Models
 
             string[] sources =
             {
-                "SELECT LOWER(TRIM(t.EMail)) AS Email, t.Name AS PName FROM AD_User t WHERE t.IsActive = 'Y'" + string.Format(client, "t") + " AND LOWER(TRIM(t.EMail)) IN (" + inList + ")",
+                "SELECT LOWER(TRIM(t.EMail)) AS Email, TRIM(COALESCE(t.Name,N'') || ' ' || COALESCE(t.LastName,N'')) AS PName FROM AD_User t WHERE t.IsActive = 'Y'" + string.Format(client, "t") + " AND LOWER(TRIM(t.EMail)) IN (" + inList + ")",
                 "SELECT LOWER(TRIM(t.EMail)) AS Email, t.Name AS PName FROM C_BPartner t WHERE t.IsActive = 'Y'" + string.Format(client, "t") + " AND LOWER(TRIM(t.EMail)) IN (" + inList + ")",
                 "SELECT LOWER(TRIM(t.EMail)) AS Email, t.Name AS PName FROM C_Lead t WHERE t.IsActive = 'Y'" + string.Format(client, "t") + " AND LOWER(TRIM(t.EMail)) IN (" + inList + ")"
             };
@@ -3003,7 +3165,7 @@ namespace VAS.Models
                     sbMt.Append("       COALESCE(MIN(a.Location), N'') AS location,");
                     sbMt.Append("       COALESCE(MIN(SUBSTR(a.Comments, 1, 200)), N'') AS preview,");
                     sbMt.Append("       CASE WHEN MIN(atr.AppointmentsInfo_ID) IS NOT NULL THEN 'Y' ELSE 'N' END AS has_transcript,");
-                    sbMt.Append("       MIN(u.Name) AS who");
+                    sbMt.Append("       MIN(TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N''))) AS who");
                     sbMt.Append("  FROM AppointmentsInfo a");
                     sbMt.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = a.CreatedBy AND u.IsActive = 'Y')");
                     sbMt.Append("  LEFT OUTER JOIN AppointmentTranscript atr ON (atr.AppointmentsInfo_ID = a.AppointmentsInfo_ID)");
@@ -3117,7 +3279,7 @@ namespace VAS.Models
                     sbNt.Append("       TO_CHAR(e.Created,'YYYY-MM-DD HH24:MI') AS when_ts,");
                     sbNt.Append("       COALESCE(e.Subject, N'') AS title,");
                     sbNt.Append("       SUBSTR(e.CharacterData, 1, 400) AS preview,");
-                    sbNt.Append("       au.Name AS who");
+                    sbNt.Append("       TRIM(COALESCE(au.Name,N'') || ' ' || COALESCE(au.LastName,N'')) AS who");
                     sbNt.Append("  FROM CM_ChatEntry e");
                     sbNt.Append("  INNER JOIN CM_Chat c ON (c.CM_Chat_ID = e.CM_Chat_ID AND c.IsActive = 'Y'");
                     sbNt.Append("    AND c.AD_Table_ID = " + bpTableId);
@@ -3166,14 +3328,20 @@ namespace VAS.Models
                     sbEm.Append("       N'' AS preview,");
                     // For incoming mails show the external sender (MailAddressFrom); for outgoing show the creator.
                     sbEm.Append("       CASE WHEN ma.AttachmentType = 'I'");
-                    sbEm.Append("            THEN COALESCE(ma.MailAddressFrom, u.Name, N'')");
-                    sbEm.Append("            ELSE COALESCE(u.Name, N'') END AS who,");
+                    sbEm.Append("            THEN COALESCE(ma.MailAddressFrom, TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')), N'')");
+                    sbEm.Append("            ELSE TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) END AS who,");
                     sbEm.Append("       CASE WHEN ma.AttachmentType = 'I' THEN 'in' ELSE 'out' END AS direction");
                     sbEm.Append("  FROM MailAttachment1 ma");
                     sbEm.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = ma.CreatedBy)");
                     sbEm.Append(" WHERE ma.IsActive = 'Y'");
-                    sbEm.Append("   AND ma.AD_Table_ID = " + bpTableId);
-                    sbEm.Append("   AND ma.Record_ID = @bpId");
+                    // VAI154: also mails related to the account through MailAttachmentRelatedTo (a reply is typically filed so).
+                    // The ids are inlined as integers, so the statement keeps one bind name.
+                    if (MTable.Get_Table_ID("MailAttachmentRelatedTo") > 0)
+                        sbEm.Append("   AND ((ma.AD_Table_ID = " + bpTableId + " AND ma.Record_ID = @bpId)"
+                                  + " OR EXISTS (SELECT 1 FROM MailAttachmentRelatedTo mr WHERE mr.MailAttachment1_ID = ma.MailAttachment1_ID"
+                                  + " AND mr.AD_Table_ID = " + bpTableId + " AND mr.Record_ID = " + bPartnerId + "))");
+                    else
+                        sbEm.Append("   AND ma.AD_Table_ID = " + bpTableId + " AND ma.Record_ID = @bpId");
                     sbEm.Append("   AND ma.AttachmentType IN ('M', 'I')");
 
                     string emBaseSql = sbEm.ToString();
@@ -3225,7 +3393,7 @@ namespace VAS.Models
                         sbCl.Append("       COALESCE(NULLIF(cd.VA048_CallNotes, N''), cd.VA048_To, N'') AS title,");
                         sbCl.Append("       N'' AS preview,");
                     }
-                    sbCl.Append("       u.Name AS who");
+                    sbCl.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS who");
                     sbCl.Append("  FROM VA048_CallDetails cd");
                     sbCl.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = cd.CreatedBy)");
                     sbCl.Append(" WHERE cd.IsActive = 'Y'");
@@ -3498,7 +3666,7 @@ namespace VAS.Models
                 sb.Append("       a.ExecuteBy AS ExecuteByCode,");
                 sb.Append("       COALESCE(SUBSTR(a.IsClosed,1,1),'N') AS IsClosed,");
                 sb.Append("       u.AD_User_ID AS AssigneeId,");
-                sb.Append("       u.Name AS Assignee");
+                sb.Append("       TRIM(COALESCE(u.Name,N'') || ' ' || COALESCE(u.LastName,N'')) AS Assignee");
                 sb.Append("  FROM AppointmentsInfo a");
                 sb.Append("  LEFT OUTER JOIN AppointmentCategory cat ON (cat.AppointmentCategory_ID = a.AppointmentCategory_ID)");
                 sb.Append("  LEFT OUTER JOIN AD_User u ON (u.AD_User_ID = a.AD_User_ID AND u.IsActive = 'Y')");
