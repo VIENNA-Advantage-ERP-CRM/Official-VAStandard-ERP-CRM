@@ -528,6 +528,14 @@ namespace VASLogic.Models
             result.TaxAmt       = GetOrderTaxAmt(C_Order_ID);
             result.TotalLines   = GetOrderTaxableBase(C_Order_ID, storedTotalLines);
             result.GrandTotal   = result.TotalLines + result.TaxAmt;
+            // VAI154: voiding sets the lines and GrandTotal to 0 but leaves the C_OrderTax rows and the lines' tax, so the panel
+            // showed the old tax and a negative subtotal. A voided document shows 0 for every amount.
+            if (result.DocStatus == MOrder.DOCSTATUS_Voided)
+            {
+                result.TaxAmt     = 0;
+                result.TotalLines = 0;
+                result.GrandTotal = 0;
+            }
 
             result.C_Currency_ID = Util.GetValueOfInt(r["C_Currency_ID"]);
             result.CurSymbol     = Util.GetValueOfString(r["CurSymbol"]);

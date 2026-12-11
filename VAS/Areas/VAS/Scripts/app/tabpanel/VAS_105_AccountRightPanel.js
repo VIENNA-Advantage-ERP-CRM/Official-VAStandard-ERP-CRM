@@ -83,8 +83,38 @@
 
 
         // ── Helpers ──────────────────────────────────────────────────────────
+        // VAI154: mail bodies are HTML written by outside senders. Before one is put on the page or into the reply editor,
+        // drop elements that can run code or load other pages, and every on* handler / javascript: link.
+        function sanitizeMailHtml(html) {
+            var tpl = document.createElement('template');
+            tpl.innerHTML = String(html || '');
+            var bad = tpl.content.querySelectorAll('script,iframe,object,embed,link,meta,base,form');
+            for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+            var all = tpl.content.querySelectorAll('*');
+            for (var j = 0; j < all.length; j++) {
+                var attrs = all[j].attributes;
+                for (var k = attrs.length - 1; k >= 0; k--) {
+                    var n = attrs[k].name.toLowerCase(), v = String(attrs[k].value || '').replace(/\s+/g, '').toLowerCase();
+                    if (n.indexOf('on') === 0 || ((n === 'href' || n === 'src') && v.indexOf('javascript:') === 0)) {
+                        all[j].removeAttribute(attrs[k].name);
+                    }
+                }
+            }
+            return tpl.innerHTML;
+        }
+
+        // VAI154: texts stored with HTML codes (&amp; ...) are decoded first, so they are not shown as codes
+        var CODES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+        function decodeText(v) {
+            return String(v == null ? '' : v).replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);/g, function (all, code) {
+                if (code.charAt(0) !== '#') return CODES[code];
+                var n = (code.charAt(1) === 'x' || code.charAt(1) === 'X') ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+                return (n > 0 && n <= 0x10FFFF) ? String.fromCodePoint(n) : all;
+            });
+        }
+
         function esc(v) {
-            return String(v == null ? '' : v)
+            return decodeText(v)
                 .replace(/&/g,'&amp;').replace(/</g,'&lt;')
                 .replace(/>/g,'&gt;').replace(/"/g,'&quot;')
                 .replace(/'/g,'&#039;');
@@ -95,6 +125,9 @@
         function loadMessages() {
             var elements = [
                 'Active', 'AddNew', 'Amount', 'Appointment',
+                'AttachmentNotFound', 'Attachments', 'Comments', 'Description', 'DownloadTranscript',   // VAI154
+                'VAS_105_ReplyPrefix', 'VAS_105_TranscriptEmpty', 'VAS_105_TranscriptFailed',
+                'VAS_105_TranscriptNeedsModule', 'VAS_105_TranscriptNotLoaded',
                 'Budget', 'Business', 'Call', 'CC',
                 'Close', 'CompanyInfo', 'Competition', 'Customer',
                 'Daily', 'Date', 'Details', 'Downloaded',
@@ -154,13 +187,12 @@
                 translatedTexts = {};
             }
         }
-        // fb = English fallback shown when the message is missing; when omitted the key itself
-        // is returned (previous behaviour). A missing row comes back empty, as the key itself,
-        // or as '[KeyName]' — all of these count as "not translated".
-        function msg(k, fb) {
+        // VAI154: texts come from AD_Message only. A missing row comes back empty, as the key itself,
+        // or as '[KeyName]' — the key is shown then.
+        function msg(k) {
             if (translatedTexts === null) loadMessages();
             var v = translatedTexts ? translatedTexts[k] : '';
-            if (!v || typeof v !== 'string' || v === k || v.charAt(0) === '[') return (fb != null ? fb : k);
+            if (!v || typeof v !== 'string' || v === k || v.charAt(0) === '[') return k;
             return v;
         }
         // Substitutes {0}, {1}... tokens in a translated sentence.
@@ -175,9 +207,9 @@
             var n = toNum(v);
             try { return n.toLocaleString(getLang(), opts); } catch (e) { return String(n); }
         }
-        function fmtDays(n)  { return fmtMsg(msg('VAS_105_DaysShort', '{0}d'), fmtNum(n)); }
-        function fmtMins(n)  { return fmtMsg(msg('VAS_105_MinutesShort', '{0}m'), fmtNum(n)); }
-        function fmtHours(n) { return fmtMsg(msg('VAS_105_HoursShort', '{0}h'), fmtNum(n)); }
+        function fmtDays(n)  { return fmtMsg(msg('VAS_105_DaysShort'), fmtNum(n)); }
+        function fmtMins(n)  { return fmtMsg(msg('VAS_105_MinutesShort'), fmtNum(n)); }
+        function fmtHours(n) { return fmtMsg(msg('VAS_105_HoursShort'), fmtNum(n)); }
         // Minutes -> "48m" or "1h 30m" (units come from translated patterns)
         function fmtDuration(totalMins) {
             var dh = Math.floor(totalMins / 60), dm = totalMins % 60;
@@ -216,15 +248,7 @@
             var s = (sym != null ? sym : getSym());
             var p = (prec != null ? Math.max(0, parseInt(prec, 10) || 0) : getPrec());
             var code = (iso != null ? iso : getIso());
-            var n = toNum(v);
-            try {
-                if (code) {
-                    return new Intl.NumberFormat(getLang(), { style: 'currency', currency: code, minimumFractionDigits: p, maximumFractionDigits: p }).format(n);
-                }
-                return s + n.toLocaleString(getLang(), { minimumFractionDigits: p, maximumFractionDigits: p });
-            } catch (e) {
-                return s + n.toFixed(p).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            }
+            return VAS.formatAmountByBrowser(toNum(v), code, p, { symbol: s });   // VAI154: shared VAS formatter
         }
 
         // Compact amount in the BROWSER culture (2026-11-19): the unit as well as the digits come from
@@ -258,6 +282,12 @@
             if (row && row.currencyIso) return String(row.currencyIso);
             if (row && row.currencySymbol) return '';
             return (data && data.currencyIso) ? String(data.currencyIso) : getIso();
+        }
+
+        // VAI154: a record's amount in the record's own currency (symbol, precision, ISO); the given ones when it has none
+        function fmtRow(v, row, sym, prec) {
+            var p = (row && row.currencyPrecision != null) ? row.currencyPrecision : prec;
+            return fmtFull(v, (row && row.currencySymbol) || sym, p, rowIso(row));
         }
 
         // Date-only 'yyyy-mm-dd' -> local Date (no timezone shift); anything else -> null
@@ -600,7 +630,7 @@
             if (s.error)   { el.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>'; return; }
             switch (secName) {
                 case 'overview':   renderOverview(el, s.data);   break;
-                case 'contacts':   renderContacts(el, s.data);   break;
+                case 'contacts':   renderContacts(el, s.data); setTimeout(formatPhones, 0); break;
                 case 'locations':  renderLocations(el, s.data);  break;
                 case 'opps':       renderOpps(el, s.data);       break;
                 case 'contracts':  renderContracts(el, s.data);  break;
@@ -691,6 +721,15 @@
             if (btnSched) btnSched.onclick = function (e) { if (e) { e.stopPropagation(); e.stopImmediatePropagation(); } openSchedule(); };
         }
 
+        // VAI154: writes the marked numbers in the phone format of their country, once the formats are loaded
+        function formatPhones() {
+            var f = VIS.Util && VIS.Util.BrowserCultureFormatter;
+            if (!f || typeof f.phoneWhenReady !== 'function') return;
+            f.phoneWhenReady(function () {
+                $root.find('[data-vas-tel]').each(function () { $(this).text(f.formatPhone($(this).attr('data-vas-tel'))); });
+            });
+        }
+
         // ── renderContacts ────────────────────────────────────────────────────
         function renderContacts(el, data) {
             var allItems = (data && data.items) ? data.items : [];
@@ -742,13 +781,13 @@
                         (c.phone
                           ? '<div class="vas_105_acct-contact__phone" style="color:var(--acct-text);">' +
                               '<span style="color:var(--acct-muted);">' + SVG_PHONE + '</span>' +
-                              esc(c.phone) +
+                              '<span data-vas-tel="' + esc(c.phone) + '">' + esc(c.phone) + '</span>' +   // VAI154
                             '</div>'
                           : '') +
                         (c.mobile
                           ? '<div class="vas_105_acct-contact__phone" style="color:var(--acct-text);">' +
                               '<span style="color:var(--acct-muted);">' + SVG_MOBILE + '</span>' +
-                              esc(c.mobile) +
+                              '<span data-vas-tel="' + esc(c.mobile) + '">' + esc(c.mobile) + '</span>' +   // VAI154
                             '</div>'
                           : '') +
                       '</div>' +
@@ -770,11 +809,11 @@
                 var maxPage = Math.ceil(total / CONTACT_PAGE_SIZE) - 1;
                 if (prevBtn) prevBtn.onclick = function () {
                     _contactsPage = Math.max(0, _contactsPage - 1);
-                    renderContacts(el, data);
+                    renderContacts(el, data); setTimeout(formatPhones, 0);
                 };
                 if (nextBtn) nextBtn.onclick = function () {
                     _contactsPage = Math.min(maxPage, _contactsPage + 1);
-                    renderContacts(el, data);
+                    renderContacts(el, data); setTimeout(formatPhones, 0);
                 };
             }
         }
@@ -904,12 +943,12 @@
         }
         function stageLabel(code) {
             var map = {
-                'DR': msg('VAS_105_Draft', 'Draft'),
-                'IP': msg('VAS_105_InProgress', 'In Progress'),
-                'CO': msg('VAS_105_Won', 'Won'),
-                'CL': msg('VAS_105_Closed', 'Closed'),
-                'VO': msg('VAS_105_Lost', 'Lost'),
-                'RE': msg('VAS_105_Reversed', 'Reversed')
+                'DR': msg('VAS_105_Draft'),
+                'IP': msg('VAS_105_InProgress'),
+                'CO': msg('VAS_105_Won'),
+                'CL': msg('VAS_105_Closed'),
+                'VO': msg('VAS_105_Lost'),
+                'RE': msg('VAS_105_Reversed')
             };
             return map[code] || (code || '—');
         }
@@ -1061,7 +1100,7 @@
                 var isOverdue   = (c.statusCode === 'Y' || c.statusCode === 'ARD') && c.endDate && c.endDate < today;
                 var statusCls   = isOverdue ? 'vas_105_acct-ctstatus--expired' : contractStatusClass(c.statusCode);
                 var statusLabel = isOverdue ? msg('VIS_OverDue')                : contractStatusLabel(c.statusCode);
-                var term = [fmtDate(c.startDate), c.endDate ? fmtDate(c.endDate) : msg('VAS_105_Perpetual', 'Perpetual')].filter(Boolean).join(' – ');
+                var term = [fmtDate(c.startDate), c.endDate ? fmtDate(c.endDate) : msg('VAS_105_Perpetual')].filter(Boolean).join(' – ');
                 var cSym  = c.currencySymbol || sym;
                 var cPrec = (c.currencyPrecision != null) ? parseInt(c.currencyPrecision, 10) : prec;
                 var cIso  = rowIso(c, data);
@@ -1112,8 +1151,8 @@
         // ── renderTickets ─────────────────────────────────────────────────────
         function prioLabel(code) {
             var map = {
-                '1': msg('VAS_105_PriorityHigh', 'High'), '2': msg('VAS_105_PriorityMedium', 'Medium'), '3': msg('VAS_105_PriorityLow', 'Low'),
-                'High': msg('VAS_105_PriorityHigh', 'High'), 'Medium': msg('VAS_105_PriorityMedium', 'Medium'), 'Low': msg('VAS_105_PriorityLow', 'Low')
+                '1': msg('VAS_105_PriorityHigh'), '2': msg('VAS_105_PriorityMedium'), '3': msg('VAS_105_PriorityLow'),
+                'High': msg('VAS_105_PriorityHigh'), 'Medium': msg('VAS_105_PriorityMedium'), 'Low': msg('VAS_105_PriorityLow')
             };
             return map[code] || code || '—';
         }
@@ -1204,11 +1243,11 @@
             return 'vas_105_acct-odstatus--processing';
         }
         function orderStatusLabel(code) {
-            if (code === 'CO') return msg('VAS_105_Fulfilled', 'Fulfilled');
-            if (code === 'VO') return msg('VAS_105_Cancelled', 'Cancelled');
-            if (code === 'DR') return msg('VAS_105_Draft', 'Draft');
-            if (code === 'IP') return msg('VAS_105_Processing', 'Processing');
-            if (code === 'CL') return msg('VAS_105_Closed', 'Closed');
+            if (code === 'CO') return msg('VAS_105_Fulfilled');
+            if (code === 'VO') return msg('VAS_105_Cancelled');
+            if (code === 'DR') return msg('VAS_105_Draft');
+            if (code === 'IP') return msg('VAS_105_Processing');
+            if (code === 'CL') return msg('VAS_105_Closed');
             return code || '—';
         }
 
@@ -1285,10 +1324,10 @@
         }
         // Display text for the invoice pay status (the code itself drives the CSS class above)
         function ivStatusLabel(code) {
-            if (code === 'Paid')    return msg('VAS_105_Paid', 'Paid');
-            if (code === 'Overdue') return msg('VIS_OverDue', 'Overdue');
-            if (code === 'Partial') return msg('VAS_105_Partial', 'Partial');
-            if (!code || code === 'Open') return msg('Open', 'Open');
+            if (code === 'Paid')    return msg('VAS_105_Paid');
+            if (code === 'Overdue') return msg('VIS_OverDue');
+            if (code === 'Partial') return msg('VAS_105_Partial');
+            if (!code || code === 'Open') return msg('Open');
             return code;
         }
 
@@ -1620,7 +1659,7 @@
             for (var i = 0; i < items.length; i++) {
                 if (items[i].touchType === 'EMAIL') { if (items[i].direction === 'in') inCnt++; else outCnt++; }
             }
-            var emailSub = fmtMsg(msg('VAS_105_EmailInOut', '{0} in · {1} out'), fmtNum(inCnt), fmtNum(outCnt));
+            var emailSub = fmtMsg(msg('VAS_105_EmailInOut'), fmtNum(inCnt), fmtNum(outCnt));
 
             var totalMeetingMins  = counts.totalMeetingMins  || 0;
             var meetingAttendees  = counts.meetingAttendees   || 0;
@@ -1800,7 +1839,7 @@
                         listHtml +=
                             '<div class="vas_105_acct-pinned" style="margin-bottom:0.625em;">' +
                               '<div style="display:flex;align-items:center;gap:0.5em;">' +
-                                '<span class="vas_105_acct-pinned__tag">' + esc(msg('VAS_105_Pinned', 'PINNED')) + '</span>' +
+                                '<span class="vas_105_acct-pinned__tag">' + esc(msg('VAS_105_Pinned')) + '</span>' +
                                 '<span style="font-size:0.75em;color:var(--acct-text-2);">' + esc(n.author||'') + ' · ' + esc(n.created||'') + '</span>' +
                               '</div>' +
                               '<div style="margin-top:0.375em;font-size:0.8125em;color:var(--acct-text);line-height:1.5;">' + esc(n.noteText||'') + '</div>' +
@@ -1924,7 +1963,7 @@
                 'padding-bottom:1.25em;margin-bottom:1em;border-bottom:0.0625em solid #EDF2F6;">' +
                   '<div>' +
                     '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_Value')) + '</div>' +
-                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtFull(toNum(o.value), sym, prec)) + '</div>' +
+                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtRow(toNum(o.value), o, sym, prec)) + '</div>' +
                   '</div>' +
                   '<div>' +
                     '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_105_Probability')) + '</div>' +
@@ -1995,7 +2034,7 @@
 
             // Date label varies by source: service contract = Bill Date; contract master = Contract Date
             var dateLbl = isCC ? msg('VAS_105_BillDate') : msg('VAS_105_ContractDate');
-            var endHtml = c.endDate ? esc(fmtDate(c.endDate)) : '<em style="color:var(--acct-muted);">' + esc(msg('VAS_105_Perpetual', 'Perpetual')) + '</em>';
+            var endHtml = c.endDate ? esc(fmtDate(c.endDate)) : '<em style="color:var(--acct-muted);">' + esc(msg('VAS_105_Perpetual')) + '</em>';
 
             var body =
                 // ── Heading: document no + status badge + source badge ─────────
@@ -2014,7 +2053,7 @@
                 'padding-bottom:1.25em;margin-bottom:1em;border-bottom:0.0625em solid #EDF2F6;">' +
                   '<div>' +
                     '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_Value')) + '</div>' +
-                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtFull(toNum(c.value), sym, prec)) + '</div>' +
+                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtRow(toNum(c.value), c, sym, prec)) + '</div>' +
                   '</div>' +
                   '<div>' +
                     '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(dateLbl) + '</div>' +
@@ -2207,7 +2246,7 @@
             var body = detailRow(msg('VAS_105_OrderNo'), o.orderNo) +
                        detailRow(msg('VAS_105_OrderDate'), fmtDate(o.orderDate)) +
                        detailRow(msg('VAS_105_Items'), o.items) +
-                       detailRow(msg('Amount'), fmtFull(toNum(o.amount), sym, prec)) +
+                       detailRow(msg('Amount'), fmtRow(toNum(o.amount), o, sym, prec)) +
                        detailRow(msg('Status'), orderStatusLabel(o.statusCode));
             showModal(o.orderNo || msg('Order'), msg('VAS_OrderDetails'), body, detailFoot(), false);
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
@@ -2219,8 +2258,8 @@
             var body = detailRow(msg('InvoiceNo'), inv.invoiceNo) +
                        detailRow(msg('VIS_InvoiceDate'), fmtDate(inv.invoiceDate)) +
                        detailRow(msg('DueDate'), fmtDate(inv.dueDate)) +
-                       detailRow(msg('Amount'), fmtFull(toNum(inv.amount), sym, prec)) +
-                       detailRow(msg('VAS_105_Paid'), fmtFull(toNum(inv.paid), sym, prec)) +
+                       detailRow(msg('Amount'), fmtRow(toNum(inv.amount), inv, sym, prec)) +
+                       detailRow(msg('VAS_105_Paid'), fmtRow(toNum(inv.paid), inv, sym, prec)) +
                        detailRow(msg('VAS_105_PayStatus'), inv.payStatus ? ivStatusLabel(inv.payStatus) : '');
             showModal(inv.invoiceNo || msg('Invoice'), msg('VAS_105_InvoiceDetail'), body, detailFoot(), false);
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
@@ -2261,7 +2300,7 @@
                     iCell(msg('StartDate'), fmtDate(p.startDate) || '—') +
                   '</div>' +
                   '<div>' +
-                    iCell(msg('Budget'), p.budget ? fmtFull(toNum(p.budget), sym, prec) : '—') +
+                    iCell(msg('Budget'), p.budget ? fmtRow(toNum(p.budget), p, sym, prec) : '—') +
                     iCell(msg('VAS_105_Due'), fmtDate(p.due) || '—') +
                   '</div>' +
                 '</div>';
@@ -2373,7 +2412,7 @@
                             }
                             var noteEl = document.getElementById(noteId);
                             if (noteEl && inProgressIdx >= 0) {
-                                var noteText = fmtMsg(msg('VAS_105_PhaseProgress', 'Phase {0} of {1} In Progress.'),
+                                var noteText = fmtMsg(msg('VAS_105_PhaseProgress'),
                                                       fmtNum(phases[inProgressIdx].seqNo), fmtNum(phases.length));
                                 noteEl.innerHTML =
                                     '<span style="display:inline-block;background:#1E3A8A;color:#fff;' +
@@ -2413,7 +2452,7 @@
                         // Show the ticket's actual R_Status (Resolved, Closed, …) instead of a
                         // fixed "Resolved". Closed-type statuses get a neutral slate tone;
                         // everything else keeps the green resolved tone.
-                        var pStatus  = t.status || msg('VAS_105_Resolved', 'Resolved');
+                        var pStatus  = t.status || msg('VAS_105_Resolved');
                         var isClosed = /clos/i.test(t.status || '');
                         var pDot     = isClosed ? '#5F7283' : '#0B6B45';
                         var pPill    = isClosed ? ' style="background:#E8EDF2;color:#46586A;"' : '';
@@ -2446,6 +2485,25 @@
         //    user gets "cannot view this information" for the wrong one).
         // 2. VIS.ZoomTarget — fallback when the backend returns 0 (table has no
         //    AD_Window_ID set) so existing single-window tables keep working.
+        // VAI154: Zoom Screen Setting for Forms - the screen a table is shown in, and the window configured for it
+        var SCREEN_BY_TABLE = { C_Order: 'VAS_SalesOrder', C_Invoice: 'VAS_ARInvoice', C_Project: 'VAS_Project',
+            VAS_Opportunity: 'VAS_Opportunity', VAS_ContractMaster: 'VAS_ContractMaster', C_BPartner: 'VAS_CustomerMaster' };
+        function withConfiguredWindow(tableName, done) {
+            var screen = SCREEN_BY_TABLE[tableName];
+            if (!screen) { done(0); return; }
+            $.ajax({
+                url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetConfiguredWindowId',
+                type: 'POST',
+                data: { fields: screen },
+                success: function (raw) {
+                    var id = 0;
+                    try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10) || 0; } catch (e) {}
+                    done(id);
+                },
+                error: function () { done(0); }
+            });
+        }
+
         function openInWindow(tableName, keyField, keyValue) {
             closeModal();
             if (!keyValue || keyValue <= 0 || !window.VIS) return;
@@ -2467,17 +2525,20 @@
                 startWindow(wid);
             }
 
-            $.ajax({
-                url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetWindowIdByTable',
-                type: 'POST',
-                data: { fields: tableName },
-                async: true,
-                success: function (raw) {
-                    var id = 0;
-                    try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10); } catch (e) {}
-                    if (id > 0) { startWindow(id); } else { zoomFallback(); }
-                },
-                error: function () { zoomFallback(); }
+            withConfiguredWindow(tableName, function (configured) {
+                if (configured > 0) { startWindow(configured); return; }
+                $.ajax({
+                    url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetWindowIdByTable',
+                    type: 'POST',
+                    data: { fields: tableName },
+                    async: true,
+                    success: function (raw) {
+                        var id = 0;
+                        try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10); } catch (e) {}
+                        if (id > 0) { startWindow(id); } else { zoomFallback(); }
+                    },
+                    error: function () { zoomFallback(); }
+                });
             });
         }
 
@@ -2549,7 +2610,7 @@
                              '<span class="vas_105_acct-tip" data-tip="' + esc(o.items||'') + '">' +
                                '<span style="display:block;font-size:0.8125em;color:var(--acct-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(o.items||'') + '</span>' +
                              '</span>' +
-                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtFull(toNum(o.amount), sym, prec)) + '</span>' +
+                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtRow(toNum(o.amount), o, sym, prec)) + '</span>' +
                              '<span style="text-align:right;"><span class="vas_105_acct-odstatus ' + orderStatusClass(o.statusCode) + '">' + esc(orderStatusLabel(o.statusCode)) + '</span></span>' +
                              '</div>';
                     }
@@ -2645,7 +2706,7 @@
                         var inv = items[i];
                         h += '<div class="vas_105_acct-clickrow" data-invoice-id="' + esc(String(inv.id || 0)) + '" style="grid-template-columns:1fr 0.9fr 1fr 0.8fr;">' +
                              '<span style="font-size:0.8125em;font-weight:700;color:var(--acct-text);">' + esc(inv.invoiceNo||'') + '</span>' +
-                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtFull(toNum(inv.amount), sym, prec)) + '</span>' +
+                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtRow(toNum(inv.amount), inv, sym, prec)) + '</span>' +
                              '<span style="font-size:0.8125em;color:var(--acct-text-2);text-align:right;">' + esc(fmtDate(inv.dueDate)) + '</span>' +
                              '<span style="text-align:right;"><span class="vas_105_acct-ivstatus ' + ivStatusClass(inv.payStatus) + '">' + esc(ivStatusLabel(inv.payStatus)) + '</span></span>' +
                              '</div>';
@@ -2727,7 +2788,7 @@
                 '<div class="vas_105_acct-ftypes" id="vas_105_ftypes_' + widgetID + '">' +
                   ['Call','Note','Visit'].map(function(t,i) {
                       var icons = ['ti-phone','ti-note','ti-map-pin'];
-                      var typeLbls = [msg('Call', 'Call'), msg('Note', 'Note'), msg('VAS_105_Visit', 'Visit')];
+                      var typeLbls = [msg('Call'), msg('Note'), msg('VAS_105_Visit')];
                       return '<button class="vas_105_acct-ftype' + (i===0?' vas_105_acct-ftype--sel':'') + '" data-atype="' + t + '" type="button">' +
                              '<i class="ti ' + icons[i] + '" style="font-size:1.25em;"></i>' + esc(typeLbls[i]) + '</button>';
                   }).join('') +
@@ -2738,7 +2799,7 @@
                   '<div class="vas_105_acct-field"><label>' + esc(msg('Date')) + '</label>' +
                   '<input type="date" id="vas_105_act_date_' + widgetID + '" /></div>' +
                   '<div class="vas_105_acct-field"><label>' + esc(msg('VAS_105_Duration')) + '</label>' +
-                  '<input type="text" id="vas_105_act_dur_' + widgetID + '" placeholder="' + esc(msg('VAS_105_DurationPlaceholder', 'e.g. 30 min')) + '" /></div>' +
+                  '<input type="text" id="vas_105_act_dur_' + widgetID + '" placeholder="' + esc(msg('VAS_105_DurationPlaceholder')) + '" /></div>' +
                 '</div>';
 
             var foot =
@@ -2819,7 +2880,7 @@
                     '<span class="vas_105_apt-icon">' + ICO_PENCIL + '</span>' +
                     '<input type="text" class="vas_105_apt-input" id="vas_105_apt_title_' + widgetID + '"' +
                     ' placeholder="' + esc(msg('Title')) + '" />' +
-                    '<span class="vas_105_apt-reqmark" title="' + esc(msg('VAS_105_Required', 'Required')) + '">&#9679;</span>' +
+                    '<span class="vas_105_apt-reqmark" title="' + esc(msg('VAS_105_Required')) + '">&#9679;</span>' +
                   '</div>' +
                   // Location
                   '<div class="vas_105_apt-row">' +
@@ -2911,7 +2972,7 @@
                     (function (email, idx) {
                         var chip = document.createElement('span');
                         chip.className = 'vas_105_apt-chip';
-                        chip.innerHTML = esc(email) + '<button type="button" class="vas_105_apt-chip__remove" aria-label="' + esc(msg('VAS_105_Remove', 'Remove')) + '">&#x2715;</button>';
+                        chip.innerHTML = esc(email) + '<button type="button" class="vas_105_apt-chip__remove" aria-label="' + esc(msg('VAS_105_Remove')) + '">&#x2715;</button>';
                         chip.querySelector('.vas_105_apt-chip__remove').onclick = function (e) {
                             if (e) { e.stopPropagation(); e.stopImmediatePropagation(); }
                             aptContacts.splice(idx, 1);
@@ -2985,14 +3046,16 @@
         // ── Edit ──────────────────────────────────────────────────────────────
         function openEdit() {
             if (!currentBpId || currentBpId <= 0 || !window.VIS) return;
-            var windowId = 0;
-            if (VIS.ZoomTarget && typeof VIS.ZoomTarget.getZoomAD_Window_ID === 'function') {
+            var bpId = currentBpId;
+            withConfiguredWindow('C_BPartner', function (windowId) {
+            if (windowId <= 0 && VIS.ZoomTarget && typeof VIS.ZoomTarget.getZoomAD_Window_ID === 'function') {
                 try { windowId = VIS.ZoomTarget.getZoomAD_Window_ID('C_BPartner', 0, null, false) || 0; } catch (e) { windowId = 0; }
             }
             if (windowId > 0 && VIS.viewManager && typeof VIS.viewManager.startWindow === 'function') {
-                var zoomQuery = VIS.Query.prototype.getEqualQuery('C_BPartner_ID', currentBpId);
+                var zoomQuery = VIS.Query.prototype.getEqualQuery('C_BPartner_ID', bpId);
                 VIS.viewManager.startWindow(windowId, zoomQuery);
             }
+            });
         }
 
         // ── Engagement detail modals ──────────────────────────────────────────
@@ -3029,6 +3092,28 @@
                 if (bodyEl) bodyEl.innerHTML = bodyHtml;
                 if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_ndClose">' + esc(msg('Close')) + '</button>';
                 $root.find('#' + widgetID + '_ndClose').on('click', function (e) { e.stopPropagation(); e.stopImmediatePropagation(); closeModal(); });
+            });
+        }
+
+        // Downloads one file saved with a mail: the server prepares it in the temp download folder
+        function downloadMailAttachment(emailId, name) {
+            if (!emailId || !name) return;
+            $.ajax({
+                url:      VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/DownloadMailAttachment',
+                type:     'POST',
+                dataType: 'json',
+                data:     { emailId: emailId, name: name },
+                success:  function (raw) {
+                    var fileName = (typeof raw === 'string') ? raw : '';
+                    // Double-serialized response: the first parse leaves a JSON string holding the file name
+                    try { if (fileName && fileName.charAt(0) === '"') fileName = JSON.parse(fileName); } catch (e) { }
+                    if (fileName) {
+                        window.open(VIS.Application.contextUrl + 'TempDownload/' + encodeURIComponent(fileName));
+                    } else {
+                        VIS.ADialog.error('AttachmentNotFound');
+                    }
+                },
+                error: function () { VIS.ADialog.error('AttachmentNotFound'); }
             });
         }
 
@@ -3115,7 +3200,17 @@
                     addrRow(msg('To'),   toHtml),
                     addrRow(msg('CC'),   ccHtml),
                     '</table>',
-                    data.body ? '<div class="vas_105_emd-body">' + data.body + '</div>' : ''
+                    (function () {
+                        // VAI154: files saved with the mail, each one a download link
+                        if (!(data.attachments && data.attachments.length)) return '';
+                        var h = '<div class="vas_105_emd-att"><strong>' + esc(msg('Attachments')) + '</strong>';
+                        for (var ai = 0; ai < data.attachments.length; ai++) {
+                            h += '<a href="javascript:void(0)" class="vas_105_emd-attlink" data-att-index="' + ai + '">'
+                               + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' + ' ' + esc(data.attachments[ai]) + '</a>';
+                        }
+                        return h + '</div>';
+                    }()),
+                    data.body ? '<div class="vas_105_emd-body">' + sanitizeMailHtml(data.body) + '</div>' : ''
                 ].join('');
 
                 var footHtml = [
@@ -3131,14 +3226,19 @@
                     closeModal();
                 });
 
+                $root.find('.vas_105_emd-attlink').on('click', function (e) {
+                    e.stopPropagation(); e.stopImmediatePropagation();
+                    downloadMailAttachment(emailId, data.attachments[+$(this).attr('data-att-index')]);
+                });
+
                 $root.find('#' + widgetID + '_emdReply').on('click', function (e) {
                     e.stopPropagation(); e.stopImmediatePropagation();
                     if (!window.VIS || typeof VIS.Email !== 'function' || typeof VIS.CFrame !== 'function') return;
                     closeModal();
                     var tableId  = $self.table_ID || 0;
                     var replyTo  = data.direction === 'in' ? (data.fromEmail || '') : (data.toEmail || '');
-                    var subject  = 'RE: ' + (data.subject || '');
-                    var replyBody = '<br><br><hr>' + (data.body || '');
+                    var subject  = msg('VAS_105_ReplyPrefix') + (data.subject || '');
+                    var replyBody = '<br><br><hr>' + sanitizeMailHtml(data.body);
                     var email    = new VIS.Email(replyTo, null, null, currentBpId, true, true, tableId, replyBody, subject, null);
                     var c        = new VIS.CFrame();
                     c.setName(msg('EMail'));
@@ -3152,6 +3252,99 @@
                     email.getRoot().find('.vis-awindow-header p').first()
                         .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')');
                 });
+            });
+        }
+
+        // The transcript section of the meeting modal. With stored text: its lines (a "Speaker: ..." line gets its
+        // speaker highlighted) and a button that saves them as .txt. Without: a note and the same button, which first
+        // LOADS the transcript from the meeting service and then redraws this section.
+        function renderMtgTranscript(data) {
+            var $el = $root.find('#' + widgetID + '_mtgTrans');
+            if (!$el.length) return;
+            var hasText = !!(data.transcript && $.trim(String(data.transcript)));
+            var h = '<div class="vas_105_mtg-trans-head">' +
+                    '<span class="vas_105_mtg-trans-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <strong>' + esc(msg('Transcript')) + '</strong></span>' +
+                    '<button type="button" class="vas_105_acct-btn vas_105_acct-btn--secondary vas_105_acct-btn--sm" id="' + widgetID + '_mtgTrBtn">' +
+                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> ' + esc(msg('DownloadTranscript')) + '</button></div>';
+            if (hasText) {
+                var lines = String(data.transcript).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+                h += '<div class="vas_105_mtg-trans-box">';
+                for (var i = 0; i < lines.length; i++) {
+                    var line = $.trim(lines[i]);
+                    if (!line) continue;
+                    var ci = line.indexOf(':');
+                    if (ci > 0 && ci < 50) {
+                        h += '<div class="vas_105_mtg-tline"><span class="vas_105_mtg-speaker">' + esc(line.substring(0, ci)) + ':</span> ' + esc($.trim(line.substring(ci + 1))) + '</div>';
+                    } else {
+                        h += '<div class="vas_105_mtg-tline">' + esc(line) + '</div>';
+                    }
+                }
+                h += '</div>';
+            } else {
+                h += '<div class="vas_105_mtg-field-label" style="margin-bottom:1em;">' + esc(msg('VAS_105_TranscriptNotLoaded')) + '</div>';
+            }
+            $el.html(h);
+            $el.find('#' + widgetID + '_mtgTrBtn').on('click', function (ev) {
+                ev.stopPropagation(); ev.stopImmediatePropagation();
+                if (hasText) saveMtgTranscript(data); else loadMtgTranscript(data, $(this));
+            });
+        }
+
+        function saveMtgTranscript(data) {
+            try {
+                var name = (data.subject || 'transcript').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'transcript';
+                var blob = new Blob([String(data.transcript)], { type: 'text/plain;charset=utf-8' });
+                if (window.navigator && window.navigator.msSaveOrOpenBlob) { window.navigator.msSaveOrOpenBlob(blob, name + '.txt'); return; }
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url; a.download = name + '.txt';
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+            } catch (ex) { console.log(ex); }
+        }
+
+        // Fetches the transcript from the meeting service the way the platform's history panel does:
+        //   1. VIS/HistoryDetailsData/GetSelectedAppointmentDetails - provider, mail config, link and the
+        //      transcript itself when the platform already has it;
+        //   2. VIS/HistoryDetailsData/GetUserAccount - the signed-in account; on an error the VA101 sign-in
+        //      dialog opens and the user presses the button again once signed in;
+        //   3. VIS/HistoryDetailsData/DownloadTranscript - the transcript text.
+        function loadMtgTranscript(data, $btn) {
+            var ctxUrl = VIS.Application.contextUrl;
+            var apptId = toNum(data.id);
+            if (apptId <= 0 || !VIS.dataContext) return;
+            function info(text) { try { VIS.ADialog.info('', '', text); } catch (ex) { console.log(text); } }
+            function show(text) { data.transcript = text; renderMtgTranscript(data); }
+            function fail() { $btn.prop('disabled', false); info(msg('VAS_105_TranscriptFailed')); }
+            $btn.prop('disabled', true);
+            VIS.dataContext.getJSONData(ctxUrl + 'VIS/HistoryDetailsData/GetSelectedAppointmentDetails', { record_ID: apptId }, function (det) {
+                try {
+                    if (det && det.Transcript && $.trim(String(det.Transcript))) { show(String(det.Transcript)); return; }
+                    if (!window.VA101) { $btn.prop('disabled', false); info(msg('VAS_105_TranscriptNeedsModule')); return; }
+                    var providerId   = det ? toNum(det.TokenRef_ID)   : 0;
+                    var mailConfigId = det ? toNum(det.MailConfig_ID) : 0;
+                    var meetingUrl   = (det && det.MeetingUrl) || data.meetingUrl || '';
+                    var acct = VIS.dataContext.getJSONRecord('VIS/HistoryDetailsData/GetUserAccount',
+                        { AuthProviderID: providerId, MailConfigID: mailConfigId });
+                    if (!acct) { fail(); return; }
+                    if (acct.ErrorMsg) {
+                        $btn.prop('disabled', false);
+                        try {
+                            new VA101.VA101_GetAuthToken($self.windowNo || 0, {
+                                UserAccountID: acct.UserAccount_ID, AuthCredentialID: acct.AuthCredentialID, AuthProviderID: providerId
+                            }).show();
+                        } catch (eAuth) { console.log(eAuth); info(String(acct.ErrorMsg)); }
+                        return;
+                    }
+                    VIS.dataContext.getJSONData(ctxUrl + 'VIS/HistoryDetailsData/DownloadTranscript',
+                        { AppointmentID: apptId, UserAccountID: acct.UserAccount_ID, MeetingUrl: meetingUrl },
+                        function (res) {
+                            if (!res) { fail(); return; }
+                            $btn.prop('disabled', false);
+                            if (res.ErrorMsg) { info(String(res.ErrorMsg)); return; }
+                            if (res.transcript) show(String(res.transcript)); else info(msg('VAS_105_TranscriptEmpty'));
+                        });
+                } catch (ex) { console.log(ex); fail(); }
             });
         }
 
@@ -3187,8 +3380,8 @@
                 // Attendee list and count
                 var attendeeList  = data.attendees ? data.attendees.split(',').filter(function(s){ return $.trim(s); }) : [];
                 var attendeeCount = attendeeList.length;
-                // Display first name only (first word) for each attendee
-                var displayNames  = attendeeList.map(function(n){ return $.trim(n).split(' ')[0]; }).join(', ');
+                // VAI154: every person by full name
+                var displayNames  = attendeeList.map(function(n){ return $.trim(n); }).join(', ');
 
                 // Details: "Google Meet · 48m · 4 attended"
                 var detailParts = [];
@@ -3197,30 +3390,8 @@
                 if (attendeeCount)    detailParts.push(esc(fmtNum(attendeeCount)) + ' ' + esc(msg('VAS_105_Attended')));
                 var detailsHtml = detailParts.join(' &middot; ') || '&mdash;';
 
-                // Transcript block
-                var transcriptHtml = '';
-                if (data.transcript) {
-                    var lines = String(data.transcript).replace(/\r\n/g, '\n').split('\n');
-                    var tLines = '';
-                    for (var i = 0; i < lines.length; i++) {
-                        var line = $.trim(lines[i]);
-                        if (!line) continue;
-                        var ci = line.indexOf(':');
-                        if (ci > 0 && ci < 50) {
-                            tLines += '<div class="vas_105_mtg-tline"><span class="vas_105_mtg-speaker">' + esc(line.substring(0, ci)) + ':</span> ' + esc($.trim(line.substring(ci + 1))) + '</div>';
-                        } else {
-                            tLines += '<div class="vas_105_mtg-tline">' + esc(line) + '</div>';
-                        }
-                    }
-                    transcriptHtml = [
-                        '<hr class="vas_105_mtg-divider">',
-                        '<div class="vas_105_mtg-trans-head">',
-                        '  <span class="vas_105_mtg-trans-label">', SVG_TRS, ' <strong>', esc(msg('Transcript')), '</strong> &middot; ', esc(msg('Downloaded')), '</span>',
-                        '  <button class="vas_105_acct-btn vas_105_acct-btn--secondary vas_105_acct-btn--sm" id="', widgetID, '_btnSaveTxt">', SVG_DOWNLOAD, ' ', esc(msg('VAS_105_SaveTxt')), '</button>',
-                        '</div>',
-                        '<div class="vas_105_mtg-trans-box">', tLines, '</div>'
-                    ].join('');
-                }
+                // VAI154: transcript section always shown; renderMtgTranscript fills it (stored text, or a button that loads it)
+                var transcriptHtml = '<div id="' + widgetID + '_mtgTrans"></div>';
 
                 var bodyHtml = [
                     // ── Hero: badge + subject ──
@@ -3253,26 +3424,22 @@
                     '  </div>',
                     '</div>',
 
+                    // VAI154: description labelled like the other fields; transcript always; comments editable (as SIT01_001)
+                    data.description ? '<div class="vas_105_mtg-field"><label class="vas_105_mtg-field-label">' + esc(msg('Description')) + '</label><div class="vas_105_mtg-desc">' + esc(data.description) + '</div></div>' : '',
+
                     // ── Meeting URL (editable) ──
                     '<div class="vas_105_mtg-field">',
                     '  <label class="vas_105_mtg-field-label">', esc(msg('VAS_105_MeetingUrl')), '</label>',
                     '  <input type="text" class="vas_105_mtg-input" id="', widgetID, '_mtgUrl" value="', esc(data.meetingUrl || ''), '">',
                     '</div>',
 
-                    // ── Description ──
-                    data.description
-                        ? '<div class="vas_105_mtg-notes">' + esc(data.description) + '</div>'
-                        : '',
+                    '<hr class="vas_105_mtg-divider">',
+                    transcriptHtml,
 
-                    // ── Comments: plain-text display block ──
-                    data.comments
-                        ? '<div class="vas_105_mtg-notes">' + esc(data.comments) + '</div>'
-                        : '',
-
-                    // ── Hidden textarea carries comments for Save ──
-                    '<textarea id="', widgetID, '_mtgComments" style="display:none;">', esc(data.comments || ''), '</textarea>',
-
-                    transcriptHtml
+                    '<div class="vas_105_mtg-field">',
+                    '  <label class="vas_105_mtg-field-label">', esc(msg('Comments')), '</label>',
+                    '  <textarea class="vas_105_mtg-textarea" id="', widgetID, '_mtgComments" rows="6">', esc(data.comments || ''), '</textarea>',
+                    '</div>'
                 ].join('');
 
                 var footHtml = [
@@ -3283,20 +3450,7 @@
                 if (bodyEl) bodyEl.innerHTML = bodyHtml;
                 if (footEl) footEl.innerHTML = footHtml;
 
-                if (data.transcript) {
-                    $root.find('#' + widgetID + '_btnSaveTxt').on('click', function (e) {
-                        e.stopPropagation();
-                        var blob = new Blob([data.transcript], { type: 'text/plain;charset=utf-8' });
-                        var url  = URL.createObjectURL(blob);
-                        var a    = document.createElement('a');
-                        a.href     = url;
-                        a.download = (data.subject || 'transcript').replace(/[^a-z0-9_\-\s]/gi, '') + '.txt';
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                    });
-                }
+                renderMtgTranscript(data);   // VAI154
 
                 $root.find('#' + widgetID + '_mtgClose').on('click', function (e) {
                     e.stopPropagation(); e.stopImmediatePropagation();
@@ -3375,8 +3529,8 @@
                 if (err || !data || !data.id) return;
                 var tableId  = $self.table_ID || 0;
                 var replyTo  = data.direction === 'in' ? (data.fromEmail || '') : (data.toEmail || '');
-                var subject  = 'RE: ' + (data.subject || '');
-                var bodyHtml = '<br><br><hr>' + (data.body || '');
+                var subject  = msg('VAS_105_ReplyPrefix') + (data.subject || '');
+                var bodyHtml = '<br><br><hr>' + sanitizeMailHtml(data.body);
                 var email    = new VIS.Email(replyTo, null, null, currentBpId, true, true, tableId, bodyHtml, subject, null);
                 var c        = new VIS.CFrame();
                 c.setName(msg('EMail'));
@@ -4002,13 +4156,69 @@
             pendingXhr = {};
         }
 
+        // VAI154: the mail form, chat, task and appointment forms save through their own requests. Watch for them and
+        // reload the section, so what is added from the right action bar shows without a manual refresh. A mail is saved
+        // by a background thread after Email/SendMail has returned, so the timeline is read a second time later.
+        var syncNs = null, syncTimers = {};
+        function syncLater(key, fn, delay) {
+            clearTimeout(syncTimers[key]);
+            syncTimers[key] = setTimeout(fn, delay);
+        }
+        function reloadTimeline() { if (currentBpId > 0) fetchSection('timeline', 'GetEngagement', {}, null); }
+        function unregisterSync() {
+            if (syncNs) { $(document).off(syncNs); syncNs = null; }
+            for (var k in syncTimers) { if (syncTimers.hasOwnProperty(k)) clearTimeout(syncTimers[k]); }
+            syncTimers = {};
+        }
+        function registerSync() {
+            unregisterSync();
+            syncNs = 'ajaxComplete.vas_105_sync_' + widgetID;
+            $(document).on(syncNs, function (ev, xhr, settings) {
+                var url = settings && settings.url ? settings.url : '';
+                if (!url || currentBpId <= 0 || url.indexOf('VAS_105') >= 0) return;
+                function has(p) { return url.indexOf(p) >= 0; }
+                if (has('Email/SendMail') || has('Email/EmailAPI')) {
+                    syncLater('eng', reloadTimeline, 600);
+                    syncLater('mail', reloadTimeline, 8000);
+                } else if (has('Chat/SaveChat') || has('Chat/EditChatEntry') || has('Chat/DeleteChatEntry') || has('WSP/Inbox/CreateChat') ||
+                    has('CreateJson_Appointment') || has('SaveAppointment') || has('CreateJson_Meeting') || has('PeoplePanel/AttachToRecord')) {
+                    syncLater('eng', reloadTimeline, 600);
+                } else if (has('CreateJson_Task') || has('SaveTask')) {
+                    syncLater('tsk', loadTasks, 400);
+                }
+            });
+        }
+
+        // VAI154: window -> panel. A changed -> unchanged step on the same record (a save) reloads what the window can change.
+        var tabWasChanged = false;
+        this.tabDataListener = {
+            dataStatusChanged: function (e) {
+                try {
+                    if (!$self.curTab || currentBpId <= 0) return;
+                    var rid = (typeof $self.curTab.getRecord_ID === 'function') ? (+$self.curTab.getRecord_ID() || 0) : 0;
+                    if (rid !== currentBpId) { tabWasChanged = false; return; }
+                    if (e && typeof e.getIsChanged === 'function' && e.getIsChanged()) { tabWasChanged = true; return; }
+                    if (!tabWasChanged || (e && typeof e.getIsError === 'function' && e.getIsError())) return;
+                } catch (ex) { return; }
+                tabWasChanged = false;
+                syncLater('tab', function () {
+                    if (currentBpId <= 0) return;
+                    fetchSection('overview',  'GetOverview',  {}, null);
+                    fetchSection('contacts',  'GetContacts',  {}, null);
+                    fetchSection('locations', 'GetLocations', {}, null);
+                }, 300);
+            }
+        };
+
         this.cleanup = function () {
+            unregisterSync();
             abortAll();
             currentBpId = 0;
         };
 
         // Reset all state and show the no-selection placeholder (mirrors VAS_065 clear pattern)
         this.clear = function () {
+            unregisterSync();
             abortAll();
             currentBpId = 0;
             for (var si = 0; si < SECTIONS.length; si++) {
@@ -4024,6 +4234,7 @@
             abortAll();
             currentBpId = newId;
             loadAllSections();
+            registerSync();   // VAI154
             // New record -> always start at the top (the scroll position must not
             // carry over from the previously selected record).
             //if ($root && $root[0]) {
@@ -4060,7 +4271,7 @@
                           '<span class="vas_105_acct-modal__title" id="vas_105_mtitle_' + wid + '"></span>' +
                           '<span class="vas_105_acct-modal__meta"  id="vas_105_mmeta_'  + wid + '"></span>' +
                         '</div>' +
-                        '<button class="vas_105_acct-iconbtn" id="vas_105_mclose_' + wid + '" aria-label="' + esc(msg('VAS_105_CloseDialog', 'Close dialog')) + '">' +
+                        '<button class="vas_105_acct-iconbtn" id="vas_105_mclose_' + wid + '" aria-label="' + esc(msg('VAS_105_CloseDialog')) + '">' +
                           '<i class="ti ti-x" style="font-size:1.25em;"></i>' +
                         '</button>' +
                       '</div>' +
@@ -4183,6 +4394,10 @@
         this.curTab   = curTab;
         this.table_ID = curTab ? curTab.getAD_Table_ID() : 0;
         this.Initialize();
+        // VAI154: changes saved on the window refresh the panel
+        if (curTab && typeof curTab.addDataStatusListener === 'function') {
+            try { curTab.addDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
     };
 
     /** Tab panel interface — called when the user navigates to a record */
@@ -4228,6 +4443,9 @@
 
     VAS.VAS_105_AccountRightPanel.prototype.dispose = function () {
         if (typeof this.cleanup === 'function') this.cleanup();
+        if (this.curTab && typeof this.curTab.removeDataStatusListener === 'function') {
+            try { this.curTab.removeDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
         var keyId = (this.widgetInfo && this.widgetInfo.AD_UserHomeWidgetID)
             ? this.widgetInfo.AD_UserHomeWidgetID
             : this.windowNo;

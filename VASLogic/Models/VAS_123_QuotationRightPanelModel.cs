@@ -206,6 +206,15 @@ namespace VAS.Models
                     ? Convert.ToDecimal(row["TaxAmt"]) : 0m;
                 response.taxBaseAmt  = row["TaxBaseAmt"] != DBNull.Value
                     ? Convert.ToDecimal(row["TaxBaseAmt"]) : 0m;
+                // VAI154: voiding sets the lines and GrandTotal to 0 but leaves the C_OrderTax rows and the lines' tax, so the panel
+                // showed the old tax and a negative subtotal. A voided document shows 0 for every amount.
+                if (Util.GetValueOfString(row["DocStatus"]) == MOrder.DOCSTATUS_Voided)
+                {
+                    response.grandTotal = 0m;
+                    response.totalLines = 0m;
+                    response.taxAmt     = 0m;
+                    response.taxBaseAmt = 0m;
+                }
                 response.c_BPartner_ID  = Util.GetValueOfInt(row["C_BPartner_ID"]);
                 response.bPartnerName   = Util.GetValueOfString(row["BPartnerName"]);
                 response.ad_User_ID     = Util.GetValueOfInt(row["AD_User_ID"]);
@@ -353,6 +362,8 @@ namespace VAS.Models
                     new SqlParameter[] { new SqlParameter("@orderId", orderId) }, null);
 
                 var taxLines = new List<dynamic>();
+                // VAI154: the tax rows of a voided quotation are shown with 0 (see the header amounts above)
+                bool isVoided = Util.GetValueOfString(response.docStatus) == MOrder.DOCSTATUS_Voided;
                 if (taxDs != null && taxDs.Tables.Count > 0)
                 {
                     foreach (DataRow tr in taxDs.Tables[0].Rows)
@@ -361,6 +372,7 @@ namespace VAS.Models
                         tl.taxName    = Util.GetValueOfString(tr["TaxName"]);
                         tl.taxAmt     = tr["TaxAmt"]     != DBNull.Value ? Convert.ToDecimal(tr["TaxAmt"])     : 0m;
                         tl.taxBaseAmt = tr["TaxBaseAmt"] != DBNull.Value ? Convert.ToDecimal(tr["TaxBaseAmt"]) : 0m;
+                        if (isVoided) { tl.taxAmt = 0m; tl.taxBaseAmt = 0m; }
                         taxLines.Add(tl);
                     }
                 }

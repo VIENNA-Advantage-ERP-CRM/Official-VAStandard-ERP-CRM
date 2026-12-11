@@ -467,6 +467,27 @@ namespace VAS.Controllers
             return Json(JsonConvert.SerializeObject(result), JsonRequestBehavior.AllowGet);
         }
 
+        // VAI154: one file saved with a mail, prepared in TempDownload
+        [HttpPost]
+        public ActionResult DownloadMailAttachment(int emailId, string name)
+        {
+            Ctx ctx   = (Ctx)Session["ctx"];
+            var model = new VAS_105_AccountRightPanelModel();
+            string fileName = model.GetMailAttachmentFile(ctx, Util.GetValueOfInt(emailId),
+                Server.HtmlDecode(Util.GetValueOfString(name)), Server.MapPath("~/TempDownload"));
+            return Json(JsonConvert.SerializeObject(fileName), JsonRequestBehavior.AllowGet);
+        }
+
+        // VAI154: phone formats of the countries, for VIS.Util.BrowserCultureFormatter.formatPhone
+        [HttpPost]
+        public ActionResult GetPhoneFormats()
+        {
+            Ctx ctx    = (Ctx)Session["ctx"];
+            var model  = new VAS_105_AccountRightPanelModel();
+            var result = model.GetPhoneFormats(ctx);
+            return Json(JsonConvert.SerializeObject(result), JsonRequestBehavior.AllowGet);
+        }
+
         // §16c  GetMeetingDetail
         // ─────────────────────────────────────────────────────────
 
@@ -586,6 +607,15 @@ namespace VAS.Controllers
             var model  = new VAS_105_AccountRightPanelModel();
             var result = model.GetWindowId(ctx, Util.GetValueOfString(windowName));
             return Json(JsonConvert.SerializeObject(result), JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>VAI154: window named by the Zoom Screen Setting for Forms for a screen, 0 when not configured.</summary>
+        [HttpPost]
+        public ActionResult GetConfiguredWindowId(string fields)
+        {
+            Ctx ctx = (Ctx)Session["ctx"];
+            int wId = VAS_105_AccountRightPanelModel.GetConfiguredWindowId(ctx, Util.GetValueOfString(fields));
+            return Json(JsonConvert.SerializeObject(wId), JsonRequestBehavior.AllowGet);
         }
     }
 }

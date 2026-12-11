@@ -54,6 +54,63 @@ namespace VASLogic.Models.VAS_304
     /// </summary>
     public class VAS_304_SalesOrderBottomModel
     {
+        /// <summary>
+        /// The deleted lines of the order: rows of the order line history whose line no longer exists (C_OrderLine_ID is
+        /// empty). They are shown by the panel for viewing only.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">Session context (role access).</param>
+        /// <param name="C_Order_ID">Order shown by the panel.</param>
+        /// <returns>The deleted lines, newest first; empty when there are none or they cannot be read.</returns>
+        public List<OrderDeletedLine> LoadDeletedLines(Ctx ctx, int C_Order_ID)
+        {
+            List<OrderDeletedLine> list = new List<OrderDeletedLine>();
+            if (C_Order_ID <= 0) return list;
+            try
+            {
+                // the order is the main table, so the role access of the order applies to its history
+                StringBuilder sql = new StringBuilder();
+                sql.Append("SELECT TO_CHAR(olh.Updated, 'YYYY-MM-DD HH24:MI') AS ChangedOn, olh.Description AS Description,");
+                sql.Append(" COALESCE(olh.QtyEntered, olh.QtyOrdered) AS QtyEntered, olh.PriceEntered AS PriceEntered, olh.PriceActual AS PriceActual,");
+                sql.Append(" olh.LineNetAmt AS LineNetAmt, p.Value AS ProductValue, p.Name AS ProductName, ch.Name AS ChargeName,");
+                sql.Append(" u.Name AS UOMName, u.StdPrecision AS UOMPrecision, t.Name AS TaxName");
+                sql.Append(" FROM C_Order o");
+                sql.Append(" INNER JOIN C_OrderLineHistory olh ON (olh.C_Order_ID = o.C_Order_ID)");
+                sql.Append(" LEFT OUTER JOIN M_Product p ON (p.M_Product_ID = olh.M_Product_ID)");
+                sql.Append(" LEFT OUTER JOIN C_Charge ch ON (ch.C_Charge_ID = olh.C_Charge_ID)");
+                sql.Append(" LEFT OUTER JOIN C_UOM u ON (u.C_UOM_ID = olh.C_UOM_ID)");
+                sql.Append(" LEFT OUTER JOIN C_Tax t ON (t.C_Tax_ID = olh.C_Tax_ID)");
+                sql.Append(" WHERE o.C_Order_ID = @C_Order_ID AND olh.C_OrderLine_ID IS NULL");
+                string accessSql = MRole.GetDefault(ctx).AddAccessSQL(sql.ToString(), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                accessSql += " ORDER BY olh.Updated DESC";
+
+                DataSet ds = DB.ExecuteDataset(accessSql, new SqlParameter[] { new SqlParameter("@C_Order_ID", C_Order_ID) }, null);
+                if (ds == null || ds.Tables.Count == 0) return list;
+                foreach (DataRow row in ds.Tables[0].Rows)
+                {
+                    string productName = Util.GetValueOfString(row["ProductName"]);
+                    list.Add(new OrderDeletedLine
+                    {
+                        ChangedOn    = Util.GetValueOfString(row["ChangedOn"]),
+                        ProductValue = Util.GetValueOfString(row["ProductValue"]),
+                        Name         = productName.Length > 0 ? productName : Util.GetValueOfString(row["ChargeName"]),
+                        Description  = Util.GetValueOfString(row["Description"]),
+                        QtyEntered   = Util.GetValueOfDecimal(row["QtyEntered"]),
+                        UOMName      = Util.GetValueOfString(row["UOMName"]),
+                        UOMPrecision = Util.GetValueOfInt(row["UOMPrecision"]),
+                        Price        = row["PriceEntered"] != DBNull.Value ? Util.GetValueOfDecimal(row["PriceEntered"]) : Util.GetValueOfDecimal(row["PriceActual"]),
+                        TaxName      = Util.GetValueOfString(row["TaxName"]),
+                        LineNetAmt   = Util.GetValueOfDecimal(row["LineNetAmt"])
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                VLogger.GetVLogger(typeof(VAS_304_SalesOrderBottomModel).FullName).SaveError("VAS_304_SalesOrderBottomModel.LoadDeletedLines", ex.Message);
+            }
+            return list;
+        }
+
         private static VLogger log = VLogger.GetVLogger(typeof(VAS_304_SalesOrderBottomModel).FullName);
 
         /// <summary>First page size for the Product / Charge catalog search.</summary>
@@ -380,7 +437,7 @@ namespace VASLogic.Models.VAS_304
                                   COALESCE(c.IsMandatory, 'N')    AS IsMandatory,
                                   c.AD_Reference_ID,
                                   COALESCE(c.AD_Reference_Value_ID, 0) AS AD_Reference_Value_ID,
-                                  COALESCE(f.Name, c.Name, c.ColumnName) AS FieldName,
+                                  COALESCE(ft.Name, f.Name, c.Name, c.ColumnName) AS FieldName,
                                   COALESCE(c.IsUpdateable, 'Y')   AS IsUpdateable,
                                   COALESCE(c.FieldLength, 0)      AS FieldLength,
                                   " + roLogicExpr + @"  AS ReadOnlyLogic,
@@ -398,6 +455,7 @@ namespace VASLogic.Models.VAS_304
                            FROM AD_Field f
                            INNER JOIN AD_Tab t ON (f.AD_Tab_ID = t.AD_Tab_ID)
                            INNER JOIN AD_Column c ON (f.AD_Column_ID = c.AD_Column_ID)
+                           LEFT JOIN AD_Field_Trl ft ON (ft.AD_Field_ID = f.AD_Field_ID AND ft.AD_Language = @AD_Language)
                            LEFT JOIN AD_Val_Rule vr ON (c.AD_Val_Rule_ID = vr.AD_Val_Rule_ID
                                 AND vr.IsActive = 'Y')
                            LEFT JOIN AD_Image img ON (img.AD_Image_ID = f.AD_Image_ID
@@ -407,7 +465,8 @@ namespace VASLogic.Models.VAS_304
                              AND c.IsActive = 'Y'
                            ORDER BY t.SeqNo, f.SeqNo";
 
-            DataSet ds = DB.ExecuteDataset(sql);
+            DataSet ds = DB.ExecuteDataset(sql,
+                new SqlParameter[] { new SqlParameter("@AD_Language", ctx.GetAD_Language()) }, null);
             if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return false;
 
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -531,7 +590,7 @@ namespace VASLogic.Models.VAS_304
         private List<OrderUomItem> LoadUomList(Ctx ctx, int C_Order_ID, Dictionary<string, string> rowVars)
         {
             List<OrderUomItem> list = new List<OrderUomItem>();
-            string uomSql = @"SELECT u.C_UOM_ID, u.Name AS UOMName
+            string uomSql = @"SELECT u.C_UOM_ID, u.Name AS UOMName, u.StdPrecision
                               FROM C_UOM u
                               WHERE u.IsActive = 'Y'";
             string uomPred = GetValRulePredicate(ctx, "C_UOM_ID", "C_UOM", "u", C_Order_ID, rowVars);
@@ -544,7 +603,9 @@ namespace VASLogic.Models.VAS_304
                     list.Add(new OrderUomItem
                     {
                         C_UOM_ID = Util.GetValueOfInt(r["C_UOM_ID"]),
-                        Name = Util.GetValueOfString(r["UOMName"])
+                        Name = Util.GetValueOfString(r["UOMName"]),
+                        // VAI154: decimals of a quantity in this unit
+                        StdPrecision = r["StdPrecision"] == DBNull.Value ? (int?)null : Util.GetValueOfInt(r["StdPrecision"])
                     });
             return list;
         }
@@ -940,7 +1001,7 @@ namespace VASLogic.Models.VAS_304
                               o.DateOrdered,
                               o.DateAcct,
                               o.IsSOTrx,
-                              COALESCE(o.IsTaxIncluded, 'N') AS IsTaxIncluded,
+                              COALESCE(pl.IsTaxIncluded, 'N') AS IsTaxIncluded,
                               o.DocStatus,
                               COALESCE(o.Processed, 'N') AS Processed,
                               cur.StdPrecision  AS StdPrecision,
@@ -1371,7 +1432,7 @@ namespace VASLogic.Models.VAS_304
             // already read 300.00. Tax-inclusive: LineNetAmt - TaxAmt - SurchargeAmt;
             // tax-exclusive: LineNetAmt.
             string sql = @"SELECT t.Name AS TaxName, ot.TaxAmt, ot.TaxBaseAmt,
-                                  (SELECT COALESCE(SUM(CASE WHEN COALESCE(co.IsTaxIncluded, 'N') = 'Y'
+                                  (SELECT COALESCE(SUM(CASE WHEN COALESCE(pl.IsTaxIncluded, 'N') = 'Y'
                                                             THEN ol2.LineNetAmt - COALESCE(ol2.TaxAmt, 0) - COALESCE(ol2.SurchargeAmt, 0)
                                                             ELSE ol2.LineNetAmt END), 0)
                                    FROM C_OrderLine ol2
@@ -2796,6 +2857,16 @@ namespace VASLogic.Models.VAS_304
                         line.SetPriceList(keptList);
                     }
 
+                    // VAI154: MOrderLine.BeforeSave recalculates TaxAmt / SurchargeAmt (and the line total) only when one of them
+                    // is 0 or the quantity changed, and ApplyExtraColumns writes back the amounts the client holds - those of an
+                    // earlier tax or price. Both are cleared so they are calculated from the line as saved.
+                    if (line.GetM_Product_ID() > 0 || line.GetC_Charge_ID() > 0)
+                    {
+                        line.SetTaxAmt(Env.ZERO);
+                        if (line.Get_ColumnIndex("SurchargeAmt") > 0)
+                            line.SetSurchargeAmt(Env.ZERO);
+                    }
+
                     bool lineSaved = line.Save();
                     if (!lineSaved)
                     {
@@ -3316,6 +3387,21 @@ namespace VASLogic.Models.VAS_304
         public OrderSaveLinesRequest() { Lines = new List<OrderLineInput>(); }
     }
 
+    /// <summary>VAI154: a deleted order line as the line history holds it (view only).</summary>
+    public class OrderDeletedLine
+    {
+        public string ChangedOn { get; set; }
+        public string ProductValue { get; set; }
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public decimal QtyEntered { get; set; }
+        public string UOMName { get; set; }
+        public int UOMPrecision { get; set; }
+        public decimal Price { get; set; }
+        public string TaxName { get; set; }
+        public decimal LineNetAmt { get; set; }
+    }
+
     /// <summary>POST body for the batch order-line delete.</summary>
     public class OrderDeleteLinesRequest
     {
@@ -3470,6 +3556,8 @@ namespace VASLogic.Models.VAS_304
     {
         public int C_UOM_ID { get; set; }
         public string Name { get; set; }
+        /// <summary>VAI154: C_UOM.StdPrecision; null = not known.</summary>
+        public int? StdPrecision { get; set; }
     }
 
     /// <summary>A tax entry (with rate) for the tax dropdown in the order panel grid.</summary>

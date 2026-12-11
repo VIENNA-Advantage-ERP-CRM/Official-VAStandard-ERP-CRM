@@ -288,9 +288,7 @@
     font-size: 0.8125em;
     font-weight: 400;
     color: var(--sc-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere; /* VAI154: wraps instead of being cut */
 }
 
 .vas_290_sc-f-value {
@@ -300,9 +298,7 @@
     font-size: 0.8125em;
     font-weight: 700;
     color: var(--sc-ink);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere; /* VAI154: wraps instead of being cut */
 }
 
 .vas_290_sc-f-value.va  { color: var(--sc-primary); }
@@ -440,8 +436,10 @@
 .vas_290_sc-pager__ctl span { font-size: 0.75em; color: var(--sc-muted); }
 
 .vas_290_sc-pgbtn {
-    width: 24px;
-    height: 24px;
+    width: 1.5em;   /* VAI154: scales with the panel font */
+    height: 1.5em;
+    padding: 0;
+    font-size: inherit;
     flex: none;
     border-radius: 8px;
     border: 1px solid var(--sc-border);
@@ -454,7 +452,7 @@
 }
 
 .vas_290_sc-pgbtn:disabled { opacity: 0.4; cursor: not-allowed; }
-.vas_290_sc-pgbtn svg { width: 14px; height: 14px; }
+.vas_290_sc-pgbtn svg { width: 0.875em; height: 0.875em; }
 
 /* ===== Loading skeleton ===== */
 .vas_290_sc-skel {
