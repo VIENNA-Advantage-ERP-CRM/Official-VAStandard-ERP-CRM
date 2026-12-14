@@ -18,6 +18,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -70,6 +71,7 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI052      2026-09-14 Created
     ///   VAS163      2026-12-09 SO value / line amounts use the Sales Order window's Sub Total rule
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_283_WarehouseWiseSODocumentStatusWidgetController : Controller
@@ -442,7 +444,7 @@ namespace VAS.Controllers
                     c.Qty_Delivered AS Qty_Delivered,
                     COALESCE(bp.Name, N'') AS Customer_Name,
                     COALESCE(wh.Name, N'') AS Warehouse_Name,
-                    COALESCE(rep.Name, N'') AS Representative_Name,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                     curr.CurSymbol AS Currency_Symbol,
                     curr.ISO_Code AS Currency_Code,
                     curr.StdPrecision AS Currency_Precision,

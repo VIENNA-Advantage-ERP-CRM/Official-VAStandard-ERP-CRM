@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -72,6 +73,7 @@ namespace VAS.Controllers
     ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
     ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
     ///                          opportunities already linked to an order are no longer dropped.
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_139_HighValuePipelineWidgetController : Controller
     {
@@ -366,7 +368,7 @@ namespace VAS.Controllers
                     SELECT o.VAS_Opportunity_ID AS Opp_Id,
                            o.Value AS Search_Key,
                            o.Name AS Opp_Name,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
                            o.VAS_OppStage AS Status_Code,
                            ROUND(" + ConvertedAmtExpr(conversionTypeSql) + @", sc.Std_Precision) AS Value_Conv,
                            o.VAS_DecisionDate AS Close_Date,

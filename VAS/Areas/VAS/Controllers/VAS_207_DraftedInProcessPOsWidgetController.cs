@@ -20,6 +20,7 @@
  *                    value it is compared with left lines out (6 lines shown, 4 counted) and a PO
  *                    with no Item line disappeared from the widget. Both now cover every active
  *                    line; po_value is the sum of the pop-up's Amount column (LineNetAmt).
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -34,6 +35,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -90,7 +92,7 @@ namespace VIS.Controllers
                         o.C_Currency_ID         AS currency_id,
                         o.C_ConversionType_ID   AS conversion_type_id,
                         bp.Name                 AS vendor_name,
-                        rep.Name                AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         COUNT(ol.C_OrderLine_ID) AS line_count,
                         COALESCE(SUM(ol.LineNetAmt), 0) AS po_value_document_currency
                     FROM C_Order o
@@ -123,7 +125,7 @@ namespace VIS.Controllers
                         o.C_Currency_ID,
                         o.C_ConversionType_ID,
                         bp.Name,
-                        rep.Name
+                        " + VAS_UserNameSql.FullName("rep") + @"
                     ORDER BY o.Created DESC, o.DocumentNo DESC";
 
                 // MRole.AddAccessSQL cannot parse this statement (GROUP BY / derived tables /

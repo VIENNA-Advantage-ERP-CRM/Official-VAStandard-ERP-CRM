@@ -13,6 +13,7 @@
  *                     type is the blanket one; only the blanket order itself stays out.
  *   Claude 2026-10-29 Release Purchase Orders are also recognised by their document type
  *                     (C_DocType.IsReleaseDocument = 'Y'); most releases carry no Ref_Order_ID.
+ *   VAS163 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -27,6 +28,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -179,7 +181,7 @@ namespace VIS.Controllers
                         c.StdPrecision AS doc_std_precision,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         rq.first_requisition_number,
                         o.Created AS created_date,
                         created_by.Name AS created_by_name,
@@ -425,7 +427,7 @@ namespace VIS.Controllers
                         c.StdPrecision AS doc_std_precision,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         rq.first_requisition_number,
                         o.Created AS created_date,
                         created_by.Name AS created_by_name,

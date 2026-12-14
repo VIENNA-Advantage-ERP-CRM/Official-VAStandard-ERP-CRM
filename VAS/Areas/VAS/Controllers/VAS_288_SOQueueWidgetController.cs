@@ -18,6 +18,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -75,6 +76,7 @@ namespace VAS.Controllers
     ///                          quantities, attribute flag.
     ///   VAS163      2026-12-09 Sub total / SO value / line amounts use the Sales Order window's Sub Total
     ///                          rule (order IsTaxIncluded, from the lines - drafts included).
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_288_SOQueueWidgetController : Controller
@@ -237,7 +239,7 @@ namespace VAS.Controllers
                     COALESCE(bp.Name, N'') AS Business_Partner,
                     COALESCE(wh.Name, N'') AS Warehouse,
                     q.DocumentNo AS Quotation_No,
-                    COALESCE(rep.Name, N'') AS Sales_Rep,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Sales_Rep,
                     bo.Date_Promised AS Date_Promised,
                     " + SubTotalExclTaxSql + @" AS Sub_Total,
                     cur.CurSymbol AS Currency_Symbol,

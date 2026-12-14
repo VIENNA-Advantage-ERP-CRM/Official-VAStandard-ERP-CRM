@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -37,6 +38,7 @@ namespace VAS.Controllers
     ///   VAI052      2026-08-10 Headline switched from share-fully-onboarded to the
     ///                          mean Profile Completion %, so the ring reports
     ///                          onboarding completion rather than a customer split
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_136_OnboardingStatusWidgetController : Controller
     {
@@ -241,7 +243,7 @@ namespace VAS.Controllers
                            cs.Customer_Code,
                            cs.Customer_Name,
                            COALESCE(c.Contact_Name, N'') AS Contact,
-                           COALESCE(rep.Name, N'') AS Rep,
+                           " + VAS_UserNameSql.FullName("rep") + @" AS Rep,
                            cs.Onb_Progress,
                            cs.Updated_At,
                            COUNT(1) OVER () AS Total_Rows

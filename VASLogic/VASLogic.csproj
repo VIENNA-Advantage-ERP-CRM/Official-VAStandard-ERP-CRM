@@ -85,6 +85,7 @@
     <Compile Include="Class1.cs" />
     <Compile Include="Classes\AcctViewerDataClass.cs" />
     <Compile Include="Classes\VChargeModelClass.cs" />
+    <Compile Include="Classes\VAS_UserNameSql.cs" />
     <Compile Include="DataContracts\CalloutData.cs" />
     <Compile Include="Models\AcctViewerData.cs" />
     <Compile Include="Models\AlertSqlGenerate.cs" />

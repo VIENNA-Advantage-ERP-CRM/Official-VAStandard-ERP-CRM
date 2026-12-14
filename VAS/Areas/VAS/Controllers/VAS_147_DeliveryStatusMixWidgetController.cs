@@ -8,6 +8,7 @@ using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -39,6 +40,7 @@ namespace VAS.Controllers
     ///                          per DO before summing, like VAS_143 / VAS_145 / VAS_154; the total is
     ///                          shown in the base currency. DO values are without tax (Sales Order window's
     ///                          Sub Total rule, as VAS_282).
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_147_DeliveryStatusMixWidgetController : Controller
     {
@@ -79,7 +81,7 @@ namespace VAS.Controllers
                 DateTime dateTo = dateFrom.AddMonths(1);
 
                 string rawSql = @"
-                    SELECT io.SalesRep_ID AS Rep_ID, u.Name AS Rep_Name,
+                    SELECT io.SalesRep_ID AS Rep_ID, " + VAS_UserNameSql.FullName("u") + @" AS Rep_Name,
                         SUM(CASE WHEN io.DocStatus IN ('IP','WC','IN') THEN 1 ELSE 0 END) AS In_Progress,
                         SUM(CASE WHEN io.DocStatus = 'DR' THEN 1 ELSE 0 END) AS Draft,
                         SUM(CASE WHEN io.DocStatus IN ('CO','CL') THEN 1 ELSE 0 END) AS Completed,
@@ -98,7 +100,7 @@ namespace VAS.Controllers
                 // so it must run on the SELECT...WHERE BEFORE the GROUP BY is attached
                 // - otherwise the predicate lands after GROUP BY (ORA-00907).
                 rawSql = MRole.GetDefault(ctx).AddAccessSQL(rawSql, "io", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                rawSql += " GROUP BY io.SalesRep_ID, u.Name";
+                rawSql += " GROUP BY io.SalesRep_ID, " + VAS_UserNameSql.FullName("u");
 
                 string sql = @"
                     SELECT Mix.Rep_ID, Mix.Rep_Name, Mix.In_Progress, Mix.Draft, Mix.Completed, Mix.Voided, Mix.Total_Count

@@ -7,6 +7,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -33,6 +34,9 @@ namespace VAS.Controllers
     /// - Attributes            : M_AttributeSetInstance (M_AttributeSetInstance_ID, Description)
     /// - Unit of Measure       : C_UOM (C_UOM_ID, UOMSymbol, Name)
     /// - Currency              : C_Currency (C_Currency_ID, CurSymbol, ISO_Code)
+    ///
+    /// Chronological development:
+    ///   VAS163 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [AjaxAuthorize]
     [AjaxSessionFilter]
@@ -264,7 +268,7 @@ namespace VAS.Controllers
                         o.DatePromised  AS DatePromised,
                         COALESCE(bp.Name, N'—') AS VendorName,
                         w.Name          AS WarehouseName,
-                        COALESCE(usr.Name, N'—') AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("usr") + @" AS SalesRepName,
                         " + PoValueExclTaxSql("o") + @" AS OrderTotal, -- Sub total (excl. taxes) per specification; VAS163 2026-11-13: Row 315 - also on a tax-inclusive price list
                         o.DocStatus     AS DocStatus,
                         COALESCE(c.CurSymbol, c.ISO_Code, N'') AS CurrencySymbol,
@@ -379,7 +383,7 @@ namespace VAS.Controllers
                         datePromised   = (dr["DatePromised"] == DBNull.Value) ? "" : Convert.ToDateTime(dr["DatePromised"]).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                         vendorName     = Util.GetValueOfString(dr["VendorName"]),
                         warehouseName  = Util.GetValueOfString(dr["WarehouseName"]),
-                        salesRepName   = Util.GetValueOfString(dr["SalesRepName"]),
+                        salesRepName   = string.IsNullOrEmpty(Util.GetValueOfString(dr["SalesRepName"])) ? "—" : Util.GetValueOfString(dr["SalesRepName"]), // VAS163 2026-12-14: '—' when no representative (was COALESCE in SQL)
                         orderTotal     = Util.GetValueOfDecimal(dr["OrderTotal"]),
                         currencySymbol = Util.GetValueOfString(dr["CurrencySymbol"]),
                         currencyIso    = Util.GetValueOfString(dr["CurrencyIso"]), // VAS163 2026-11-12

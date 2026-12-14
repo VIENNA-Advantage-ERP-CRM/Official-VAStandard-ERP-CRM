@@ -16,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -38,6 +39,7 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
     ///               2026-12-08 Proposal values (rows, total and ranking) exclude tax
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_296_OpenProposalsWidgetController : Controller
     {
@@ -145,7 +147,7 @@ namespace VAS.Controllers
                            c.Customer_Name,
                            c.Proposal_Count,
                            c.Proposal_Value,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
                            sc.Cur_Symbol AS Cur_Symbol,
                            sc.ISO_Code AS ISO_Code,
                            sc.Std_Precision AS Std_Precision,
