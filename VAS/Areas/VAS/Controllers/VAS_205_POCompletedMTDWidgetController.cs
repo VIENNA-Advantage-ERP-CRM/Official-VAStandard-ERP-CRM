@@ -14,6 +14,7 @@
  *       query, which VAS_216_POQueueWidget's own code already documents as unreliable
  *       (AccessSqlParser mis-locates the insertion point) - switched to that same widget's
  *       fix: access filtered via a small sub-query (o.C_Order_ID IN (...)) instead.
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -28,6 +29,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -130,7 +132,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID AS org_id,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         SUM(COALESCE(ol.QtyOrdered, 0)) AS ordered_qty,
                         SUM(COALESCE(ol.QtyDelivered, 0)) AS delivered_qty,
                         SUM(COALESCE(ol.LineNetAmt, 0)) AS po_value_document_currency
@@ -166,7 +168,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID,
                         bp.Name,
                         w.Name,
-                        rep.Name
+                        " + VAS_UserNameSql.FullName("rep") + @"
                     ORDER BY MAX(COALESCE(o.OrderCompletionDatetime, o.Updated)) DESC, o.DocumentNo DESC";
 
                 // MRole.AddAccessSQL cannot reliably parse a GROUP BY / multi-JOIN statement like this
@@ -407,7 +409,7 @@ namespace VIS.Controllers
                         o.GrandTotal,
                         bp.Name AS VendorName,
                         w.Name AS WarehouseName,
-                        rep.Name AS RepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS RepName,
                         cur.CurSymbol,
                         cur.ISO_Code,
                         COALESCE(cur.StdPrecision, 2) AS StdPrecision

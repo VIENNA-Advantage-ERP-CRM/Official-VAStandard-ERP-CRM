@@ -7,6 +7,7 @@
  * Created Date   : 17 Aug 2026
  * ID Prefix      : VAS_209_
  * VAS163 2026-12-09: role access (MRole) on the vendor ranking, vendor PO list, PO header and PO lines.
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -19,6 +20,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -307,7 +309,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        usr.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("usr") + @" AS SalesRepName,
                         c.CurSymbol AS DocCurSymbol,
                         c.ISO_Code AS DocCurIso,
                         c.StdPrecision AS DocCurPrecision,
@@ -356,7 +358,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID,
                         bp.Name,
                         wh.Name,
-                        usr.Name,
+                        " + VAS_UserNameSql.FullName("usr") + @",
                         c.CurSymbol,
                         c.ISO_Code,
                         c.StdPrecision,

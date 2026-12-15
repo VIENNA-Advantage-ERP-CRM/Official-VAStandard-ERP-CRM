@@ -4,6 +4,7 @@
  * chronological  : Development
  * Created Date   : 2026-09-07
  * Created by     : VAI052
+ * VAS163         : 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ******************************************************/
 
 using Newtonsoft.Json;
@@ -20,6 +21,7 @@ using VAdvantage.Model;
 using VAdvantage.Print;
 using VAdvantage.ProcessEngine;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers

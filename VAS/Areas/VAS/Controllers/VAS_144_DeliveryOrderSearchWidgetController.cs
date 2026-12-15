@@ -9,6 +9,7 @@ using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -37,6 +38,7 @@ namespace VAS.Controllers
     /// Widget number 144.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-07-18 Created
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_144_DeliveryOrderSearchWidgetController : Controller
     {
@@ -102,7 +104,7 @@ namespace VAS.Controllers
                             COALESCE(city.Name, loc.City," + E + @") || " + S + @" || COALESCE(region.Name, loc.RegionName," + E + @") || " + S + @" ||
                             COALESCE(country.Name," + E + @") || " + S + @" || COALESCE(loc.Postal," + E + @")) AS location_text,
                        so.DocumentNo AS sales_order_no,
-                       rep.Name AS representative_name
+                       " + VAS_UserNameSql.FullName("rep") + @" AS representative_name
                 FROM M_InOut io
                 INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID = io.C_BPartner_ID)
                 LEFT JOIN AD_User contact_user ON (contact_user.AD_User_ID = io.AD_User_ID)
@@ -276,7 +278,7 @@ namespace VAS.Controllers
                             COALESCE(city.Name, loc.City," + E + @") || " + S + @" || COALESCE(region.Name, loc.RegionName," + E + @") || " + S + @" ||
                             COALESCE(country.Name," + E + @") || " + S + @" || COALESCE(loc.Postal," + E + @")) AS location_text,
                        so.DocumentNo AS sales_order_no,
-                       rep.Name AS representative_name,
+                       " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                        wh.Name AS warehouse_name,
                        shipper.Name AS shipper_name,
                        io.DeliveryViaRule AS delivery_via_rule,
