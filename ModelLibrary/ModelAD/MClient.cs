@@ -84,7 +84,7 @@ namespace VAdvantage.Model
                 _language = Env.VerifyLanguage(GetCtx(), _language);
             }
             return _language;
-        }	//	getLanguage
+        }   //	getLanguage
 
         //public bool IsAutoUpdateTrl(String strTableName)
         //{
@@ -102,11 +102,11 @@ namespace VAdvantage.Model
 	 * 	Is Auto Archive on
 	 *	@return true if auto archive
 	 //*/
-  //      public bool IsAutoArchive()
-  //      {
-  //          String aa = GetAutoArchive();
-  //          return aa != null && !aa.Equals(AUTOARCHIVE_None);
-  //      }	//	
+        //      public bool IsAutoArchive()
+        //      {
+        //          String aa = GetAutoArchive();
+        //          return aa != null && !aa.Equals(AUTOARCHIVE_None);
+        //      }	//	
 
 
         /// <summary>
@@ -273,7 +273,7 @@ namespace VAdvantage.Model
             return _info;
         }
 
-       
+
         private VAdvantage.Login.Language _language = null;
 
         /// <summary>
@@ -322,7 +322,7 @@ namespace VAdvantage.Model
                 sql = "SELECT Value, Name FROM AD_Ref_List WHERE AD_Reference_ID=120 AND IsActive='Y'";
             else
                 sql = "SELECT l.Value, t.Name FROM AD_Ref_List l, AD_Ref_List_Trl t "
-                    + "WHERE l.AD_Reference_ID=120 AND l.AD_Ref_List_ID=t.AD_Ref_List_ID AND l.IsActive='Y' AND t.AD_Language='"+ language + "'";
+                    + "WHERE l.AD_Reference_ID=120 AND l.AD_Ref_List_ID=t.AD_Ref_List_ID AND l.IsActive='Y' AND t.AD_Language='" + language + "'";
 
             //  Tree IDs
             int AD_Tree_Org_ID = 0, AD_Tree_BPartner_ID = 0, AD_Tree_Project_ID = 0,
@@ -337,7 +337,6 @@ namespace VAdvantage.Model
                 MTree tree = null;
                 for (int i = 0; i <= dr.Tables[0].Rows.Count - 1; i++)
                 {
-
                     try
                     {
                         String treeType = dr.Tables[0].Rows[i]["Value"].ToString();
@@ -383,6 +382,7 @@ namespace VAdvantage.Model
                             //tree = new MTree(this, name, treeType);
                             //success = tree.Save();
                             //m_AD_Tree_Account_ID = tree.GetAD_Tree_ID();
+                            continue;
                         }
                         else if (treeType.Equals(X_AD_Tree.TREETYPE_Campaign))
                         {
@@ -409,7 +409,10 @@ namespace VAdvantage.Model
                             break;
                         }
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        log.Log(VAdvantage.Logging.Level.SEVERE, "Tree NOT created: " + ex.Message);
+                    }
                 }
 
                 dr.Dispose();
@@ -529,11 +532,11 @@ namespace VAdvantage.Model
                 .Append(Get_ID()).Append("-").Append(GetValue())
                 .Append("]");
             return sb.ToString();
-        }	//	toString
+        }   //	toString
 
 
 
-    
+
 
 
     }
