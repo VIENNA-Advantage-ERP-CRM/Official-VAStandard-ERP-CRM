@@ -1,7 +1,7 @@
 /**
  * VAS_126 Open Tickets KPI Widget (Customers module dashboard)
  * Purpose - Clickable 2x1 KPI tile. Main value is the count of open support tickets
- *           (R_Request whose R_Status.IsOpen='Y' / IsClosed<>'Y'); the sub-line is
+ *           (R_Request whose status is not Closed or Final Close); the sub-line is
  *           the click affordance. Clicking (or Enter/Space) opens a paged triage
  *           list of customers with open tickets - key clients first, then by
  *           open-ticket count. Selecting a row zooms the host window to that
@@ -125,7 +125,7 @@
                 'VAS_126_Customers',
                 'VAS_126_Tier',
                 'VAS_126_Owner',
-                'VAS_126_ARR',
+                'VAS_126_LifetimeValue',
                 'VAS_126_Segment',
                 'VAS_126_PrevPage',
                 'VAS_126_NextPage',
@@ -436,7 +436,7 @@
                 '<span class="is-right">' + escapeHtml(label('VAS_126_OpenTickets', 'Open tickets')) + '</span>' +
                 '<span>' + escapeHtml(label('VAS_126_Tier', 'Tier')) + '</span>' +
                 '<span>' + escapeHtml(label('VAS_126_Owner', 'Owner')) + '</span>' +
-                '<span class="is-right">' + escapeHtml(label('VAS_126_ARR', 'ARR')) + '</span>' +
+                '<span class="is-right">' + escapeHtml(label('VAS_126_LifetimeValue', 'Lifetime value')) + '</span>' +
                 '<span class="is-right">' + escapeHtml(label('VAS_126_Segment', 'Segment')) + '</span>' +
             '</div>';
 
@@ -646,7 +646,7 @@
                 fact('VAS_126_Tier', 'Tier', tierFactVal) +
                 fact('VAS_126_Segment', 'Segment', escapeHtml(data.segment || dash)) +
                 fact('VAS_126_Owner', 'Owner', escapeHtml(data.rep || dash)) +
-                fact('VAS_126_ARR', 'ARR', amountHtml(data.value)) +
+                fact('VAS_126_LifetimeValue', 'Lifetime value', amountHtml(data.value)) +
                 fact('VAS_126_OpenTicketsFact', 'Open tickets', escapeHtml(formatCount(data.openTickets || 0))) +
                 fact('VAS_126_Projects', 'Projects', projectText(data.projectName, projects, dash)) +
                 fact('VAS_126_Pipeline', 'Pipeline', pipeline > 0 ? amountHtml(pipeline) : dash) +

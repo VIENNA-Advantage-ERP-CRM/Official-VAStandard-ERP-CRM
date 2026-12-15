@@ -39,7 +39,9 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
     ///               2026-12-08 Proposal values (rows, total and ranking) exclude tax
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_296_OpenProposalsWidgetController : Controller
     {
@@ -80,7 +82,7 @@ namespace VAS.Controllers
             return @"
                 FROM C_Order o
                 INNER JOIN C_DocType dt ON (dt.C_DocType_ID=o.C_DocType_ID AND dt.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
                 WHERE o.IsActive = 'Y'
                   AND o.AD_Client_ID = @Client_ID
@@ -147,7 +149,7 @@ namespace VAS.Controllers
                            c.Customer_Name,
                            c.Proposal_Count,
                            c.Proposal_Value,
-                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            sc.Cur_Symbol AS Cur_Symbol,
                            sc.ISO_Code AS ISO_Code,
                            sc.Std_Precision AS Std_Precision,

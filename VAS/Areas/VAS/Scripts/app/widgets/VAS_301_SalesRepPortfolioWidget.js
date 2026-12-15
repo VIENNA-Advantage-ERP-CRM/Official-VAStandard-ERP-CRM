@@ -31,7 +31,7 @@
  *  1  | Sales rep portfolio             | VAS_301_SalesRepPortfolio
  *  2  | reps                            | VAS_301_Reps
  *  3  | rep                             | VAS_301_Rep
- *  4  | owned ARR                       | VAS_301_OwnedARR
+ *  4  | owned lifetime value            | VAS_301_OwnedLifetimeValue
  *  5  | accts                           | VAS_301_Accts
  *  6  | opps                            | VAS_301_Opps
  *  7  | at risk                         | VAS_301_AtRisk
@@ -106,7 +106,7 @@
                 "VAS_301_SalesRepPortfolio",
                 "VAS_301_Reps",
                 "VAS_301_Rep",
-                "VAS_301_OwnedARR",
+                "VAS_301_OwnedLifetimeValue",
                 "VAS_301_Accts",
                 "VAS_301_Opps",
                 "VAS_301_AtRisk",
@@ -242,7 +242,7 @@
                     listTotal = Number(data.total || 0);
                     widgetCurrency = { symbol: data.currency_symbol || widgetCurrency.symbol, iso: data.currency_iso || widgetCurrency.iso, precision: data.std_precision };
                     var repWord = listTotal === 1 ? label('VAS_301_Rep', 'rep') : label('VAS_301_Reps', 'reps');
-                    $sub.html(escapeHtml(formatCount(listTotal) + ' ' + repWord + ' · ') + moneyHtml(data.totalArr, widgetCurrency) + escapeHtml(' ' + label('VAS_301_OwnedARR', 'owned ARR')));
+                    $sub.html(escapeHtml(formatCount(listTotal) + ' ' + repWord + ' · ') + moneyHtml(data.totalArr, widgetCurrency) + escapeHtml(' ' + label('VAS_301_OwnedLifetimeValue', 'owned lifetime value')));
                     renderRows(data.items || []);
                 },
                 error: function () { if (seq === rowsSeq) { renderErrorState(); } }

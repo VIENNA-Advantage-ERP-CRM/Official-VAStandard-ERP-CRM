@@ -15,10 +15,9 @@
  * Backend - VAS_140_ContractsExpiringWidget/GetBuckets                (three windows + totals)
  *           VAS_140_ContractsExpiringWidget/GetContracts (bucket)     (paged drill-down list)
  *
- * Routing - 2026-08-17: hosted on a window, opening the customer navigates the host
- *           grid in place (widgetFirevalueChanged); on the Home / landing dashboard
- *           (windowNo < 0) there is no host grid, so the record is opened in the
- *           standard Customer window via VAS.ZoomUtil.
+ * Routing - 2026-12-14: a list row opens the CONTRACT record (not the customer),
+ *           in the window of the register it came from: VAS_ContractMaster for
+ *           Contract Master rows, the Service Contract window for C_Contract rows.
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                       | Message Key
@@ -55,15 +54,14 @@
 
 ; (function (VAS, $) {
 
-    var CUSTOMER_WINDOW_NAME = 'Business Partner';
-
-    /* 2026-08-17: zoom target when the widget is NOT hosted inside a window
-       (windowNo < 0 - the Home / landing dashboard). There is no host grid to navigate
-       there, so the record is opened in the standard Customer window; VAS.ZoomUtil
-       resolves the AD_Window_ID from the new name, then the old name, then
-       VAS_ZoomScreenConfig. */
-    var ZOOM_WINDOW_NAME_NEW = 'VAS_CustomerMaster';
-    var ZOOM_WINDOW_NAME_OLD = CUSTOMER_WINDOW_NAME;
+    /* A list row opens the contract record. The list combines two contract
+       registers, so the target depends on the row's source ('VAS' or 'CORE').
+       VAS.ZoomUtil resolves the AD_Window_ID from the new name, then the old name,
+       then VAS_ZoomScreenConfig. */
+    var CONTRACT_ZOOM = {
+        VAS: { column: 'VAS_ContractMaster_ID', newName: 'VAS_ContractMaster', oldName: 'Contract Master' },
+        CORE: { column: 'C_Contract_ID', newName: 'VAS_ServiceContract', oldName: 'Service Contract' }
+    };
 
     // 2026-09-23: ".vis-widget-container" is the dashboard's outer 9-column grid
     // wrapper shared by every widget on the page, not this widget's own cell -
@@ -100,9 +98,6 @@
         var listCurrency = { symbol: '', iso: '', precision: 2 };
         var LIST_PAGE = 7;
 
-        // AD_Window_ID of the Customer window, resolved once on the first Home-page
-        // zoom and reused afterwards (0 = not resolved yet).
-        var zoomWindowId = 0;
 
         // Urgency windows (red -> amber -> blue).
         var WINDOWS = [
@@ -360,7 +355,7 @@
             var metaParts = [item.contractNumber, renewalLabel(item.renewalTypeCode), item.salesRepName || label('VAS_140_NoOwner', 'No owner')]
                 .filter(function (p) { return p; });
             var meta = metaParts.join(' · ');
-            return '<div class="vas140-row" data-cid="' + Number(item.customerId) + '">' +
+            return '<div class="vas140-row" data-id="' + Number(item.id) + '" data-source="' + escapeHtml(item.source) + '">' +
                 '<span class="vas140-row-ic" style="color:' + color + ';background:' + color + '1f">' + icon('doc') + '</span>' +
                 '<span class="vas140-row-main">' +
                     '<span class="vas140-row-title" title="' + escapeHtml(item.customerName) + '">' + escapeHtml(item.customerName) + hvStar + '</span>' +
@@ -405,20 +400,12 @@
             loadList();
         }
 
-        function zoomToCustomer(bpId) {
-            if (!bpId) { return; }
+        function zoomToContract(source, contractId) {
+            var target = CONTRACT_ZOOM[source];
+            if (!target || !contractId) { return; }
             closeList();
             try {
-                if ($self.windowNo >= 0) {
-                    $self.widgetFirevalueChanged({ "TabWhereClause": "C_BPartner.C_BPartner_ID=" + Number(bpId), "TabLayout": "Y", "TabIndex": "0", "ActionName": CUSTOMER_WINDOW_NAME, "ActionType": "W" });
-                }
-                else {
-                    /* Home / landing page: no host grid, so open the standard Customer window. */
-                    VAS.ZoomUtil.zoomToRecord("C_BPartner_ID", Number(bpId), zoomWindowId, ZOOM_WINDOW_NAME_NEW, ZOOM_WINDOW_NAME_OLD)
-                        .done(function (id) {
-                            if (id > 0) { zoomWindowId = id; }
-                        });
-                }
+                VAS.ZoomUtil.zoomToRecord(target.column, Number(contractId), 0, target.newName, target.oldName);
             } catch (e) { /* best-effort */ }
         }
 
@@ -439,7 +426,7 @@
             $listPager = $list.find('.vas140-pager');
             $listTitle = $list.find('.vas140-ptitle');
             $list.on('click', '[data-list-close]', closeList);
-            $list.on('click', '.vas140-row', function () { zoomToCustomer(Number($(this).attr('data-cid'))); });
+            $list.on('click', '.vas140-row', function () { zoomToContract($(this).attr('data-source'), Number($(this).attr('data-id'))); });
             $list.on('click', '.vas140-pgbtn', function () { turnPage($(this).attr('data-dir')); });
         }
 

@@ -72,7 +72,9 @@ namespace VAS.Controllers
     ///               2026-12-09 Core C_Contract value is the overall contract value without tax
     ///                          (VAS_ContractSqlCompat.ContractValueSql - schedule total, else
     ///                          period amount x invoices), not one billing period's amount.
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_140_ContractsExpiringWidgetController : Controller
     {
@@ -196,11 +198,11 @@ namespace VAS.Controllers
                        c.RenewalType AS Renewal_Type,
                        c.ContractType AS Contract_Type,
                        c.VAS_Status AS Doc_Status,
-                       " + VAS_UserNameSql.FullName("sr") + @" AS Sales_Rep_Name,
+                       TRIM(COALESCE(sr.Name, N'') || ' ' || COALESCE(sr.LastName, N'')) AS Sales_Rep_Name,
                        " + BucketCase(lit) + @" AS Bucket,
                        " + valueConv + @" AS Value_Conv
                 FROM VAS_ContractMaster c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
                 LEFT OUTER JOIN AD_User sr ON (sr.AD_User_ID=c.Bill_User_ID AND sr.AD_Client_ID=c.AD_Client_ID AND sr.IsActive = 'Y')
                 WHERE c.IsActive = 'Y'
@@ -246,11 +248,11 @@ namespace VAS.Controllers
                        co.RenewalType AS Renewal_Type,
                        co.ContractType AS Contract_Type,
                        co.DocStatus AS Doc_Status,
-                       " + VAS_UserNameSql.FullName("sr") + @" AS Sales_Rep_Name,
+                       TRIM(COALESCE(sr.Name, N'') || ' ' || COALESCE(sr.LastName, N'')) AS Sales_Rep_Name,
                        " + BucketCase(lit, "co") + @" AS Bucket,
                        " + valueConv + @" AS Value_Conv
                 FROM C_Contract co
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=co.C_BPartner_ID AND bp.AD_Client_ID=co.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=co.C_BPartner_ID AND bp.AD_Client_ID=co.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=co.AD_Client_ID)
                 LEFT OUTER JOIN AD_User sr ON (sr.AD_User_ID=co.SalesRep_ID AND sr.AD_Client_ID=co.AD_Client_ID AND sr.IsActive = 'Y')
                 WHERE co.IsActive = 'Y'

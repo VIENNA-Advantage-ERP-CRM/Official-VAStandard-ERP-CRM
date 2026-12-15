@@ -41,6 +41,8 @@ namespace VAS.Controllers
     ///               2026-12-08 Overdue amount is shown excluding tax (outstanding pro-rated by
     ///                          invoice net / grand total, before currency conversion)
     ///               2026-12-10 Overdue amount includes tax again (gross outstanding)
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_124_DelayedPaymentsWidgetController : Controller
     {
@@ -111,7 +113,7 @@ namespace VAS.Controllers
                            COUNT(DISTINCT i.C_BPartner_ID) AS Overdue_Customer_Count
                     FROM C_InvoicePaySchedule ips
                     INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     INNER JOIN schema_currency sc ON (sc.AD_Client_ID=i.AD_Client_ID)
                     WHERE ips.IsActive = 'Y'
                       AND ips.VA009_IsPaid = 'N'" + overdueDateCondition + @"

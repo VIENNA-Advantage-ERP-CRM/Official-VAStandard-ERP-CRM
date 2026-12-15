@@ -38,7 +38,9 @@ namespace VAS.Controllers
     ///   VAI052      2026-08-10 Headline switched from share-fully-onboarded to the
     ///                          mean Profile Completion %, so the ring reports
     ///                          onboarding completion rather than a customer split
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_136_OnboardingStatusWidgetController : Controller
     {
@@ -87,7 +89,7 @@ namespace VAS.Controllers
                     SELECT bp.C_BPartner_ID AS C_BPartner_ID
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
                 scopeSql = MRole.GetDefault(ctx).AddAccessSQL(scopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -210,7 +212,7 @@ namespace VAS.Controllers
                            bp.Updated AS Updated_At
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
                 customerScopeSql = MRole.GetDefault(ctx).AddAccessSQL(customerScopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -243,7 +245,7 @@ namespace VAS.Controllers
                            cs.Customer_Code,
                            cs.Customer_Name,
                            COALESCE(c.Contact_Name, N'') AS Contact,
-                           " + VAS_UserNameSql.FullName("rep") + @" AS Rep,
+                           TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep,
                            cs.Onb_Progress,
                            cs.Updated_At,
                            COUNT(1) OVER () AS Total_Rows

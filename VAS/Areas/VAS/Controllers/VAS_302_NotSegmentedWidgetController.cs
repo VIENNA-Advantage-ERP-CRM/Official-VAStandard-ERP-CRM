@@ -46,7 +46,9 @@ namespace VAS.Controllers
     ///               the single physical table C_BPartner.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_302_NotSegmentedWidgetController : Controller
     {
@@ -125,7 +127,7 @@ namespace VAS.Controllers
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name
                     FROM C_BPartner bp" + RatingLabelJoins + @"
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID
                       AND NOT EXISTS (
                           SELECT 1 FROM C_TargetList tl
@@ -142,7 +144,7 @@ namespace VAS.Controllers
                     )
                     SELECT cs.Id,
                            cs.Customer_Name,
-                           " + VAS_UserNameSql.FullName("rep") + @" AS Rep_Name,
+                           TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep_Name,
                            cs.Arr,
                            cs.Tier_Code,
                            cs.Tier_Name,

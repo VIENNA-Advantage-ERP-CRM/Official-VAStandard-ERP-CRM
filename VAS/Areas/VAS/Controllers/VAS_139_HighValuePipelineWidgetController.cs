@@ -73,7 +73,9 @@ namespace VAS.Controllers
     ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
     ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
     ///                          opportunities already linked to an order are no longer dropped.
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_139_HighValuePipelineWidgetController : Controller
     {
@@ -192,7 +194,7 @@ namespace VAS.Controllers
                            " + ConvertedAmtExpr(conversionTypeSql) + @" AS Converted_Amt
                     FROM VAS_Opportunity o
                     INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
-                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y')
+                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN C_Lead ld ON (ld.C_Lead_ID=o.C_Lead_ID AND ld.AD_Client_ID=o.AD_Client_ID AND ld.IsActive = 'Y')
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = " + clientIdSql + @"
@@ -368,7 +370,7 @@ namespace VAS.Controllers
                     SELECT o.VAS_Opportunity_ID AS Opp_Id,
                            o.Value AS Search_Key,
                            o.Name AS Opp_Name,
-                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            o.VAS_OppStage AS Status_Code,
                            ROUND(" + ConvertedAmtExpr(conversionTypeSql) + @", sc.Std_Precision) AS Value_Conv,
                            o.VAS_DecisionDate AS Close_Date,

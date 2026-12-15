@@ -39,6 +39,8 @@ namespace VAS.Controllers
     ///               to the main physical table R_Request only.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_298_RecentUpdatesWidgetController : Controller
     {
@@ -176,7 +178,7 @@ namespace VAS.Controllers
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COUNT(1) OVER () AS Total_Rows
                     FROM RankedRequest rr
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=rr.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')" + RatingLabelJoins + @"
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=rr.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')" + RatingLabelJoins + @"
                     WHERE rr.RN = 1
                       AND rr.Created_At >= " + RecentSinceExpr() + @"
                     ORDER BY rr.Created_At DESC,
