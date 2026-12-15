@@ -38,6 +38,9 @@ namespace VAS.Controllers
     ///               CTE alias.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAI052      2026-12-14 Sales representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_301_SalesRepPortfolioWidgetController : Controller
     {
@@ -102,7 +105,7 @@ namespace VAS.Controllers
                        COALESCE(bp.ActualLifeTimeValue, 0) AS Arr
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = " + lit.ClientId + @"
                   AND bp.SalesRep_ID IS NOT NULL";
         }
@@ -217,7 +220,7 @@ namespace VAS.Controllers
                     ),
                     by_rep AS (
                         SELECT rep.AD_User_ID AS Rep_Id,
-                               rep.Name AS Rep_Name,
+                               TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep_Name,
                                COUNT(DISTINCT cb.Bp_Id) AS Cust_Count,
                                COALESCE(SUM(cb.Arr), 0) AS Total_Arr,
                                COUNT(DISTINCT oo.Bp_Id) AS Open_Count,
@@ -229,7 +232,7 @@ namespace VAS.Controllers
                         LEFT OUTER JOIN open_ticket_cust ot ON (ot.Bp_Id=cb.Bp_Id)
                         WHERE rep.IsActive = 'Y'
                           AND rep.AD_Client_ID = " + lit.ClientId + @"
-                        GROUP BY rep.AD_User_ID, rep.Name
+                        GROUP BY rep.AD_User_ID, rep.Name, rep.LastName
                     )
                     SELECT r.Rep_Id, r.Rep_Name, r.Cust_Count, ROUND(r.Total_Arr, sc.Std_Precision) AS Total_Arr,
                            r.Open_Count, r.Risk_Count,
@@ -334,7 +337,7 @@ namespace VAS.Controllers
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Arr
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = " + lit.ClientId + @"
                       AND bp.SalesRep_ID = " + IntSql(repId);
                 body = MRole.GetDefault(ctx).AddAccessSQL(body, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);

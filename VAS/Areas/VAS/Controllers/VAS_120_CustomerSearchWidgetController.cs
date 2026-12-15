@@ -55,6 +55,8 @@ namespace VAS.Controllers
     ///                          occurrence now has its own uniquely named parameter,
     ///                          supplied in the order the placeholders appear in the
     ///                          assembled statement, and the unused @Org_ID is gone.
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_120_CustomerSearchWidgetController : Controller
     {
@@ -568,7 +570,7 @@ namespace VAS.Controllers
                 LEFT OUTER JOIN AD_Ref_List RatingList ON (RatingList.AD_Reference_ID = RatingColumn.AD_Reference_Value_ID AND RatingList.Value = bp.Rating AND RatingList.IsActive = 'Y')
                 LEFT OUTER JOIN AD_Ref_List_Trl RatingTrl ON (RatingTrl.AD_Ref_List_ID = RatingList.AD_Ref_List_ID AND RatingTrl.AD_Language = @AD_Language)
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = @Customer_Client_ID
                   AND (
                       UPPER(COALESCE(bp.Name, N'')) LIKE @Search_Like_Name

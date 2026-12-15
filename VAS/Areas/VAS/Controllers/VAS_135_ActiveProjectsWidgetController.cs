@@ -45,6 +45,9 @@ namespace VAS.Controllers
     ///               uses different codes.
     /// Chronological development:
     ///   VAI052      2026-07-21 Created
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_135_ActiveProjectsWidgetController : Controller
     {
@@ -135,11 +138,11 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            ca.Project_Count AS Project_Count,
                            ca.Delayed_Count AS Delayed_Count,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            COUNT(1) OVER () AS Total_Customers,
                            SUM(CASE WHEN ca.Delayed_Count > 0 THEN 1 ELSE 0 END) OVER () AS Customers_With_Delays
                     FROM CustomerAgg ca
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=ca.SalesRep_ID AND owner.AD_Client_ID = @Client_ID AND owner.IsActive = 'Y')
                     ORDER BY CASE WHEN ca.Delayed_Count > 0 THEN 0 ELSE 1 END,
                              ca.Delayed_Count DESC,
@@ -238,7 +241,7 @@ namespace VAS.Controllers
                            p.DateContract AS Start_Date,
                            p.DateFinish AS Due_Date,
                            p.VAS_ProjectStatus AS Status_Code,
-                           COALESCE(u.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(u.Name, N'') || ' ' || COALESCE(u.LastName, N'')) AS Owner_Name,
                            COUNT(ps.Activity_State) AS Total_Activities,
                            SUM(CASE WHEN ps.Activity_State = 'delayed' THEN 1 ELSE 0 END) AS Delayed,
                            SUM(CASE WHEN ps.Activity_State = 'ontime' THEN 1 ELSE 0 END) AS OnTime,
@@ -254,7 +257,7 @@ namespace VAS.Controllers
                       AND p.AD_Client_ID = @Client_ID";
                 projectBodySql = MRole.GetDefault(ctx).AddAccessSQL(projectBodySql, "p", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
                 projectBodySql += @"
-                    GROUP BY p.C_Project_ID, p.Name, p.DateContract, p.DateFinish, p.VAS_ProjectStatus, u.Name";
+                    GROUP BY p.C_Project_ID, p.Name, p.DateContract, p.DateFinish, p.VAS_ProjectStatus, u.Name, u.LastName";
 
                 string sql = @"
                     WITH PhaseState AS (

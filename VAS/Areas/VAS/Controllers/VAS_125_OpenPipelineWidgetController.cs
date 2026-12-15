@@ -57,6 +57,8 @@ namespace VAS.Controllers
     ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
     ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
     ///                          opportunities already linked to an order are no longer dropped.
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_125_OpenPipelineWidgetController : Controller
     {
@@ -194,7 +196,7 @@ namespace VAS.Controllers
                            END), 0) AS Missing_Rate_Count
                     FROM VAS_Opportunity o
                     INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
-                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y')
+                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN C_Lead ld ON (ld.C_Lead_ID=o.C_Lead_ID AND ld.AD_Client_ID=o.AD_Client_ID AND ld.IsActive = 'Y')
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = @Client_ID

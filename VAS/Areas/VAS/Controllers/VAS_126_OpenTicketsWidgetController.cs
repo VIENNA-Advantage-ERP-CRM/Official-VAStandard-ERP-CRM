@@ -24,7 +24,7 @@ namespace VAS.Controllers
     /// <summary>
     /// Module Name : VAS_126_OpenTicketsWidget
     /// Purpose     : Clickable 2x1 KPI tile - the count of open support tickets
-    ///               (R_Request whose R_Status.IsOpen='Y' and IsClosed<>'Y') and the
+    ///               (R_Request whose status is neither Closed nor Final Close) and the
     ///               number of distinct KEY-CLIENT customers affected, in the
     ///               logged-in tenant and the organizations the role may access.
     ///               Clicking opens a paged triage list of customers with open
@@ -44,6 +44,12 @@ namespace VAS.Controllers
     ///                          C_BPartner_ID OR Ref_BPartner_ID, terminal stages excluded,
     ///                          opportunities already linked to an order are kept)
     ///               2026-12-10 Customer-detail overdue amount includes tax again (gross DueAmt)
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 A ticket is open unless its R_Status is Closed or Final
+    ///                          Close (IsOpen is no longer required; tickets without a
+    ///                          status are included).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_126_OpenTicketsWidgetController : Controller
     {
@@ -120,11 +126,11 @@ namespace VAS.Controllers
                     SELECT COUNT(DISTINCT r.R_Request_ID) AS Open_Ticket_Count,
                            COUNT(DISTINCT CASE WHEN " + KeyClientPredicate() + @" THEN bp.C_BPartner_ID END) AS Key_Clients_Affected
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'";
 
                 // MRole tenant + org + record access on the main physical table alias "r".
@@ -198,11 +204,11 @@ namespace VAS.Controllers
                 string sql = @"
                     SELECT DISTINCT r.C_BPartner_ID AS C_BPartner_ID
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'";
 
                 sql = MRole.GetDefault(ctx).AddAccessSQL(
@@ -288,11 +294,11 @@ namespace VAS.Controllers
                     SELECT r.C_BPartner_ID AS C_BPartner_ID,
                            r.R_Request_ID AS R_Request_ID
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
                       AND r.C_BPartner_ID IS NOT NULL
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'";
 
                 openTicketCustomersSql = MRole.GetDefault(ctx).AddAccessSQL(
@@ -311,7 +317,7 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Name, N'') AS Contact,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,
@@ -322,7 +328,7 @@ namespace VAS.Controllers
                     LEFT OUTER JOIN CustomerSegment seg ON (seg.C_BPartner_ID=bp.C_BPartner_ID)
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')" + RatingLabelJoins + @"
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
 
                 customerRowsSql = MRole.GetDefault(ctx).AddAccessSQL(
@@ -483,7 +489,7 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Email, bp.EMail, N'') AS Contact_Email,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,
@@ -754,11 +760,11 @@ namespace VAS.Controllers
             string sql = @"
                 SELECT COUNT(DISTINCT r.R_Request_ID) AS Cnt
                 FROM R_Request r
-                INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID = @BP_ID
-                  AND s.IsOpen = 'Y'
+                  AND COALESCE(s.IsFinalClose, 'N') = 'N'
                   AND COALESCE(s.IsClosed, 'N') = 'N'";
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "r", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             return ReadInt(sql, ctx, bpId, "Cnt");

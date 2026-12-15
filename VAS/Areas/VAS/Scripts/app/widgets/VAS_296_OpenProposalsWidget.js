@@ -50,7 +50,7 @@
  * 19  | Tier                            | VAS_296_Tier
  * 20  | Segment                         | VAS_296_Segment
  * 21  | Owner                           | VAS_296_Owner
- * 22  | ARR                             | VAS_296_ARR
+ * 22  | Lifetime value                   | VAS_296_LifetimeValue
  * 23  | Open tickets                    | VAS_296_OpenTicketsFact
  * 24  | Projects                        | VAS_296_Projects
  * 25  | Pipeline                        | VAS_296_Pipeline
@@ -161,7 +161,7 @@
                 "VAS_296_Tier",
                 "VAS_296_Segment",
                 "VAS_296_Owner",
-                "VAS_296_ARR",
+                "VAS_296_LifetimeValue",
                 "VAS_296_OpenTicketsFact",
                 "VAS_296_Projects",
                 "VAS_296_Pipeline",
@@ -566,7 +566,7 @@
                 fact(label('VAS_296_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
                 fact(label('VAS_296_Segment', 'Segment'), escapeHtml(data.segment || dash)) +
                 fact(label('VAS_296_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_296_ARR', 'ARR'), moneyHtml(data.value, detailCurrency)) +
+                fact(label('VAS_296_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency)) +
                 fact(label('VAS_296_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
                 fact(label('VAS_296_Projects', 'Projects'), projectText(data.projectName, projects, dash)) +
                 fact(label('VAS_296_Pipeline', 'Pipeline'), pipeline > 0 ? moneyHtml(pipeline, detailCurrency) : dash) +

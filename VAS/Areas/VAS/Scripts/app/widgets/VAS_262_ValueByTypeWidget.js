@@ -4,7 +4,8 @@
  *           C_Contract.ContractType (Support / Supply / Standard Reseller /
  *           Product Eligibility / ...), each showing the summed live
  *           portfolio value (base currency) with a trailing "- N" contract
- *           count. Bars are value-ranked (largest first); a type with no live
+ *           count. Bars are value-ranked (largest first), each as wide as that
+ *           type's percentage of the total value; a type with no live
  *           contracts renders no bar. Header sub-line = total value across
  *           all types. Each bar is clickable -> the "Type - <label>" contract
  *           list modal (paged @7, value-descending). Row -> the shared
@@ -459,12 +460,13 @@
                 return;
             }
 
-            var max = types.reduce(function (m, t) { return Math.max(m, Number(t.TypeValueBase || 0)); }, 1);
+            var total = Number(data.TotalValueBase || 0);
 
             var html = types.map(function (row, i) {
                 row.CurrencyIso = currencyIso; row.CurrencySymbol = currencySymbol; row.CurrencyPrecision = currencyPrecision;
-                var pct = Math.round((Number(row.TypeValueBase || 0) / max) * 100);
-                return segHtml(row, typeColor(row.TypeLabel, i), pct);
+                // The bar fills this type's share of the total value shown in the header.
+                var pct = total > 0 ? Math.min(100, Math.max(0, (Number(row.TypeValueBase || 0) / total) * 100)) : 0;
+                return segHtml(row, typeColor(row.TypeLabel, i), pct.toFixed(2));
             }).join('');
 
             $segs.html(html);
@@ -739,6 +741,7 @@
             $detail.attr('data-cid', contractId);
             $detailBody = $detail.find('.vas262-mbody');
             $detail.find('.vas262-mhead-meta').empty();
+            $detail.find('[data-detail-renew], [data-detail-invoice]').hide();
             $detailBody.html('<div class="vas262-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             showDetailMessage('');
             $detail.addClass('is-open').attr('aria-hidden', 'false');
@@ -836,6 +839,10 @@
 
         function renderDetail(row) {
             $detail.find('.vas262-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || ''));
+            // A draft contract cannot be renewed or invoiced yet, and only a manual-renewal
+            // one can be renewed from here.
+            $detail.find('[data-detail-invoice]').toggle(row.LifecycleStatusCode !== 'DRAFT');
+            $detail.find('[data-detail-renew]').toggle(row.LifecycleStatusCode !== 'DRAFT' && String(row.RenewalTypeCode || '').toUpperCase() === 'M');
 
             var band = bandClass(row.LifecycleStatusCode);
             var subtitleParts = [row.DocumentNo, row.ProductName, row.ContactName, row.SalesRepName ? label('VAS_262_Rep', 'rep') + ' ' + row.SalesRepName : '']

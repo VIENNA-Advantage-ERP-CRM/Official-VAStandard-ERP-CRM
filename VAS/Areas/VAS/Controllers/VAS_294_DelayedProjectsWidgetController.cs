@@ -41,6 +41,9 @@ namespace VAS.Controllers
     ///               uses to reuse VAS_135's project endpoints).
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_294_DelayedProjectsWidgetController : Controller
     {
@@ -128,10 +131,10 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            ca.Delayed_Count AS Delayed_Count,
                            COALESCE(ca.First_Delayed_Project, N'') AS First_Delayed_Project,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            COUNT(1) OVER () AS Total_Customers
                     FROM CustomerAgg ca
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=ca.SalesRep_ID AND owner.AD_Client_ID = @Client_ID AND owner.IsActive = 'Y')
                     WHERE ca.Delayed_Count > 0
                     ORDER BY ca.Delayed_Count DESC,

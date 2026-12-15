@@ -65,6 +65,9 @@ namespace VAS.Controllers
     ///   VAI052      2026-09-08 Created
     ///   VAS         2026-12-08 Due total and row amounts are shown without tax and
     ///                          surcharge.
+    ///   VAI052      2026-12-14 Due total and row amounts include tax and surcharge
+    ///                          (C_ContractSchedule.GrandTotal), matching the contract
+    ///                          detail popup.
     /// </summary>
     public class VAS_263_UpcomingBillingWidgetController : Controller
     {
@@ -214,8 +217,8 @@ namespace VAS.Controllers
         /// Resolves the header banner: uninvoiced-and-in-window period count plus
         /// the base-currency value at stake. The schedule amount inherits the
         /// PARENT contract's currency/conversion - CurrencyConvert against "co".
-        /// It is the tax-exclusive amount (cs.GrandTotal less TaxAmt and
-        /// SurchargeAmt); cs.TotalAmt includes tax on tax-inclusive price lists.
+        /// It is cs.GrandTotal (tax and surcharge included), the same amount the
+        /// contract detail popup shows for each billing period.
         /// </summary>
         /// <param name="ctx">Session context.</param>
         private BillingSummary GetSummaryData(Ctx ctx)
@@ -231,7 +234,7 @@ namespace VAS.Controllers
 
             string sql = @"
                 SELECT COUNT(cs.C_ContractSchedule_ID) AS Due_Period_Count,
-                       SUM( CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID,
+                       SUM( CurrencyConvert(COALESCE(cs.GrandTotal, 0), co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Due_Amount_Base
                   FROM C_Contract co
                   INNER JOIN C_ContractSchedule cs ON ( cs.C_Contract_ID = co.C_Contract_ID )
@@ -284,7 +287,7 @@ namespace VAS.Controllers
                        COALESCE(fr.Name, N'') AS Frequency_Label,
                        cs.FROMDATE              AS From_Date,
                        CAST(DAYSBETWEEN(cs.FROMDATE, CURRENT_DATE) AS INTEGER) AS Days_To_Invoice,
-                       CurrencyConvert((cs.GrandTotal - COALESCE(cs.TaxAmt, 0) - COALESCE(cs.SurchargeAmt, 0)), co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(COALESCE(cs.GrandTotal, 0), co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Next_Invoice_Base
                   FROM C_Contract co
                   INNER JOIN C_ContractSchedule cs ON ( cs.C_Contract_ID = co.C_Contract_ID )
