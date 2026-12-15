@@ -104,6 +104,9 @@
  *   VAS163   2026-12-09  Additional Info: the Blanket Order Line lookup is a plain input in the
  *                        field (no wrapper), so a picked value no longer lies over the caption;
  *                        an empty field shows the caption as its placeholder (as VAS_304).
+ *   VAS163   2026-12-15  A voided purchase order shows Sub Total, Tax and Grand Total as 0 (its
+ *                        C_OrderTax rows keep the old tax after the void). The lines grid already
+ *                        had no line-number column.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -1209,6 +1212,17 @@
 
         function renderTotals() {
             $totalsRow.empty();
+            // VAS163 2026-12-15: a voided purchase order is worth nothing. Voiding zeroes the line
+            // amounts and the header totals, but its C_OrderTax rows keep their TaxAmt, so the
+            // breakdown below showed the old tax (and a Grand Total of that tax) on a voided
+            // document. Sub Total, Tax and Grand Total are shown as 0 instead (as VAS_304 / VAS_107).
+            if (docStatusNow() === "VO") {
+                var symV = (parent && parent.CurSymbol) ? parent.CurSymbol + " " : "";
+                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", symV + fmtMoney(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", symV + fmtMoney(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", symV + fmtMoney(0), true));
+                return;
+            }
             // Primary path: server-computed breakdown from C_OrderTax covers ALL saved lines
             // across all pages. refreshSummary() populates taxSummary after each load/save/delete.
             if (taxSummary && taxSummary.length) {
