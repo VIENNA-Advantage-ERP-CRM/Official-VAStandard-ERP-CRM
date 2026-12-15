@@ -104,6 +104,11 @@ namespace ViennaAdvantageServer.Process
                 contact.SetC_PaymentTerm_ID(order.GetC_PaymentTerm_ID());
                 contact.SetM_PriceList_ID(order.GetM_PriceList_ID());
                 contact.SetC_Frequency_ID(line.GetC_Frequency_ID());
+                // Payment Method of the sales order, as Create Service Contract does; renewals and invoices take it from the contract
+                if (contact.Get_ColumnIndex("VA009_PaymentMethod_ID") >= 0)
+                {
+                    contact.Set_Value("VA009_PaymentMethod_ID", order.GetVA009_PaymentMethod_ID() > 0 ? (object)order.GetVA009_PaymentMethod_ID() : null);
+                }
                 //contact.SetPriceList(pp.GetPriceList());
                 //contact.SetPriceActual(pp.GetPriceStd());
                 //contact.SetPriceEntered(pp.GetPriceStd());
