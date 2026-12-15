@@ -25,8 +25,9 @@ namespace VAS.Controllers
     /// <summary>
     /// Module Name : VAS_127_OpenTicketsListWidget
     /// Purpose     : 3x2 triage list - customers with open support tickets, key
-    ///               clients ranked first, then by open-ticket count. "Open" is
-    ///               driven by R_Status.IsOpen='Y' (never status names), and the
+    ///               clients ranked first, then by open-ticket count. "Open" means
+    ///               the R_Status is neither Closed nor Final Close (flags, never
+    ///               status names), and the
     ///               widget is restricted to configured support request types
     ///               (SupportRequestTypeIds). Key-client and the tier/category come
     ///               from configuration + C_BP_Group (no key/tier column exists).
@@ -34,7 +35,11 @@ namespace VAS.Controllers
     ///               physical table of each CTE (R_Request, then C_BPartner).
     /// Chronological development:
     ///   VAI052      2026-07-21 Created
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Owner is shown and searched by full name (Name and LastName).
+    ///   VAI052      2026-12-14 A ticket is open unless its R_Status is Closed or Final
+    ///                          Close, the same rule as the VAS_126 tile.
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_127_OpenTicketsListWidgetController : Controller
     {
@@ -161,12 +166,12 @@ namespace VAS.Controllers
                            COUNT(DISTINCT r.C_BPartner_ID) AS Affected_Customer_Count,
                            COUNT(DISTINCT CASE WHEN " + InClause("bp.C_BP_Group_ID", KeyClientGroupIds) + @" THEN r.C_BPartner_ID END) AS Key_Client_Count
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                     " + typeJoin + @"
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'" + typeFilter;
                 sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "r", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -243,12 +248,12 @@ namespace VAS.Controllers
                            COUNT(DISTINCT r.R_Request_ID) AS Open_Ticket_Count,
                            MIN(r.Priority) AS Highest_Priority
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                     " + typeJoin + @"
-                    INNER JOIN C_BPartner bpf ON (bpf.C_BPartner_ID=r.C_BPartner_ID AND bpf.AD_Client_ID=r.AD_Client_ID AND bpf.IsActive = 'Y' AND bpf.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bpf ON (bpf.C_BPartner_ID=r.C_BPartner_ID AND bpf.AD_Client_ID=r.AD_Client_ID AND bpf.IsActive = 'Y' AND bpf.IsCustomer = 'Y' AND COALESCE(bpf.IsProspect, 'N') = 'N')
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'" + typeFilter;
                 ticketByCustomerSql = MRole.GetDefault(ctx).AddAccessSQL(ticketByCustomerSql, "r", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
                 ticketByCustomerSql += @"
@@ -262,13 +267,13 @@ namespace VAS.Controllers
                            CASE WHEN " + InClause("bp.C_BP_Group_ID", KeyClientGroupIds) + @" THEN 1 ELSE 0 END AS Is_Key,
                            t.Open_Ticket_Count AS Open_Ticket_Count,
                            t.Highest_Priority AS Highest_Priority,
-                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name
                     FROM C_BPartner bp
                     INNER JOIN TicketByCustomer t ON (t.C_BPartner_ID=bp.C_BPartner_ID)
                     LEFT OUTER JOIN C_BP_Group grp ON (grp.C_BP_Group_ID=bp.C_BP_Group_ID AND grp.AD_Client_ID=bp.AD_Client_ID AND grp.IsActive = 'Y')
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
                 // The physical C_BPartner is the FROM table (the TicketByCustomer CTE is joined to
                 // it): MRole.AddAccessSQL could not parse "FROM <CTE> t INNER JOIN C_BPartner bp"
@@ -280,7 +285,7 @@ namespace VAS.Controllers
                           UPPER(COALESCE(bp.Name, N'')) LIKE @Search
                           OR UPPER(COALESCE(bp.Value, N'')) LIKE @Search
                           OR UPPER(COALESCE(grp.Name, N'')) LIKE @Search
-                          OR UPPER(" + VAS_UserNameSql.FullName("owner") + @") LIKE @Search
+                          OR UPPER(TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N''))) LIKE @Search
                       )";
                 }
                 rankedCustomerSql = MRole.GetDefault(ctx).AddAccessSQL(rankedCustomerSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);

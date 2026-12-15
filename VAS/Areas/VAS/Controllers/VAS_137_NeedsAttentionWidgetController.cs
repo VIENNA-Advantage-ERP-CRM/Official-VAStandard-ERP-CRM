@@ -48,7 +48,9 @@ namespace VAS.Controllers
     ///               2026-12-08 Overdue drill-down amount excludes tax (due amount pro-rated
     ///                          by invoice net / grand total, before conversion)
     ///               2026-12-10 Overdue drill-down amount includes tax again (gross DueAmt)
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_137_NeedsAttentionWidgetController : Controller
     {
@@ -116,7 +118,7 @@ namespace VAS.Controllers
                 SELECT COUNT(DISTINCT i.C_BPartner_ID) AS Cnt
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE ips.IsActive = 'Y'
                   AND ips.VA009_IsPaid = 'N'" + OverdueDateCondition() + @"
                   AND i.DocStatus IN ('CO', 'CL')
@@ -131,7 +133,7 @@ namespace VAS.Controllers
             string sql = @"
                 SELECT COUNT(DISTINCT r.C_BPartner_ID) AS Cnt
                 FROM R_Request r
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID IS NOT NULL
@@ -164,7 +166,7 @@ namespace VAS.Controllers
                 SELECT COUNT(DISTINCT bp.C_BPartner_ID) AS Cnt
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = @Client_ID" + UnsegmentedCondition;
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             return ReadScalarInt(ctx, sql);
@@ -182,7 +184,7 @@ namespace VAS.Controllers
                 SELECT bp.C_BPartner_ID AS C_BPartner_ID" + extraColumns + @"
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = @Client_ID";
             return MRole.GetDefault(ctx).AddAccessSQL(scopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
         }
@@ -258,7 +260,7 @@ namespace VAS.Controllers
                        MIN(ips.DueDate) AS Oldest_Due
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE ips.IsActive = 'Y'
                   AND ips.VA009_IsPaid = 'N'" + OverdueDateCondition() + @"
                   AND i.DocStatus IN ('CO', 'CL')
@@ -337,7 +339,7 @@ namespace VAS.Controllers
                        COUNT(r.R_Request_ID) AS Req_Count,
                        MIN(COALESCE(r.DateLastAction, r.Created)) AS Oldest_Waiting
                 FROM R_Request r
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID IS NOT NULL
@@ -396,12 +398,12 @@ namespace VAS.Controllers
                 SELECT bp.C_BPartner_ID AS Id,
                        bp.Name AS Name,
                        bp.Value AS Code,
-                       " + VAS_UserNameSql.FullName("rep") + @" AS Rep,
+                       TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep,
                        COUNT(1) OVER () AS Total
                 FROM C_BPartner bp
                 LEFT OUTER JOIN AD_User rep ON (rep.AD_User_ID=bp.SalesRep_ID AND rep.AD_Client_ID=bp.AD_Client_ID AND rep.IsActive = 'Y')
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = @Client_ID" + UnsegmentedCondition;
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             sql += @"

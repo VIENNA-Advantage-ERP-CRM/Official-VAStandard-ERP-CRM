@@ -657,7 +657,7 @@
             closeSuggestions();
             var safe = term.replace(/'/g, "''").toUpperCase();
             var like = "'%" + safe + "%'";
-            var where = "C_BPartner.IsCustomer='Y' AND (" +
+            var where = "C_BPartner.IsCustomer='Y' AND C_BPartner.IsProspect='N' AND (" +
                 "UPPER(C_BPartner.Name) LIKE " + like +
                 " OR UPPER(C_BPartner.Value) LIKE " + like +
                 " OR UPPER(COALESCE(C_BPartner.EMail,'')) LIKE " + like + ")";

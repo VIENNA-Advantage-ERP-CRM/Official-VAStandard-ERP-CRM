@@ -34,7 +34,9 @@ namespace VAS.Controllers
     ///               the single physical table C_BPartner.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_297_RecentNewCustomersWidgetController : Controller
     {
@@ -123,7 +125,7 @@ namespace VAS.Controllers
                            " + TodayDateExpr() + @" AS As_Of_Date
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID
                       AND bp.Created >= " + NewSinceExpr();
                 customerScopeSql = MRole.GetDefault(ctx).AddAccessSQL(customerScopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
@@ -143,7 +145,7 @@ namespace VAS.Controllers
                     )
                     SELECT cs.Id,
                            cs.Customer_Name,
-                           " + VAS_UserNameSql.FullName("rep") + @" AS Rep_Name,
+                           TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep_Name,
                            cs.Onb_Progress,
                            cs.Created_At,
                            cs.As_Of_Date,

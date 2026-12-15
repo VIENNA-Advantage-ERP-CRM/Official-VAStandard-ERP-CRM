@@ -101,6 +101,10 @@ namespace VAS.Controllers
     ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     ///   VAI052      2026-12-09 Detail popup amounts (cycle value, billed, unbilled, overdue, schedule
     ///                          periods) include tax: C_Contract / C_ContractSchedule GrandTotal.
+    ///   VAI052      2026-12-14 Sales representative is shown and searched by full name
+    ///                          (Name and LastName).
+    ///   VAI052      2026-12-14 Renew is refused unless the contract renews manually and
+    ///                          has its No of Cycles and Price List.
     /// </summary>
     public class VAS_241_ContractSearchWidgetController : Controller
     {
@@ -234,6 +238,17 @@ namespace VAS.Controllers
                     return ProcessLookupFailed(ctx, "VAS_241_ContractNotFound", "Contract not found or not accessible.");
                 }
 
+                // Renew is checked before the process is handed to the client, so a
+                // contract that cannot be renewed never starts it.
+                if (string.Equals(buttonColumn, "RenewContract", StringComparison.OrdinalIgnoreCase))
+                {
+                    string blockedReason = GetRenewBlockedReason(ctx, id);
+                    if (blockedReason != null)
+                    {
+                        return Json(JsonConvert.SerializeObject(new { Success = false, Message = blockedReason }), JsonRequestBehavior.AllowGet);
+                    }
+                }
+
                 int processId = ContractButtonColumns.Contains(buttonColumn ?? "") ? GetColumnProcessId("C_Contract", buttonColumn) : 0;
                 if (processId <= 0)
                 {
@@ -264,6 +279,63 @@ namespace VAS.Controllers
         private JsonResult ProcessLookupFailed(Ctx ctx, string messageKey, string fallback)
         {
             return Json(JsonConvert.SerializeObject(new { Success = false, Message = Msg.GetMsg(ctx, messageKey) ?? fallback }), JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>
+        /// Why the contract cannot be renewed from the widgets, or null when it can.
+        /// Only a manual-renewal contract is renewed here, and it needs its No of
+        /// Cycles (Cycles) and the Price List the new contract is priced from
+        /// (Ref_PriceList_ID).
+        /// </summary>
+        /// <param name="ctx">Authenticated request context.</param>
+        /// <param name="contractId">C_Contract_ID.</param>
+        /// <returns>The message for the user, or null.</returns>
+        private string GetRenewBlockedReason(Ctx ctx, int contractId)
+        {
+            string sql = "SELECT co.RenewalType AS Renewal_Type, co.Cycles AS Cycles, co.Ref_PriceList_ID AS Ref_PriceList_ID"
+                + " FROM C_Contract co WHERE co.C_Contract_ID = @Contract_ID AND co.AD_Client_ID = @AD_Client_ID AND co.IsActive = 'Y'";
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+
+            string renewalType = "";
+            int cycles = 0;
+            int priceListId = 0;
+            IDataReader dr = null;
+            try
+            {
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
+                {
+                    new SqlParameter("@Contract_ID", contractId),
+                    new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID())
+                });
+                if (dr != null && dr.Read())
+                {
+                    renewalType = Util.GetValueOfString(dr["Renewal_Type"]);
+                    cycles = Util.GetValueOfInt(dr["Cycles"]);
+                    priceListId = Util.GetValueOfInt(dr["Ref_PriceList_ID"]);
+                }
+            }
+            finally
+            {
+                if (dr != null) { dr.Close(); dr.Dispose(); }
+            }
+
+            if (!string.Equals(renewalType, X_C_Contract.RENEWALTYPE_Manual, StringComparison.Ordinal))
+            {
+                return Msg.GetMsg(ctx, "VAS_241_RenewManualOnly");
+            }
+
+            // Text comes from the Message window only - no English backup here.
+            List<string> missing = new List<string>();
+            if (cycles <= 0)
+            {
+                missing.Add(Msg.GetMsg(ctx, "VAS_241_RenewCyclesMissing"));
+            }
+            if (priceListId <= 0)
+            {
+                missing.Add(Msg.GetMsg(ctx, "VAS_241_RenewPriceListMissing"));
+            }
+
+            return missing.Count > 0 ? string.Join(" ", missing) : null;
         }
 
         /// <summary>Whether the process has parameters, i.e. whether the framework will show its parameter dialog.</summary>
@@ -372,7 +444,7 @@ namespace VAS.Controllers
                         UPPER(co.DocumentNo) LIKE UPPER(@Search_DocumentNo) ESCAPE '\'
                      OR UPPER(COALESCE(bp.Name, N'')) LIKE UPPER(@Search_Customer) ESCAPE '\'
                      OR UPPER(COALESCE(pr.Name, N'')) LIKE UPPER(@Search_Product) ESCAPE '\'
-                     OR UPPER(" + VAS_UserNameSql.FullName("sr") + @") LIKE UPPER(@Search_SalesRep) ESCAPE '\'
+                     OR UPPER(TRIM(COALESCE(sr.Name, N'') || ' ' || COALESCE(sr.LastName, N''))) LIKE UPPER(@Search_SalesRep) ESCAPE '\'
                      OR UPPER(COALESCE(fr.Name, N'')) LIKE UPPER(@Search_Frequency) ESCAPE '\'
                      OR UPPER(COALESCE(" + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @", N'')) LIKE UPPER(@Search_Currency) ESCAPE '\'
                      OR UPPER(COALESCE(pt.Name, N'')) LIKE UPPER(@Search_PaymentTerm) ESCAPE '\'
@@ -598,7 +670,7 @@ namespace VAS.Controllers
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
                        COALESCE(contact.Name, N'') AS Contact_Name,
-                       " + VAS_UserNameSql.FullName("rep") + @" AS Sales_Rep_Name,
+                       TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Sales_Rep_Name,
                        COALESCE(freq.Name, N'') AS Frequency_Name,
                        co.Cycles          AS Cycles,
                        co.CancelBeforeDays AS Notice_Days,

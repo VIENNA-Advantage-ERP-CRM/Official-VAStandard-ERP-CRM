@@ -736,6 +736,7 @@
             $detail.attr('data-cid', contractId);
             $detailBody = $detail.find('.vas244-mbody');
             $detail.find('.vas244-mhead-meta').empty();
+            $detail.find('[data-detail-renew], [data-detail-invoice]').hide();
             $detailBody.html('<div class="vas244-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             showDetailMessage('');
             $detail.addClass('is-open').attr('aria-hidden', 'false');
@@ -842,6 +843,10 @@
 
         function renderDetail(row) {
             $detail.find('.vas244-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || ''));
+            // A draft contract cannot be renewed or invoiced yet, and only a manual-renewal
+            // one can be renewed from here.
+            $detail.find('[data-detail-invoice]').toggle(row.LifecycleStatusCode !== 'DRAFT');
+            $detail.find('[data-detail-renew]').toggle(row.LifecycleStatusCode !== 'DRAFT' && String(row.RenewalTypeCode || '').toUpperCase() === 'M');
 
             var band = bandClass(row.LifecycleStatusCode);
             var subtitleParts = [row.DocumentNo, row.ProductName, row.ContactName, row.SalesRepName ? label('VAS_244_Rep', 'rep') + ' ' + row.SalesRepName : '']

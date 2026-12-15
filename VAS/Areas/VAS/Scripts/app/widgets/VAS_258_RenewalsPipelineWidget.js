@@ -522,7 +522,7 @@
                     '<span class="vas258-row-amt"' + titleAttr(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</span>' +
                     '<span class="vas258-row-vcap">' + escapeHtml(label('VAS_258_ValueCaption', 'value')) + '</span>' +
                 '</span>' +
-                '<button type="button" class="vas258-btn vas258-btn-primary vas258-btn-sm" data-row-renew data-cid="' + Number(row.ContractId) + '">' + escapeHtml(label('VAS_258_Renew', 'Renew')) + '</button>' +
+                '<button type="button" class="vas258-btn vas258-btn-primary vas258-btn-sm" data-row-renew data-cid="' + Number(row.ContractId) + '"' + (isManualRenewal(row.RenewalTypeCode) ? '' : ' style="visibility:hidden" disabled aria-hidden="true"') + '>' + escapeHtml(label('VAS_258_Renew', 'Renew')) + '</button>' +
             '</div>';
         }
 
@@ -835,6 +835,7 @@
             $detail.attr('data-cid', contractId);
             $detailBody = $detail.find('.vas258-mbody');
             $detail.find('.vas258-mhead-meta').empty();
+            $detail.find('[data-detail-renew], [data-detail-invoice]').hide();
             $detailBody.html('<div class="vas258-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             showDetailMessage('');
             $detail.addClass('is-open').attr('aria-hidden', 'false');
@@ -932,6 +933,10 @@
 
         function renderDetail(row) {
             $detail.find('.vas258-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || ''));
+            // A draft contract cannot be renewed or invoiced yet, and only a manual-renewal
+            // one can be renewed from here.
+            $detail.find('[data-detail-invoice]').toggle(row.LifecycleStatusCode !== 'DRAFT');
+            $detail.find('[data-detail-renew]').toggle(row.LifecycleStatusCode !== 'DRAFT' && String(row.RenewalTypeCode || '').toUpperCase() === 'M');
 
             var band = bandClass(row.LifecycleStatusCode);
             var subtitleParts = [row.DocumentNo, row.ProductName, row.ContactName, row.SalesRepName ? label('VAS_258_Rep', 'rep') + ' ' + row.SalesRepName : '']

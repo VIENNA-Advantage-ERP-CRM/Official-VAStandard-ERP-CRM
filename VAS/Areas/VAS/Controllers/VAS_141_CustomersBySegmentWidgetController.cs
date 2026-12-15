@@ -43,7 +43,9 @@ namespace VAS.Controllers
     ///                          occurrence is bound in SQL order (ORA-01008)
     ///   VAI052      2026-11-25 Customer value shows ActualLifeTimeValue first (Potential only when the
     ///                          actual is zero); the old COALESCE(Potential, Actual) always gave 0.00
-    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_141_CustomersBySegmentWidgetController : Controller
     {
@@ -116,7 +118,7 @@ namespace VAS.Controllers
                     SELECT bp.C_BPartner_ID AS C_BPartner_ID
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
                 eligibleSql = MRole.GetDefault(ctx).AddAccessSQL(eligibleSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
@@ -266,12 +268,12 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            COALESCE(bp.EMail, N'') AS Email,
                            COALESCE(bp.Phone, N'') AS Phone,
-                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            " + ValueExpr + @" AS Customer_Value
                     FROM C_BPartner bp
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID
                       AND EXISTS (
                           SELECT 1 FROM C_TargetList tl
@@ -378,12 +380,12 @@ namespace VAS.Controllers
                            bp.Value AS Search_Key,
                            bp.Name AS Customer_Name,
                            COALESCE(bp.EMail, N'') AS Email,
-                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            " + ValueExpr + @" AS Customer_Value
                     FROM C_BPartner bp
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID
                       AND NOT EXISTS (
                           SELECT 1 FROM C_TargetList tl
@@ -552,7 +554,7 @@ namespace VAS.Controllers
                            bp.AD_Org_ID AS AD_Org_ID
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID
                       AND bp.C_BPartner_ID IN (" + idList + @")
                       AND NOT EXISTS (

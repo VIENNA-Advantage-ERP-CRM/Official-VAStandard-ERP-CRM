@@ -444,13 +444,11 @@
                 Expired: Number(data.ExpiredCount || 0),
                 Cancelled: Number(data.CancelledCount || 0)
             };
-            var max = Math.max(counts.Active, counts.Expiring, counts.Draft, counts.Expired, counts.Cancelled, 1);
-
             var html = BANDS.map(function (band) {
                 var count = counts[band.key] || 0;
                 var pct = (count / total) * 100;   // unrounded - formatPercent applies the two decimals
-                var widthPct = Math.round((count / max) * 100);
-                return segHtml(band, count, pct, widthPct);
+                // The bar fills the same share of the track as the percentage shown.
+                return segHtml(band, count, pct, pct.toFixed(2));
             }).join('');
 
             $segs.html(html);
@@ -754,6 +752,7 @@
             $detail.attr('data-cid', contractId);
             $detailBody = $detail.find('.vas260-mbody');
             $detail.find('.vas260-mhead-meta').empty();
+            $detail.find('[data-detail-renew], [data-detail-invoice]').hide();
             $detailBody.html('<div class="vas260-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas260-modal-open');
@@ -850,6 +849,10 @@
 
         function renderDetail(row) {
             $detail.find('.vas260-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || ''));
+            // A draft contract cannot be renewed or invoiced yet, and only a manual-renewal
+            // one can be renewed from here.
+            $detail.find('[data-detail-invoice]').toggle(row.LifecycleStatusCode !== 'DRAFT');
+            $detail.find('[data-detail-renew]').toggle(row.LifecycleStatusCode !== 'DRAFT' && String(row.RenewalTypeCode || '').toUpperCase() === 'M');
 
             var band = bandClass(row.LifecycleStatusCode);
             var subtitleParts = [row.DocumentNo, row.ProductName, row.ContactName, row.SalesRepName ? label('VAS_260_Rep', 'rep') + ' ' + row.SalesRepName : '']

@@ -29,15 +29,12 @@ namespace VAS.Controllers
     ///               completed (co.Processed='Y' - verified against real data;
     ///               completed service contracts here aren't consistently
     ///               carrying DocStatus='CO', the same reason VAS_244 reads this
-    ///               the same way), not cancelled (IsCancel='N') and not yet
-    ///               ended (EndDate >= CURRENT_DATE), AND not within the
-    ///               ≤90-day expiring window (DAYSBETWEEN(EndDate, CURRENT_DATE)
-    ///               &gt; 90) - the same Active-band threshold
-    ///               VAS_260_ContractsByStatusWidget's own "Active" band uses, so
-    ///               this tile's count reconciles with that widget's Active band
-    ///               rather than silently including its Expiring band too. MRole
-    ///               is applied to the single physical table alias "co" only.
-    ///               Not clickable; no writes.
+    ///               the same way), not cancelled (IsCancel='N' and DocStatus not
+    ///               Voided/Closed) and not yet ended (EndDate >= CURRENT_DATE).
+    ///               Contracts expiring soon are still active, so the count
+    ///               covers VAS_260_ContractsByStatusWidget's Active and Expiring
+    ///               bands. MRole is applied to the single physical table alias
+    ///               "co" only. Not clickable; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-07 Created
     ///   VAI052      2026-09-07 Live now reads co.Processed='Y' instead of
@@ -50,15 +47,13 @@ namespace VAS.Controllers
     ///                          the same dashboard.
     ///   VAS         2026-12-08 Portfolio value is shown without tax and surcharge.
     ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
+    ///   VAI052      2026-12-14 Active is every processed contract not cancelled,
+    ///                          voided, closed or expired; those expiring within
+    ///                          90 days are no longer left out.
     /// </summary>
     public class VAS_243_ActiveContractsWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_243_ActiveContractsWidgetController).FullName);
-
-        // Matches VAS_260_ContractsByStatusWidget's own Active-band threshold, so
-        // this tile's "Active" count reconciles with that widget's Active band
-        // instead of double-counting contracts VAS_260 buckets as Expiring.
-        private const int ExpiringWindowDays = 90;
 
         /// <summary>
         /// Live count + base-currency portfolio value for the Active contracts KPI.
@@ -106,8 +101,8 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Resolves the count + base-currency value of the live contract set
-        /// (kpi-active-contracts.queries.md §D): completed, not cancelled, not
-        /// yet ended. The tax-exclusive value (GrandTotal less TaxAmt and
+        /// (kpi-active-contracts.queries.md §D): completed, not cancelled,
+        /// voided or closed, not yet ended. The tax-exclusive value (GrandTotal less TaxAmt and
         /// SurchargeAmt) is converted per-row to the base currency via
         /// CurrencyConvert before summing - never a raw cross-currency SUM.
         /// </summary>
@@ -147,8 +142,8 @@ namespace VAS.Controllers
                    AND co.IsActive = 'Y'
                    AND co.Processed = 'Y'
                    AND co.IsCancel = 'N'
-                   AND co.EndDate >= CURRENT_DATE
-                   AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) > @ExpiringWindowDays";
+                   AND COALESCE(co.DocStatus, N'') NOT IN ( @DocStatus_Voided, @DocStatus_Closed )
+                   AND co.EndDate >= CURRENT_DATE";
 
             sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
             // totalled outside, so the SUM never wraps the value's subquery
@@ -161,7 +156,8 @@ namespace VAS.Controllers
                 {
                     new SqlParameter("@BaseCurrency_ID", baseCurrencyId),
                     new SqlParameter("@AD_Client_ID", clientId),
-                    new SqlParameter("@ExpiringWindowDays", ExpiringWindowDays)
+                    new SqlParameter("@DocStatus_Voided", X_C_Contract.DOCSTATUS_Voided),
+                    new SqlParameter("@DocStatus_Closed", X_C_Contract.DOCSTATUS_Closed)
                 });
 
                 if (dr != null && dr.Read())

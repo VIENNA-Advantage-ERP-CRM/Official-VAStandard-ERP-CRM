@@ -90,6 +90,8 @@ namespace VAS.Controllers
     ///   VAS         2026-12-08 The drill list's Status column shows the same lifecycle
     ///                          status as the detail dialog, not the raw DocStatus.
     ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
+    ///   VAI052      2026-12-14 NoticeOverdue (tile drill + summary count) no longer filters
+    ///                          on renewal type: automatic and manual contracts both count.
     /// </summary>
     public class VAS_261_NeedsAttentionWidgetController : Controller
     {
@@ -234,7 +236,6 @@ namespace VAS.Controllers
             if (string.Equals(tile, "NoticeOverdue", StringComparison.OrdinalIgnoreCase))
             {
                 return tenantScope + @"
-               AND co.RenewalType = @RenewalType_Auto
                AND co.Processed = 'Y'
                AND co.IsCancel = 'N'
                AND co.EndDate >= CURRENT_DATE
@@ -292,19 +293,17 @@ namespace VAS.Controllers
             return new[]
             {
                 new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
-                new SqlParameter("@RenewalType_Manual", X_C_Contract.RENEWALTYPE_Manual),
-                new SqlParameter("@RenewalType_Auto", X_C_Contract.RENEWALTYPE_Automatic)
+                new SqlParameter("@RenewalType_Manual", X_C_Contract.RENEWALTYPE_Manual)
             };
         }
 
         /// <summary>
         /// Resolves the four tile counts in one COUNT(CASE ...) query
-        /// (needs-attention.queries.md D-1). 2026-09-10: NoticeOverdue dropped its
-        /// RenewalType=Manual scope (per explicit spec, reverted same-day change) -
-        /// it now counts every live contract past its notice window regardless of
-        /// renewal type, matching VAS_245_RenewalActionWidget's own
-        /// Notice_Overdue_Count (also reverted). Only ManualDue still scopes to
-        /// @RenewalType_Manual, since it is specifically about manual renewals.
+        /// (needs-attention.queries.md D-1). NoticeOverdue counts every live
+        /// contract past its notice window regardless of renewal type, matching
+        /// VAS_245_RenewalActionWidget's own Notice_Overdue_Count. Only ManualDue
+        /// scopes to @RenewalType_Manual, since it is specifically about manual
+        /// renewals.
         /// </summary>
         /// <param name="ctx">Session context.</param>
         private NeedsAttentionSummary GetSummaryData(Ctx ctx)
@@ -324,8 +323,7 @@ namespace VAS.Controllers
                                                       AND succ.AD_Client_ID = co.AD_Client_ID
                                                       AND succ.IsActive = 'Y' )
                              THEN 1 END) AS Manual_Renewal_Due,
-                  COUNT(CASE WHEN co.RenewalType = @RenewalType_Auto
-                                  AND co.Processed = 'Y'
+                  COUNT(CASE WHEN co.Processed = 'Y'
                                   AND co.IsCancel = 'N'
                                   AND co.EndDate >= CURRENT_DATE
                                   AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) < co.CancelBeforeDays
@@ -354,8 +352,7 @@ namespace VAS.Controllers
                 dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
                 {
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@RenewalType_Manual", X_C_Contract.RENEWALTYPE_Manual),
-                    new SqlParameter("@RenewalType_Auto", X_C_Contract.RENEWALTYPE_Automatic)
+                    new SqlParameter("@RenewalType_Manual", X_C_Contract.RENEWALTYPE_Manual)
                 });
                 if (dr != null && dr.Read())
                 {

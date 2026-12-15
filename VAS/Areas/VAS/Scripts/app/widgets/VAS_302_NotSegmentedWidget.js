@@ -44,7 +44,7 @@
  *  2  | not in any target list             | VAS_302_NotInAnyList
  *  3  | Segment all                        | VAS_302_SegmentAll
  *  4  | Segment                            | VAS_302_Segment
- *  5  | ARR                                | VAS_302_ARR
+ *  5  | Lifetime value                      | VAS_302_LifetimeValue
  *  6  | No owner                           | VAS_302_NoOwner
  *  7  | Nothing here right now.            | VAS_302_NothingHere
  *  8  | Unable to load                     | VAS_302_UnableToLoad
@@ -68,7 +68,7 @@
  * 26  | Segment customers                  | VAS_302_SegmentCustomers
  * 27  | unsegmented                        | VAS_302_UnsegmentedCount
  * 28  | Add selected to segment            | VAS_302_AddSelectedToSegment
- * 29  | Top unsegmented by ARR             | VAS_302_TopUnsegmented
+ * 29  | Top unsegmented by lifetime value  | VAS_302_TopUnsegmentedByLifetime
  * 30  | Select at least one customer.      | VAS_302_SelectAtLeastOne
  * 31  | Choose a target segment.           | VAS_302_ChooseSegment
  * 32  | Added to segment.                  | VAS_302_AddedToast
@@ -146,7 +146,7 @@
                 "VAS_302_NotInAnyList",
                 "VAS_302_SegmentAll",
                 "VAS_302_Segment",
-                "VAS_302_ARR",
+                "VAS_302_LifetimeValue",
                 "VAS_302_NoOwner",
                 "VAS_302_NothingHere",
                 "VAS_302_UnableToLoad",
@@ -170,7 +170,7 @@
                 "VAS_302_SegmentCustomers",
                 "VAS_302_UnsegmentedCount",
                 "VAS_302_AddSelectedToSegment",
-                "VAS_302_TopUnsegmented",
+                "VAS_302_TopUnsegmentedByLifetime",
                 "VAS_302_SelectAtLeastOne",
                 "VAS_302_ChooseSegment",
                 "VAS_302_AddedToast",
@@ -331,7 +331,7 @@
                 '<span class="vas302-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<span class="vas302-row-main">' +
                     '<span class="vas302-row-title" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                    '<span class="vas302-row-meta">' + tierTagHtml(item.tier) + '<span>' + moneyHtml(item.arr, { precision: 0 }) + ' ' + escapeHtml(label('VAS_302_ARR', 'ARR')) + ' · ' + escapeHtml(owner) + '</span></span>' +
+                    '<span class="vas302-row-meta">' + tierTagHtml(item.tier) + '<span>' + moneyHtml(item.arr, { precision: 0 }) + ' ' + escapeHtml(label('VAS_302_LifetimeValue', 'Lifetime value')) + ' · ' + escapeHtml(owner) + '</span></span>' +
                 '</span>' +
                 '<button type="button" class="vas302-segbtn" data-segid="' + Number(item.customerId) + '" data-segname="' + escapeHtml(name) + '">' + icon('target') + escapeHtml(label('VAS_302_Segment', 'Segment')) + '</button>' +
             '</div>';
@@ -422,7 +422,7 @@
                 fact(label('VAS_302_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
                 fact(label('VAS_302_SegmentFact', 'Segment'), escapeHtml(data.segment || dash)) +
                 fact(label('VAS_302_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_302_ARR', 'ARR'), moneyHtml(data.value, detailCurrency)) +
+                fact(label('VAS_302_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency)) +
                 fact(label('VAS_302_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
             '</div>';
 
@@ -596,7 +596,7 @@
                 : '<div class="vas302-state">' + escapeHtml(label('VAS_302_NothingHere', 'Nothing here right now.')) + '</div>';
             $bulkBody.html(
                 '<div class="vas302-field"><label>' + escapeHtml(label('VAS_302_AddSelectedToSegment', 'Add selected to segment')) + '</label><select class="vas302-segselect">' + segmentOptionsHtml(segmentsCache || []) + '</select></div>' +
-                '<div class="vas302-sectitle">' + escapeHtml(label('VAS_302_TopUnsegmented', 'Top unsegmented by ARR')) + '</div>' +
+                '<div class="vas302-sectitle">' + escapeHtml(label('VAS_302_TopUnsegmentedByLifetime', 'Top unsegmented by lifetime value')) + '</div>' +
                 '<div class="vas302-chklist">' + rows + '</div>'
             );
         }

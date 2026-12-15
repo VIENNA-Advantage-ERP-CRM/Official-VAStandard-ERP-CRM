@@ -122,7 +122,7 @@
                 'VAS_136_Tier',
                 'VAS_136_Segment',
                 'VAS_136_Owner',
-                'VAS_136_ARR',
+                'VAS_136_LifetimeValue',
                 'VAS_136_OpenTicketsFact',
                 'VAS_136_Projects',
                 'VAS_136_Pipeline',
@@ -531,7 +531,7 @@
                 fact(label('VAS_136_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
                 fact(label('VAS_136_Segment', 'Segment'), escapeHtml(data.segment || dash)) +
                 fact(label('VAS_136_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_136_ARR', 'ARR'), amountHtml(data.value)) +
+                fact(label('VAS_136_LifetimeValue', 'Lifetime value'), amountHtml(data.value)) +
                 fact(label('VAS_136_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
                 fact(label('VAS_136_Projects', 'Projects'), projectText(data.projectName, projects, dash)) +
                 fact(label('VAS_136_Pipeline', 'Pipeline'), pipeline > 0 ? amountHtml(pipeline) : dash) +

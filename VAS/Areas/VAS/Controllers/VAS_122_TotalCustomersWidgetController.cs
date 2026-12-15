@@ -33,6 +33,8 @@ namespace VAS.Controllers
     ///   VAI052      2026-07-20 Created
     ///   VAI052      2026-08-10 Drill-through rows now carry the customer's contact
     ///                          people (all of them, capped) instead of the sales rep
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_122_TotalCustomersWidgetController : Controller
     {
@@ -105,7 +107,7 @@ namespace VAS.Controllers
                     SELECT COUNT(bp.C_BPartner_ID) AS Total_Customers,
                            " + valueSelect + @"
                     FROM C_BPartner bp
-                    WHERE bp.IsCustomer = 'Y'
+                    WHERE bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.IsActive = 'Y'
                       AND bp.AD_Client_ID = @Client_ID";
 
@@ -192,7 +194,7 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Customer_Value
                     FROM C_BPartner bp
-                    WHERE bp.IsCustomer = 'Y'
+                    WHERE bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.IsActive = 'Y'
                       AND bp.AD_Client_ID = @Client_ID";
                 rowsSql = MRole.GetDefault(ctx).AddAccessSQL(rowsSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);

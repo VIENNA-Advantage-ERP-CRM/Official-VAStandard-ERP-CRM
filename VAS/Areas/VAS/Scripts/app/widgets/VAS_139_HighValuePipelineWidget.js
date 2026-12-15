@@ -150,7 +150,7 @@
                 'VAS_139_Tier',
                 'VAS_139_Segment',
                 'VAS_139_Owner',
-                'VAS_139_ARR',
+                'VAS_139_LifetimeValue',
                 'VAS_139_OpenTicketsFact',
                 'VAS_139_Projects',
                 'VAS_139_Onboarding',
@@ -598,7 +598,7 @@
                 fact(label('VAS_139_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
                 fact(label('VAS_139_Segment', 'Segment'), escapeHtml(data.segment || dash)) +
                 fact(label('VAS_139_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_139_ARR', 'ARR'), moneyHtml(data.value, detailCurrency)) +
+                fact(label('VAS_139_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency)) +
                 fact(label('VAS_139_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
                 fact(label('VAS_139_Projects', 'Projects'), projectText(data.projectName, projects, dash)) +
                 fact(label('VAS_139_Pipeline', 'Pipeline'), pipeline > 0 ? moneyHtml(pipeline, detailCurrency) : dash) +
