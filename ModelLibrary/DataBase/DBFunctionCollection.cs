@@ -450,10 +450,13 @@ namespace VAdvantage.DataBase
             }
             else if (DB.IsPostgreSQL())
             {
+                // 15 Dec 2026: a reading with decimals (e.g. 2.02) or text no longer fails the ::int cast (22P02).
+                // Missing = empty, or zero written any way (0, 0.00, 0,0), as on Oracle; nothing is converted to a number
                 sql.Append(@"SELECT string_agg(Name, ', ') AS Product FROM 
                             (SELECT DISTINCT Prod.Name AS Name FROM VA010_Shipconfparameters Shp 
                             INNER JOIN M_Product Prod ON prod.m_product_id = shp.m_product_id 
-                            WHERE NVL(Shp.VA010_Actualvalue::int, 0) = 0 AND Shp.Isactive = 'Y' 
+                            WHERE (COALESCE(TRIM(Shp.VA010_Actualvalue::TEXT), '') = ''
+                                OR TRIM(Shp.VA010_Actualvalue::TEXT) ~ '^[-+]?0*[.,]?0*$') AND Shp.Isactive = 'Y' 
                             AND Shp.M_Inoutlineconfirm_Id IN (" + mInOutLinesConfirm + ")) t");
             }
             return sql.ToString();
