@@ -16,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -33,6 +34,7 @@ namespace VAS.Controllers
     ///               the single physical table C_BPartner.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_297_RecentNewCustomersWidgetController : Controller
     {
@@ -141,7 +143,7 @@ namespace VAS.Controllers
                     )
                     SELECT cs.Id,
                            cs.Customer_Name,
-                           COALESCE(rep.Name, N'') AS Rep_Name,
+                           " + VAS_UserNameSql.FullName("rep") + @" AS Rep_Name,
                            cs.Onb_Progress,
                            cs.Created_At,
                            cs.As_Of_Date,

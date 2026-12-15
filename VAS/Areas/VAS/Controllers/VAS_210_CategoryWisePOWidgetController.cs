@@ -7,6 +7,7 @@
  * Created Date   : 17 Aug 2026
  * Created by     : Builder Agent 8 (AI-Dev)
  * VAS163 2026-12-09: role access (MRole) on the category values, category PO list, PO header and PO lines.
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 using CoreLibrary.DataBase;
 using Newtonsoft.Json;
@@ -18,6 +19,7 @@ using System.Web.Mvc;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 
 namespace VAS.Areas.VAS.Controllers
 {
@@ -359,7 +361,7 @@ namespace VAS.Areas.VAS.Controllers
                         o.DateOrdered,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        sr.Name AS RepName,
+                        " + VAS_UserNameSql.FullName("sr") + @" AS RepName,
                         o.DocStatus,
                         o.C_Currency_ID,
                         o.C_ConversionType_ID,
@@ -398,7 +400,7 @@ namespace VAS.Areas.VAS.Controllers
                         o.DateOrdered,
                         bp.Name,
                         wh.Name,
-                        sr.Name,
+                        " + VAS_UserNameSql.FullName("sr") + @",
                         o.DocStatus,
                         o.C_Currency_ID,
                         o.C_ConversionType_ID,

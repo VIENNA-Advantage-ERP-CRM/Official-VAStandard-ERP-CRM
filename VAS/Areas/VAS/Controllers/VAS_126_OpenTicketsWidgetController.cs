@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -44,6 +45,7 @@ namespace VAS.Controllers
     ///                          C_BPartner_ID OR Ref_BPartner_ID, terminal stages excluded,
     ///                          opportunities already linked to an order are kept)
     ///               2026-12-10 Customer-detail overdue amount includes tax again (gross DueAmt)
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_126_OpenTicketsWidgetController : Controller
     {
@@ -311,7 +313,7 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Name, N'') AS Contact,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,
@@ -483,7 +485,7 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Email, bp.EMail, N'') AS Contact_Email,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,

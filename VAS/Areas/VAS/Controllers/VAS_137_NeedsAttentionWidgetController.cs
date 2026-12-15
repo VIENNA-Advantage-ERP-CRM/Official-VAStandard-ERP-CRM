@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -47,6 +48,7 @@ namespace VAS.Controllers
     ///               2026-12-08 Overdue drill-down amount excludes tax (due amount pro-rated
     ///                          by invoice net / grand total, before conversion)
     ///               2026-12-10 Overdue drill-down amount includes tax again (gross DueAmt)
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_137_NeedsAttentionWidgetController : Controller
     {
@@ -394,7 +396,7 @@ namespace VAS.Controllers
                 SELECT bp.C_BPartner_ID AS Id,
                        bp.Name AS Name,
                        bp.Value AS Code,
-                       rep.Name AS Rep,
+                       " + VAS_UserNameSql.FullName("rep") + @" AS Rep,
                        COUNT(1) OVER () AS Total
                 FROM C_BPartner bp
                 LEFT OUTER JOIN AD_User rep ON (rep.AD_User_ID=bp.SalesRep_ID AND rep.AD_Client_ID=bp.AD_Client_ID AND rep.IsActive = 'Y')

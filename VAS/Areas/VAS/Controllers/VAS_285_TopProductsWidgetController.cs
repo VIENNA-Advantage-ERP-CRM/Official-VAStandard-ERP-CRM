@@ -18,6 +18,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -70,6 +71,7 @@ namespace VAS.Controllers
     ///   VAS163      2026-11-25 Sr 277-287: values without tax and in the base currency, item-only
     ///                          quantities / status, charge names, line UOM, "Qty on open SO" for the
     ///                          selected month only.
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_285_TopProductsWidgetController : Controller
@@ -532,7 +534,7 @@ namespace VAS.Controllers
                     mo.Qty_Delivered AS Qty_Delivered,
                     COALESCE(bp.Name, N'') AS Customer_Name,
                     COALESCE(wh.Name, N'') AS Warehouse_Name,
-                    COALESCE(rep.Name, N'') AS Representative_Name,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                     COUNT(1) OVER () AS Total_Rows
                   FROM matched_orders mo
                   INNER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = mo.BPartner_Id )

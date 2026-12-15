@@ -8,6 +8,7 @@
  * chronological  : Development
  * Created Date   : 13 June 2026
  * Created by     : Claude (VAS widget pattern)
+ * VAS163         : 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  *
  * Notes:
  *   - Read-only. Only SELECT queries are executed.
@@ -33,6 +34,7 @@ using System.Globalization;
 using System.Web.Mvc;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VASLogic.Models;
 
 namespace VAS.Areas.VAS.Controllers
@@ -203,7 +205,7 @@ namespace VAS.Areas.VAS.Controllers
                  " || COALESCE(bp.Value, " + empty + ") || " + sep +
                  " || COALESCE(dt.Name, " + empty + ") || " + sep +
                  " || COALESCE(dt.PrintName, " + empty + ") || " + sep +
-                 " || COALESCE(u.Name, " + empty + ")) LIKE LOWER(@Q1)";
+                 " || " + VAS_UserNameSql.FullName("u") + ") LIKE LOWER(@Q1)";
             // No term (a filter-only search) -> nothing to match on; the filters appended below do
             // all the narrowing. 1=1 keeps the WHERE well-formed without binding @Q1.
             string matchClause;
@@ -225,7 +227,7 @@ namespace VAS.Areas.VAS.Controllers
                        COALESCE(b.GrandTotal, 0) AS Amount,
                        cur.CurSymbol AS CurSymbol, cur.ISO_Code AS IsoCode, cur.StdPrecision AS StdPrecision,
                        b.DateInvoiced AS DocDate, b.DocStatus AS DocStatus, b.IsPaid AS IsPaid,
-                       b.InvoiceReference AS InvoiceRef, dt.Name AS DocTypeName, u.Name AS SalesRepName,
+                       b.InvoiceReference AS InvoiceRef, dt.Name AS DocTypeName, " + VAS_UserNameSql.FullName("u") + @" AS SalesRepName,
                        CASE WHEN LOWER(b.DocumentNo) = LOWER(@QExact) THEN 4
                             WHEN LOWER(b.DocumentNo) LIKE LOWER(@QStart) THEN 3
                             WHEN LOWER(b.DocumentNo) LIKE LOWER(@QDoc) THEN 2

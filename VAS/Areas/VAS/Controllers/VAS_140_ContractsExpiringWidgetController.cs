@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -71,6 +72,7 @@ namespace VAS.Controllers
     ///               2026-12-09 Core C_Contract value is the overall contract value without tax
     ///                          (VAS_ContractSqlCompat.ContractValueSql - schedule total, else
     ///                          period amount x invoices), not one billing period's amount.
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_140_ContractsExpiringWidgetController : Controller
     {
@@ -194,7 +196,7 @@ namespace VAS.Controllers
                        c.RenewalType AS Renewal_Type,
                        c.ContractType AS Contract_Type,
                        c.VAS_Status AS Doc_Status,
-                       COALESCE(sr.Name, N'') AS Sales_Rep_Name,
+                       " + VAS_UserNameSql.FullName("sr") + @" AS Sales_Rep_Name,
                        " + BucketCase(lit) + @" AS Bucket,
                        " + valueConv + @" AS Value_Conv
                 FROM VAS_ContractMaster c
@@ -244,7 +246,7 @@ namespace VAS.Controllers
                        co.RenewalType AS Renewal_Type,
                        co.ContractType AS Contract_Type,
                        co.DocStatus AS Doc_Status,
-                       COALESCE(sr.Name, N'') AS Sales_Rep_Name,
+                       " + VAS_UserNameSql.FullName("sr") + @" AS Sales_Rep_Name,
                        " + BucketCase(lit, "co") + @" AS Bucket,
                        " + valueConv + @" AS Value_Conv
                 FROM C_Contract co

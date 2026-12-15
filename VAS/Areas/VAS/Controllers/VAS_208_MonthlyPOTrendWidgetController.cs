@@ -3,6 +3,7 @@
  * Purpose        : Controller for Widget 06: Monthly Purchase Order Trend (VAS_208_MonthlyPOTrendWidget)
  * Created Date   : 17 Aug 2026
  * Created by     : AI-Dev (Builder Agent 6)
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 using CoreLibrary.DataBase;
 using Newtonsoft.Json;
@@ -15,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Areas.VAS.Controllers
@@ -377,7 +379,7 @@ namespace VAS.Areas.VAS.Controllers
                         base_o.DocStatus,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        usr.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("usr") + @" AS SalesRepName,
                         base_o.C_Currency_ID,
                         base_o.C_ConversionType_ID,
                         base_o.AD_Client_ID,
@@ -405,7 +407,7 @@ namespace VAS.Areas.VAS.Controllers
                         base_o.DocStatus,
                         bp.Name,
                         wh.Name,
-                        usr.Name,
+                        " + VAS_UserNameSql.FullName("usr") + @",
                         base_o.C_Currency_ID,
                         base_o.C_ConversionType_ID,
                         base_o.AD_Client_ID,

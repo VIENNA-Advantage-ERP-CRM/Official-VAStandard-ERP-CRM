@@ -10,6 +10,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -63,6 +64,7 @@ namespace VAS.Controllers
     ///     pop-up now shows amounts WITH tax. Line amount = LineNetAmt on a tax-inclusive price list (already
     ///     gross), LineNetAmt + line tax on a tax-exclusive one; totalAmount (replaces subTotal) = the window's
     ///     Grand Total (inclusive: SUM(LineNetAmt); exclusive: lines + SUM(C_OrderTax.TaxAmt)).
+    ///   VAS163 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [AjaxAuthorize]
     [AjaxSessionFilter]
@@ -239,7 +241,7 @@ namespace VAS.Controllers
                         o.DocStatus AS document_status,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         o.POReference AS order_reference,
                         o.Description AS order_description,
                         bpl.Name AS location_name,
@@ -274,7 +276,7 @@ namespace VAS.Controllers
                            OR LOWER(COALESCE(p.Value, N'')) LIKE @SearchLike
                            OR LOWER(COALESCE(p.SKU, N'')) LIKE @SearchLike
                            OR LOWER(COALESCE(w.Name, N'')) LIKE @SearchLike
-                           OR LOWER(COALESCE(rep.Name, N'')) LIKE @SearchLike
+                           OR LOWER(" + VAS_UserNameSql.FullName("rep") + @") LIKE @SearchLike
                            OR LOWER(COALESCE(o.POReference, N'')) LIKE @SearchLike
                            OR LOWER(COALESCE(o.Description, N'')) LIKE @SearchLike
                            OR LOWER(COALESCE(r.DocumentNo, N'')) LIKE @SearchLike
@@ -649,7 +651,7 @@ namespace VAS.Controllers
                         o.POReference,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        rep.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS SalesRepName,
                         curr.CurSymbol,
                         curr.ISO_Code,
                         COALESCE(curr.StdPrecision, 2) AS StdPrecision,

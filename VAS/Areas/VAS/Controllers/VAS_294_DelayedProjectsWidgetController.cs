@@ -16,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -41,6 +42,7 @@ namespace VAS.Controllers
     ///               uses to reuse VAS_135's project endpoints).
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_294_DelayedProjectsWidgetController : Controller
     {
@@ -128,7 +130,7 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            ca.Delayed_Count AS Delayed_Count,
                            COALESCE(ca.First_Delayed_Project, N'') AS First_Delayed_Project,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
                            COUNT(1) OVER () AS Total_Customers
                     FROM CustomerAgg ca
                     INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')

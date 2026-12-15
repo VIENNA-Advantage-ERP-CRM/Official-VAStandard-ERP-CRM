@@ -4,6 +4,7 @@
  * chronological  : Development
  * Created Date   : 2026-09-07
  * Created by     : VAI052
+ * VAS163         : 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ******************************************************/
 
 using Newtonsoft.Json;
@@ -20,6 +21,7 @@ using VAdvantage.Model;
 using VAdvantage.Print;
 using VAdvantage.ProcessEngine;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -370,7 +372,7 @@ namespace VAS.Controllers
                         UPPER(co.DocumentNo) LIKE UPPER(@Search_DocumentNo) ESCAPE '\'
                      OR UPPER(COALESCE(bp.Name, N'')) LIKE UPPER(@Search_Customer) ESCAPE '\'
                      OR UPPER(COALESCE(pr.Name, N'')) LIKE UPPER(@Search_Product) ESCAPE '\'
-                     OR UPPER(COALESCE(sr.Name, N'')) LIKE UPPER(@Search_SalesRep) ESCAPE '\'
+                     OR UPPER(" + VAS_UserNameSql.FullName("sr") + @") LIKE UPPER(@Search_SalesRep) ESCAPE '\'
                      OR UPPER(COALESCE(fr.Name, N'')) LIKE UPPER(@Search_Frequency) ESCAPE '\'
                      OR UPPER(COALESCE(" + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @", N'')) LIKE UPPER(@Search_Currency) ESCAPE '\'
                      OR UPPER(COALESCE(pt.Name, N'')) LIKE UPPER(@Search_PaymentTerm) ESCAPE '\'
@@ -596,7 +598,7 @@ namespace VAS.Controllers
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
                        COALESCE(contact.Name, N'') AS Contact_Name,
-                       COALESCE(rep.Name, N'') AS Sales_Rep_Name,
+                       " + VAS_UserNameSql.FullName("rep") + @" AS Sales_Rep_Name,
                        COALESCE(freq.Name, N'') AS Frequency_Name,
                        co.Cycles          AS Cycles,
                        co.CancelBeforeDays AS Notice_Days,

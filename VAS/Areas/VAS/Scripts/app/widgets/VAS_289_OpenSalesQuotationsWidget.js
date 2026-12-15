@@ -168,6 +168,9 @@
  * 93  | Error: Date Promised should be greater than or equal to Date Ordered | VAS_289_DatePromisedBeforeOrdered
  * 94  | Sales Order created successfully with document number:              | VAS_289_SOCreatedDocNo
  * 95  | It was saved as Drafted because it could not be completed:          | VAS_289_SOCompleteFailed
+ *
+ * VAS163 2026-12-14: data-msgkey on every element showing a message (coding standard), incl. the
+ *           server status label (StatusMsgKey) and error texts (ErrorKey, CompleteErrorKey).
  */
 ; VAS = window.VAS || {};
 
@@ -237,7 +240,7 @@
                 try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'VAS_SO_Retry'); } catch (e) { text = ''; }
                 if (!text || text === 'VAS_SO_Retry' || String(text).charAt(0) === '[') { text = 'Retry'; }
                 $('<button type="button" class="vasso-retry"></button>').text(text)
-                    .attr('title', text)
+                    .attr('title', text).attr('data-msgkey', 'VAS_SO_Retry')
                     .on('click', function (e) {
                         e.stopPropagation();
                         $(this).remove();
@@ -354,9 +357,24 @@
 
         /* QA 8.49/8.68 and other blocking validations - the framework's info dialog when
            available, the widget toast otherwise. */
-        function infoMsg(text) {
+        function infoMsg(text, key) {
             if (window.VIS && VIS.ADialog && VIS.ADialog.info) { VIS.ADialog.info(null, null, text); }
-            else { toast(text); }
+            else { toast(text, key); }
+        }
+
+        /* data-msgkey of a server error response: its ErrorKey when sent, else none. */
+        function errorKeyOf(data) {
+            return (data && data.ErrorKey) ? String(data.ErrorKey) : '';
+        }
+
+        /* Sets data-msgkey on a jQuery element, or removes it when there is no key. */
+        function setMsgKey($el, key) {
+            if (key) { $el.attr('data-msgkey', key); } else { $el.removeAttr('data-msgkey'); }
+            return $el;
+        }
+
+        function msgKeyAttr(key) {
+            return key ? ' data-msgkey="' + escapeHtml(key) + '"' : '';
         }
 
         /* QA 8.38: an attribute that is missing/only placeholder punctuation shows blank. */
@@ -511,19 +529,20 @@
             return '<span class="vas289-cell' + (align === 'right' ? ' right' : '') + ' ' + cls + '" title="' + escapeHtml(value == null ? '' : value) + '">' + escapeHtml(display) + '</span>';
         }
 
-        function statTile(l, v) {
-            return '<div class="vas289-mstat"><div class="l">' + escapeHtml(l) + '</div><div class="v" title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
+        /* lk / vk: optional message keys of the label / value (data-msgkey). */
+        function statTile(l, v, lk, vk) {
+            return '<div class="vas289-mstat"><div class="l"' + msgKeyAttr(lk) + '>' + escapeHtml(l) + '</div><div class="v"' + msgKeyAttr(vk) + ' title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
         }
 
         function chipClass(name) { return 'vas289-chip-' + name; }
 
-        function toast(msg) {
+        function toast(msg, key) {
             var $t = $root.closest('body').find('#vas289-toast');
             if ($t.length === 0) {
                 $t = $('<div id="vas289-toast" class="vas289-toast"></div>');
                 $('body').append($t);
             }
-            $t.text(msg).addClass('show');
+            setMsgKey($t.text(msg), key).addClass('show');
             clearTimeout($t.data('h'));
             $t.data('h', setTimeout(function () { $t.removeClass('show'); }, 3200));
         }
@@ -536,20 +555,20 @@
 
             var $head = $('<div class="vas289-head"></div>');
             var $htxt = $('<div class="vas289-head-txt"></div>');
-            $htxt.append('<p class="vas289-title">' + escapeHtml(label('VAS_289_Title', 'Open Sales Quotations')) + '</p>');
-            $htxt.append('<p class="vas289-sub">' + escapeHtml(label('VAS_289_Subtitle', 'Accepted and ready to convert into an SO')) + '</p>');
-            $chip = $('<span class="vas289-chip vas289-chip-ok"></span>');
+            $htxt.append('<p class="vas289-title" data-msgkey="VAS_289_Title">' + escapeHtml(label('VAS_289_Title', 'Open Sales Quotations')) + '</p>');
+            $htxt.append('<p class="vas289-sub" data-msgkey="VAS_289_Subtitle">' + escapeHtml(label('VAS_289_Subtitle', 'Accepted and ready to convert into an SO')) + '</p>');
+            $chip = $('<span class="vas289-chip vas289-chip-ok" data-msgkey="VAS_289_ReadySuffix"></span>');
             $head.append($htxt, $chip);
 
             var $tbl = $('<div class="vas289-tbl"></div>');
             var $thead = $('<div class="vas289-trow vas289-thead"></div>').css('grid-template-columns', TABLE_TEMPLATE);
             $thead.html([
-                { l: label('VAS_289_ColQuotation', 'Quotation'), right: false },
-                { l: label('VAS_289_ColLines', 'Lines'), right: true },
-                { l: label('VAS_289_ColPendingQty', 'Pending qty'), right: true },
-                { l: label('VAS_289_ColValidTill', 'Valid till'), right: false }
+                { l: label('VAS_289_ColQuotation', 'Quotation'), right: false, k: 'VAS_289_ColQuotation' },
+                { l: label('VAS_289_ColLines', 'Lines'), right: true, k: 'VAS_289_ColLines' },
+                { l: label('VAS_289_ColPendingQty', 'Pending qty'), right: true, k: 'VAS_289_ColPendingQty' },
+                { l: label('VAS_289_ColValidTill', 'Valid till'), right: false, k: 'VAS_289_ColValidTill' }
             ].map(function (c) {
-                return '<span class="vas289-cell' + (c.right ? ' right' : '') + '" title="' + escapeHtml(c.l) + '">' + escapeHtml(c.l) + '</span>';
+                return '<span class="vas289-cell' + (c.right ? ' right' : '') + '"' + msgKeyAttr(c.k) + ' title="' + escapeHtml(c.l) + '">' + escapeHtml(c.l) + '</span>';
             }).join(''));
 
             $tbody = $('<div class="vas289-tbody"></div>');
@@ -558,9 +577,9 @@
             var $foot = $('<div class="vas289-wfoot"></div>');
             $helper = $('<span class="vas289-helper"></span>');
             var $pager = $('<div class="vas289-pager"></div>');
-            $prevBtn = $('<button type="button" class="vas289-pbtn" aria-label="' + escapeHtml(label('VAS_289_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>');
+            $prevBtn = $('<button type="button" class="vas289-pbtn" data-msgkey="VAS_289_PrevPage" aria-label="' + escapeHtml(label('VAS_289_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>');
             $pageTxt = $('<span class="vas289-ptxt"></span>');
-            $nextBtn = $('<button type="button" class="vas289-pbtn" aria-label="' + escapeHtml(label('VAS_289_NextPage', 'Next page')) + '">' + icon('next') + '</button>');
+            $nextBtn = $('<button type="button" class="vas289-pbtn" data-msgkey="VAS_289_NextPage" aria-label="' + escapeHtml(label('VAS_289_NextPage', 'Next page')) + '">' + icon('next') + '</button>');
             $pager.append($prevBtn, $pageTxt, $nextBtn);
             $foot.append($helper, $pager);
 
@@ -621,15 +640,15 @@
             if (listState === 'loading') {
                 $chip.hide();
                 $tbody.html(skeletonRows());
-                $helper.text(''); $pageTxt.text('');
+                $helper.text('').removeAttr('data-msgkey'); $pageTxt.text('').removeAttr('data-msgkey');
                 $prevBtn.prop('disabled', true); $nextBtn.prop('disabled', true);
                 return;
             }
             if (listState === 'error') {
                 $chip.hide();
-                $tbody.html('<div class="vas289-empty">' + escapeHtml(label('VAS_289_ErrorState', 'Ranking unavailable')) + '</div>');
+                $tbody.html('<div class="vas289-empty" data-msgkey="VAS_289_ErrorState">' + escapeHtml(label('VAS_289_ErrorState', 'Ranking unavailable')) + '</div>');
                 VASSONet.retry($root, $self);
-                $helper.text(''); $pageTxt.text('');
+                $helper.text('').removeAttr('data-msgkey'); $pageTxt.text('').removeAttr('data-msgkey');
                 $prevBtn.prop('disabled', true); $nextBtn.prop('disabled', true);
                 return;
             }
@@ -641,8 +660,8 @@
                 .attr('title', chipText).text(chipText);
 
             if (docsState.total <= 0) {
-                $tbody.html('<div class="vas289-empty">' + escapeHtml(label('VAS_289_ZeroState', 'No open quotations. Sales orders can also be raised directly.')) + '</div>');
-                $helper.text(''); $pageTxt.text('');
+                $tbody.html('<div class="vas289-empty" data-msgkey="VAS_289_ZeroState">' + escapeHtml(label('VAS_289_ZeroState', 'No open quotations. Sales orders can also be raised directly.')) + '</div>');
+                $helper.text('').removeAttr('data-msgkey'); $pageTxt.text('').removeAttr('data-msgkey');
                 $prevBtn.prop('disabled', true); $nextBtn.prop('disabled', true);
                 return;
             }
@@ -665,8 +684,8 @@
             var pages = Math.max(1, Math.ceil(docsState.total / docsState.size));
             var start = docsState.page * docsState.size;
             var helperText = label('VAS_289_Showing', 'Showing') + ' ' + (start + 1) + '–' + (start + docsState.rows.length) + ' ' + label('VAS_289_Of', 'of') + ' ' + docsState.total + ' · ' + label('VAS_289_RankedBy', 'earliest expiry first');
-            $helper.attr('title', helperText).text(helperText);
-            $pageTxt.text((docsState.page + 1) + ' ' + label('VAS_289_Of', 'of') + ' ' + pages);
+            $helper.attr('title', helperText).text(helperText).attr('data-msgkey', 'VAS_289_Showing, VAS_289_Of, VAS_289_RankedBy');
+            $pageTxt.text((docsState.page + 1) + ' ' + label('VAS_289_Of', 'of') + ' ' + pages).attr('data-msgkey', 'VAS_289_Of');
             $prevBtn.prop('disabled', docsState.page === 0);
             $nextBtn.prop('disabled', docsState.page >= pages - 1);
         }
@@ -694,13 +713,13 @@
             $modal = $('<div class="vas289-modal"></div>');
             $mHead = $('<div class="vas289-mhead"></div>');
             var $htxt = $('<div class="vas289-htxt"></div>');
-            $mBack = $('<button type="button" class="vas289-xbtn" aria-label="' + escapeHtml(label('VAS_289_Back', 'Back')) + '" hidden>' + icon('back') + '</button>');
+            $mBack = $('<button type="button" class="vas289-xbtn" data-msgkey="VAS_289_Back" aria-label="' + escapeHtml(label('VAS_289_Back', 'Back')) + '" hidden>' + icon('back') + '</button>');
             var $titleWrap = $('<div></div>');
             $mTitle = $('<h2></h2>');
             $mSub = $('<div class="vas289-msub"></div>');
             $titleWrap.append($mTitle, $mSub);
             $htxt.append($mBack, $titleWrap);
-            var $closeBtn = $('<button type="button" class="vas289-xbtn" aria-label="' + escapeHtml(label('VAS_289_Close', 'Close')) + '">' + icon('close') + '</button>');
+            var $closeBtn = $('<button type="button" class="vas289-xbtn" data-msgkey="VAS_289_Close" aria-label="' + escapeHtml(label('VAS_289_Close', 'Close')) + '">' + icon('close') + '</button>');
             $mHead.append($htxt, $closeBtn);
 
             $mBody = $('<div class="vas289-mbody"></div>');
@@ -727,8 +746,8 @@
             // QA 8.39: table steps use the full modal height so rows-per-page is measured from
             // the real available space (and grows/shrinks with the window), not from content.
             if (cfg.fixedHeight) { $modal.addClass('vas289-fixedh'); }
-            $mTitle.text(cfg.title || '');
-            $mSub.text(cfg.subtitle || '');
+            setMsgKey($mTitle.text(cfg.title || ''), cfg.titleKey);
+            setMsgKey($mSub.text(cfg.subtitle || ''), cfg.subtitleKey);
             $mBody.removeClass('vas289-scrollable');
         }
 
@@ -773,14 +792,14 @@
 
         function showLoading(title) {
             $mBack.prop('hidden', !cfgStack.length);
-            $mTitle.text(title || ''); $mSub.text('');
+            $mTitle.text(title || '').removeAttr('data-msgkey'); $mSub.text('').removeAttr('data-msgkey');
             $mBody.html('<div class="vas289-mstate">…</div>');
             $mFoot.html('');
             $mask.addClass('is-open');
         }
 
         function showLoadError() {
-            $mBody.html('<div class="vas289-mstate">' + escapeHtml(label('VAS_289_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
+            $mBody.html('<div class="vas289-mstate" data-msgkey="VAS_289_LoadError">' + escapeHtml(label('VAS_289_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
         }
 
         function fitAllTables() {
@@ -895,6 +914,7 @@
                 title: q.DocumentNo,
                 // VAS163 2026-11-20: Sr 215 / Sr 244 valid till with the year.
                 subtitle: [q.BusinessPartner, label('VAS_289_ValidTillLabel', 'valid till') + ' ' + formatDateFull(q.ValidTillDate),label('VAS_289_Step2SubtitleSuffix', 'select the lines to raise a sales order against')].filter(function (p) { return p; }).join(' · '),
+                subtitleKey: 'VAS_289_ValidTillLabel, VAS_289_Step2SubtitleSuffix',
                 size: '',
                 fixedHeight: true,
                 render: renderStep2
@@ -905,11 +925,12 @@
             var q = wizard.quotation;
             // QA 8.46: Customer / Segment / Lines summary cards removed from the pop-up.
             var statsHtml = '<div class="vas289-mstats">' +
-                statTile(label('VAS_289_StatQuotation', 'Quotation'), q.DocumentNo) +
-                statTile(label('VAS_289_StatQuotedQty', 'Quoted qty'), formatNumDisplay(q.QuotedQty)) +
-                statTile(label('VAS_289_StatAlreadyOrdered', 'Already ordered'), formatNumDisplay(q.AlreadyOrderedQty)) +
-                statTile(label('VAS_289_StatPendingQty', 'Pending qty'), formatNumDisplay(q.PendingQty)) +
-                statTile(label('VAS_289_StatStatus', 'Status'), q.StatusLabel) +
+                statTile(label('VAS_289_StatQuotation', 'Quotation'), q.DocumentNo, 'VAS_289_StatQuotation') +
+                statTile(label('VAS_289_StatQuotedQty', 'Quoted qty'), formatNumDisplay(q.QuotedQty), 'VAS_289_StatQuotedQty') +
+                statTile(label('VAS_289_StatAlreadyOrdered', 'Already ordered'), formatNumDisplay(q.AlreadyOrderedQty), 'VAS_289_StatAlreadyOrdered') +
+                statTile(label('VAS_289_StatPendingQty', 'Pending qty'), formatNumDisplay(q.PendingQty), 'VAS_289_StatPendingQty') +
+                // VAS163 2026-12-14: the server status label carries its message key (StatusMsgKey).
+                statTile(label('VAS_289_StatStatus', 'Status'), q.StatusLabel, 'VAS_289_StatStatus', q.StatusMsgKey || '') +
             '</div>';
 
             lineSelState = lineSelState || { size: MODAL_INITIAL_ROWS };
@@ -920,16 +941,16 @@
 
         var SEL_COLS = [
             { key: 'chk', label: '', w: .3 },
-            { key: 'product', label: label('VAS_289_ColProduct', 'Product'), w: 1.7 },
+            { key: 'product', label: label('VAS_289_ColProduct', 'Product'), w: 1.7, msgKey: 'VAS_289_ColProduct' },
             // 5-Nov row 39: attribute values ("_"-joined) in their own column next to Product.
-            { key: 'attr', label: label('VAS_289_ColAttribute', 'Attribute'), w: 1 },
-            { key: 'uom', label: label('VAS_289_ColUom', 'UoM'), w: .55 },
-            { key: 'pending', label: label('VAS_289_ColPendingQty', 'Pending qty'), w: .8, align: 'right' },
-            { key: 'qty', label: label('VAS_289_ColQtyToOrder', 'Qty to order'), w: .95 },
+            { key: 'attr', label: label('VAS_289_ColAttribute', 'Attribute'), w: 1, msgKey: 'VAS_289_ColAttribute' },
+            { key: 'uom', label: label('VAS_289_ColUom', 'UoM'), w: .55, msgKey: 'VAS_289_ColUom' },
+            { key: 'pending', label: label('VAS_289_ColPendingQty', 'Pending qty'), w: .8, align: 'right', msgKey: 'VAS_289_ColPendingQty' },
+            { key: 'qty', label: label('VAS_289_ColQtyToOrder', 'Qty to order'), w: .95, msgKey: 'VAS_289_ColQtyToOrder' },
             // QA 8.41: "Ship from" column renamed to "Warehouse".
-            { key: 'wh', label: label('VAS_289_FieldWarehouse', 'Warehouse'), w: 1.1 },
+            { key: 'wh', label: label('VAS_289_FieldWarehouse', 'Warehouse'), w: 1.1, msgKey: 'VAS_289_FieldWarehouse' },
             // QA 8.74: free stock is the base-UOM stock quantity.
-            { key: 'stock', label: label('VAS_289_ColStockQtyBaseUom', 'Stock Qty (In Base UOM)'), w: .95, align: 'right' }
+            { key: 'stock', label: label('VAS_289_ColStockQtyBaseUom', 'Stock Qty (In Base UOM)'), w: .95, align: 'right', msgKey: 'VAS_289_ColStockQtyBaseUom' }
         ];
 
         /* 5-Nov row 39: the Attribute column is shown only when at least one of the table's
@@ -1014,7 +1035,7 @@
             var slice = wizard.lines.slice(start, start + size);
 
             var head = '<div class="vas289-mrow vas289-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                cols.map(function (c) { return '<span class="vas289-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                cols.map(function (c) { return '<span class="vas289-cell' + (c.align === 'right' ? ' right' : '') + '"' + msgKeyAttr(c.msgKey) + ' title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = slice.map(function (line, i) {
@@ -1037,12 +1058,12 @@
             }).join('');
 
             var showingLabel = label('VAS_289_Showing', 'Showing') + ' ' + (wizard.lines.length ? (start + 1) : 0) + '–' + (start + slice.length) + ' ' + label('VAS_289_Of', 'of') + ' ' + wizard.lines.length;
-            var foot = '<div class="vas289-mtfoot"><span class="vas289-helper">' + escapeHtml(showingLabel) + '</span>' +
+            var foot = '<div class="vas289-mtfoot"><span class="vas289-helper" data-msgkey="VAS_289_Showing, VAS_289_Of">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas289-pager">' +
-                        '<button type="button" class="vas289-pbtn" data-linesel-dir="-1"' + (linePage2 === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_289_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas289-ptxt">' + (linePage2 + 1) + ' ' + escapeHtml(label('VAS_289_Of', 'of')) + ' ' + pages + '</span>' +
-                        '<button type="button" class="vas289-pbtn" data-linesel-dir="1"' + (linePage2 >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_289_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
+                        '<button type="button" class="vas289-pbtn" data-linesel-dir="-1"' + (linePage2 === 0 ? ' disabled' : '') + ' data-msgkey="VAS_289_PrevPage" aria-label="' + escapeHtml(label('VAS_289_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
+                        '<span class="vas289-ptxt" data-msgkey="VAS_289_Of">' + (linePage2 + 1) + ' ' + escapeHtml(label('VAS_289_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<button type="button" class="vas289-pbtn" data-linesel-dir="1"' + (linePage2 >= pages - 1 ? ' disabled' : '') + ' data-msgkey="VAS_289_NextPage" aria-label="' + escapeHtml(label('VAS_289_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
 
@@ -1139,10 +1160,11 @@
 
         function renderStep2Footer() {
             var selected = wizard.selectedLines();
-            var noteHtml, cls, continueEnabled;
+            var noteHtml, cls, continueEnabled, noteKey;
 
             if (selected.length === 0) {
                 noteHtml = escapeHtml(label('VAS_289_NoLinesSelected', 'No lines selected'));
+                noteKey = 'VAS_289_NoLinesSelected';
                 cls = 'vas289-foot-note';
                 continueEnabled = false;
             } else {
@@ -1154,23 +1176,26 @@
 
                 if (whCount > 1) {
                     noteHtml = escapeHtml(selected.length + ' ' + label('VAS_289_LinesSelectedSuffix', 'lines selected') + ' · ' + whCount + ' ' + label('VAS_289_MultiWarehouseWarning', 'different warehouses — one sales order ships from a single warehouse'));
+                    noteKey = 'VAS_289_LinesSelectedSuffix, VAS_289_MultiWarehouseWarning';
                     cls = 'vas289-warnnote';
                     continueEnabled = false;
                 } else {
                     var shortCount = selected.filter(isShort).length;
                     if (shortCount > 0) {
                         noteHtml = escapeHtml(selected.length + ' ' + label('VAS_289_LinesSelectedSuffix', 'lines selected') + ' · ' + escapeHtml(whName) + ' · ' + formatMoneyCompact(value) + ' · ' + shortCount + ' ' + label('VAS_289_ShortStockWarning', 'lines short of free stock — will backorder'));
+                        noteKey = 'VAS_289_LinesSelectedSuffix, VAS_289_ShortStockWarning';
                         cls = 'vas289-warnnote';
                     } else {
                         noteHtml = escapeHtml(selected.length + ' ' + label('VAS_289_LinesSelectedSuffix', 'lines selected') + ' · ' + escapeHtml(whName) + ' · ' + formatMoneyCompact(value) + ' · ' + label('VAS_289_StockAvailable', 'stock available'));
+                        noteKey = 'VAS_289_LinesSelectedSuffix, VAS_289_StockAvailable';
                         cls = 'vas289-oknote';
                     }
                     continueEnabled = true;
                 }
             }
 
-            $mFoot.html('<span class="' + cls + '">' + noteHtml + '</span>' +
-                '<span><button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step2-continue"' + (continueEnabled ? '' : ' disabled') + '>' + escapeHtml(label('VAS_289_Continue', 'Continue')) + '</button></span>');
+            $mFoot.html('<span class="' + cls + '"' + msgKeyAttr(noteKey) + '>' + noteHtml + '</span>' +
+                '<span><button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step2-continue"' + (continueEnabled ? '' : ' disabled') + ' data-msgkey="VAS_289_Continue">' + escapeHtml(label('VAS_289_Continue', 'Continue')) + '</button></span>');
             $mFoot.find('#vas289-step2-continue').on('click', function () {
                 if (!continueEnabled) { return; }
                 var wh = selected[0].warehouseId;
@@ -1258,7 +1283,9 @@
             return {
                 step: 3,
                 title: label('VAS_289_Step3Title', 'New Sales Order · Details'),
+                titleKey: 'VAS_289_Step3Title',
                 subtitle: label('VAS_289_Page1Of2', 'Page 1 of 2') + ' · ' + wizard.quotation.BusinessPartner + ' · ' + label('VAS_289_FromQuotationPrefix', 'from') + ' ' + wizard.quotation.DocumentNo,
+                subtitleKey: 'VAS_289_Page1Of2, VAS_289_FromQuotationPrefix',
                 size: 'md',
                 render: renderStep3
             };
@@ -1275,13 +1302,14 @@
             var stockCover = shortCount > 0
                 ? (shortCount + ' ' + label('VAS_289_LinesShortSuffix', 'line' + (shortCount > 1 ? 's' : '') + ' short of stock'))
                 : label('VAS_289_AllLinesCovered', 'All lines covered');
+            var stockCoverKey = shortCount > 0 ? 'VAS_289_LinesShortSuffix' : 'VAS_289_AllLinesCovered';
 
             // QA 8.46: Customer / Segment / Lines summary cards removed from the pop-up.
             return '<div class="vas289-mstats">' +
-                statTile(label('VAS_289_StatQuotation', 'Quotation'), wizard.quotation.DocumentNo) +
-                statTile(label('VAS_289_StatOrderQty', 'Order qty'), formatNumDisplay(orderQty)) +
-                statTile(label('VAS_289_StatOrderValue', 'Order value'), formatMoneyCompact(orderValue)) +
-                statTile(label('VAS_289_StatStockCover', 'Stock cover'), stockCover) +
+                statTile(label('VAS_289_StatQuotation', 'Quotation'), wizard.quotation.DocumentNo, 'VAS_289_StatQuotation') +
+                statTile(label('VAS_289_StatOrderQty', 'Order qty'), formatNumDisplay(orderQty), 'VAS_289_StatOrderQty') +
+                statTile(label('VAS_289_StatOrderValue', 'Order value'), formatMoneyCompact(orderValue), 'VAS_289_StatOrderValue') +
+                statTile(label('VAS_289_StatStockCover', 'Stock cover'), stockCover, 'VAS_289_StatStockCover', stockCoverKey) +
             '</div>';
         }
 
@@ -1301,8 +1329,9 @@
                 (blank ? '<option value=""' + (found ? '' : ' selected') + '>' + escapeHtml(placeholder || '') + '</option>' : '') + opts + '</select>';
         }
 
-        function fieldBlock(labelText, controlHtml, required, fieldName) {
-            return '<div class="vas289-field"' + (fieldName ? ' data-field-wrap="' + fieldName + '"' : '') + '><label>' + escapeHtml(labelText) + (required ? ' <span class="vas289-req">*</span>' : '') + '</label>' + controlHtml + '</div>';
+        /* labelKey: optional message key of the label (data-msgkey). */
+        function fieldBlock(labelText, controlHtml, required, fieldName, labelKey) {
+            return '<div class="vas289-field"' + (fieldName ? ' data-field-wrap="' + fieldName + '"' : '') + '><label' + msgKeyAttr(labelKey) + '>' + escapeHtml(labelText) + (required ? ' <span class="vas289-req">*</span>' : '') + '</label>' + controlHtml + '</div>';
         }
 
         var NUMERIC_FIELDS = ['docTypeId', 'locationId', 'contactId', 'salesRepId', 'paymentTermId', 'paymentMethodId', 'warehouseId', 'priceListId', 'currencyId', 'conversionTypeId', 'incoTermId'];
@@ -1311,6 +1340,8 @@
             var c = ((wizard.formOptions && wizard.formOptions.Currencies) || []).filter(function (x) { return x.Id === currencyId; })[0];
             return c ? c.Code : '';
         }
+
+        var DATE_PROMISED_ERROR_KEY = 'VAS_289_DatePromisedBeforeOrdered';
 
         function datePromisedError() {
             return label('VAS_289_DatePromisedBeforeOrdered', 'Error: Date Promised should be greater than or equal to Date Ordered');
@@ -1330,38 +1361,38 @@
             // QA 8.45: tighter form spacing (CSS). QA 8.46: Customer/Segment/Lines cards removed.
             var body =
                 step3Stats() +
-                '<div class="vas289-formsec">' + escapeHtml(label('VAS_289_GroupDocument', 'Document')) + '</div>' +
+                '<div class="vas289-formsec" data-msgkey="VAS_289_GroupDocument">' + escapeHtml(label('VAS_289_GroupDocument', 'Document')) + '</div>' +
                 '<div class="vas289-form-grid">' +
-                    fieldBlock(label('VAS_289_FieldDocType', 'Target Document Type'), selectHtml('', 'docTypeId', o.DocTypes, 'Id', 'Name', h.docTypeId, null, true), true, 'docTypeId') +
-                    fieldBlock(label('VAS_289_FieldPOReference', 'Order Reference'), '<input type="text" maxlength="20" class="vas289-fctl" data-field="poReference" value="' + escapeHtml(h.poReference) + '">') +
-                    fieldBlock(label('VAS_289_DateOrdered', 'Date Ordered'), '<input type="date" max="9999-12-31" class="vas289-fctl" data-field="dateOrdered" value="' + escapeHtml(h.dateOrdered) + '">', true, 'dateOrdered') +
-                    fieldBlock(label('VAS_289_FieldDatePromised', 'Date Promised'), '<input type="date" max="9999-12-31" class="vas289-fctl" data-field="datePromised" value="' + escapeHtml(h.datePromised) + '">', true, 'datePromised') +
-                    fieldBlock(label('VAS_289_FieldPriority', 'Priority'), selectHtml('', 'priorityRule', o.PriorityRules, 'Code', 'Name', h.priorityRule, null, true), true, 'priorityRule') +
+                    fieldBlock(label('VAS_289_FieldDocType', 'Target Document Type'), selectHtml('', 'docTypeId', o.DocTypes, 'Id', 'Name', h.docTypeId, null, true), true, 'docTypeId', 'VAS_289_FieldDocType') +
+                    fieldBlock(label('VAS_289_FieldPOReference', 'Order Reference'), '<input type="text" maxlength="20" class="vas289-fctl" data-field="poReference" value="' + escapeHtml(h.poReference) + '">', false, null, 'VAS_289_FieldPOReference') +
+                    fieldBlock(label('VAS_289_DateOrdered', 'Date Ordered'), '<input type="date" max="9999-12-31" class="vas289-fctl" data-field="dateOrdered" value="' + escapeHtml(h.dateOrdered) + '">', true, 'dateOrdered', 'VAS_289_DateOrdered') +
+                    fieldBlock(label('VAS_289_FieldDatePromised', 'Date Promised'), '<input type="date" max="9999-12-31" class="vas289-fctl" data-field="datePromised" value="' + escapeHtml(h.datePromised) + '">', true, 'datePromised', 'VAS_289_FieldDatePromised') +
+                    fieldBlock(label('VAS_289_FieldPriority', 'Priority'), selectHtml('', 'priorityRule', o.PriorityRules, 'Code', 'Name', h.priorityRule, null, true), true, 'priorityRule', 'VAS_289_FieldPriority') +
                 '</div>' +
-                '<div class="vas289-formsec">' + escapeHtml(label('VAS_289_GroupBPartner', 'Customer And Payment')) + '</div>' +
+                '<div class="vas289-formsec" data-msgkey="VAS_289_GroupBPartner">' + escapeHtml(label('VAS_289_GroupBPartner', 'Customer And Payment')) + '</div>' +
                 '<div class="vas289-form-grid">' +
                     fieldBlock(label('VAS_289_FieldBusinessPartner', 'Customer'),
-                        '<input type="text" class="vas289-fctl" data-cust-input list="vas289-cust-list" autocomplete="off" placeholder="' + escapeHtml(label('VAS_289_SearchCustomer', 'Search customer')) + '" title="' + escapeHtml(h.bpartnerName) + '" value="' + escapeHtml(h.bpartnerName) + '">' +
-                        '<datalist id="vas289-cust-list"></datalist>', true, 'bpartnerId') +
-                    fieldBlock(label('VAS_289_Location', 'Location'), selectHtml('', 'locationId', o.Locations, 'Id', 'Name', h.locationId, null, true), true, 'locationId') +
-                    fieldBlock(label('VAS_289_FieldContact', 'Customer Contact'), selectHtml('', 'contactId', o.Contacts, 'Id', 'Name', h.contactId, '')) +
-                    fieldBlock(label('VAS_289_FieldSalesRep', 'Sales Rep'), selectHtml('', 'salesRepId', salesReps, 'Id', 'Name', h.salesRepId, null, true), true, 'salesRepId') +
-                    fieldBlock(label('VAS_289_FieldPaymentTerm', 'Payment Term'), selectHtml('', 'paymentTermId', o.PaymentTerms, 'Id', 'Name', h.paymentTermId, null, true), true, 'paymentTermId') +
-                    (o.PaymentMethods && o.PaymentMethods.length ? fieldBlock(label('VAS_289_FieldPaymentMethod', 'Payment Method'), selectHtml('', 'paymentMethodId', o.PaymentMethods, 'Id', 'Name', h.paymentMethodId), true, 'paymentMethodId') : '') +
+                        '<input type="text" class="vas289-fctl" data-cust-input list="vas289-cust-list" autocomplete="off" data-msgkey="VAS_289_SearchCustomer" placeholder="' + escapeHtml(label('VAS_289_SearchCustomer', 'Search customer')) + '" title="' + escapeHtml(h.bpartnerName) + '" value="' + escapeHtml(h.bpartnerName) + '">' +
+                        '<datalist id="vas289-cust-list"></datalist>', true, 'bpartnerId', 'VAS_289_FieldBusinessPartner') +
+                    fieldBlock(label('VAS_289_Location', 'Location'), selectHtml('', 'locationId', o.Locations, 'Id', 'Name', h.locationId, null, true), true, 'locationId', 'VAS_289_Location') +
+                    fieldBlock(label('VAS_289_FieldContact', 'Customer Contact'), selectHtml('', 'contactId', o.Contacts, 'Id', 'Name', h.contactId, ''), false, null, 'VAS_289_FieldContact') +
+                    fieldBlock(label('VAS_289_FieldSalesRep', 'Sales Rep'), selectHtml('', 'salesRepId', salesReps, 'Id', 'Name', h.salesRepId, null, true), true, 'salesRepId', 'VAS_289_FieldSalesRep') +
+                    fieldBlock(label('VAS_289_FieldPaymentTerm', 'Payment Term'), selectHtml('', 'paymentTermId', o.PaymentTerms, 'Id', 'Name', h.paymentTermId, null, true), true, 'paymentTermId', 'VAS_289_FieldPaymentTerm') +
+                    (o.PaymentMethods && o.PaymentMethods.length ? fieldBlock(label('VAS_289_FieldPaymentMethod', 'Payment Method'), selectHtml('', 'paymentMethodId', o.PaymentMethods, 'Id', 'Name', h.paymentMethodId), true, 'paymentMethodId', 'VAS_289_FieldPaymentMethod') : '') +
                 '</div>' +
-                '<div class="vas289-formsec">' + escapeHtml(label('VAS_289_GroupShipping', 'Delivery And Pricing')) + '</div>' +
+                '<div class="vas289-formsec" data-msgkey="VAS_289_GroupShipping">' + escapeHtml(label('VAS_289_GroupShipping', 'Delivery And Pricing')) + '</div>' +
                 '<div class="vas289-form-grid">' +
-                    fieldBlock(label('VAS_289_FieldWarehouse', 'Warehouse'), selectHtml('', 'warehouseId', o.Warehouses, 'Id', 'Name', h.warehouseId, null, true), true, 'warehouseId') +
-                    fieldBlock(label('VAS_289_FieldShippingRule', 'Shipping Rule'), selectHtml('', 'deliveryRule', o.DeliveryRules, 'Code', 'Name', h.deliveryRule, null, true), true, 'deliveryRule') +
-                    fieldBlock(label('VAS_289_FieldShippingMethod', 'Shipping Method'), selectHtml('', 'deliveryViaRule', o.DeliveryViaRules, 'Code', 'Name', h.deliveryViaRule, null, true), true, 'deliveryViaRule') +
-                    fieldBlock(label('VAS_289_FieldPriceList', 'Price List'), selectHtml('', 'priceListId', o.PriceLists, 'Id', 'Name', h.priceListId, null, true), true, 'priceListId') +
-                    fieldBlock(label('VAS_289_FieldCurrency', 'Currency'), '<div class="vas289-fctl vas289-readonly" data-currency-display>' + escapeHtml(currencyCode(h.currencyId)) + '&nbsp;</div>', true, 'currencyId') +
-                    fieldBlock(label('VAS_289_FieldRateType', 'Currency Rate Type'), selectHtml('', 'conversionTypeId', o.ConversionTypes, 'Id', 'Name', h.conversionTypeId)) +
-                    fieldBlock(label('VAS_289_FieldIncoTerm', 'Inco Term'), selectHtml('', 'incoTermId', o.IncoTerms, 'Id', 'Name', h.incoTermId, '')) +
+                    fieldBlock(label('VAS_289_FieldWarehouse', 'Warehouse'), selectHtml('', 'warehouseId', o.Warehouses, 'Id', 'Name', h.warehouseId, null, true), true, 'warehouseId', 'VAS_289_FieldWarehouse') +
+                    fieldBlock(label('VAS_289_FieldShippingRule', 'Shipping Rule'), selectHtml('', 'deliveryRule', o.DeliveryRules, 'Code', 'Name', h.deliveryRule, null, true), true, 'deliveryRule', 'VAS_289_FieldShippingRule') +
+                    fieldBlock(label('VAS_289_FieldShippingMethod', 'Shipping Method'), selectHtml('', 'deliveryViaRule', o.DeliveryViaRules, 'Code', 'Name', h.deliveryViaRule, null, true), true, 'deliveryViaRule', 'VAS_289_FieldShippingMethod') +
+                    fieldBlock(label('VAS_289_FieldPriceList', 'Price List'), selectHtml('', 'priceListId', o.PriceLists, 'Id', 'Name', h.priceListId, null, true), true, 'priceListId', 'VAS_289_FieldPriceList') +
+                    fieldBlock(label('VAS_289_FieldCurrency', 'Currency'), '<div class="vas289-fctl vas289-readonly" data-currency-display>' + escapeHtml(currencyCode(h.currencyId)) + '&nbsp;</div>', true, 'currencyId', 'VAS_289_FieldCurrency') +
+                    fieldBlock(label('VAS_289_FieldRateType', 'Currency Rate Type'), selectHtml('', 'conversionTypeId', o.ConversionTypes, 'Id', 'Name', h.conversionTypeId), false, null, 'VAS_289_FieldRateType') +
+                    fieldBlock(label('VAS_289_FieldIncoTerm', 'Inco Term'), selectHtml('', 'incoTermId', o.IncoTerms, 'Id', 'Name', h.incoTermId, ''), false, null, 'VAS_289_FieldIncoTerm') +
                 '</div>' +
-                '<div class="vas289-formsec">' + escapeHtml(label('VAS_289_GroupDescription', 'Description')) + '</div>' +
+                '<div class="vas289-formsec" data-msgkey="VAS_289_GroupDescription">' + escapeHtml(label('VAS_289_GroupDescription', 'Description')) + '</div>' +
                 '<div class="vas289-form-grid">' +
-                    '<div class="vas289-field vas289-field-span-all"><label>' + escapeHtml(label('VAS_289_FieldDescription', 'Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl" data-field="description" value="' + escapeHtml(h.description) + '"></div>' +
+                    '<div class="vas289-field vas289-field-span-all"><label data-msgkey="VAS_289_FieldDescription">' + escapeHtml(label('VAS_289_FieldDescription', 'Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl" data-field="description" value="' + escapeHtml(h.description) + '"></div>' +
                 '</div>';
 
             $mBody.addClass('vas289-scrollable').html(body);
@@ -1374,7 +1405,7 @@
 
                 // QA 8.49: Date Promised may not be before Date Ordered.
                 if ((name === 'dateOrdered' || name === 'datePromised') && h.dateOrdered && h.datePromised && h.datePromised < h.dateOrdered) {
-                    infoMsg(datePromisedError());
+                    infoMsg(datePromisedError(), DATE_PROMISED_ERROR_KEY);
                     h[name] = prev;
                     $f.val(prev || '');
                     return;
@@ -1466,20 +1497,20 @@
         function step3MissingFields() {
             var h = wizard.header, o = wizard.formOptions || {};
             var checks = [
-                ['docTypeId', h.docTypeId > 0, label('VAS_289_FieldDocType', 'Target Document Type')],
-                ['dateOrdered', !!h.dateOrdered, label('VAS_289_DateOrdered', 'Date Ordered')],
-                ['datePromised', !!h.datePromised, label('VAS_289_FieldDatePromised', 'Date Promised')],
-                ['priorityRule', !!h.priorityRule, label('VAS_289_FieldPriority', 'Priority')],
-                ['bpartnerId', h.bpartnerId > 0, label('VAS_289_FieldBusinessPartner', 'Customer')],
-                ['locationId', h.locationId > 0, label('VAS_289_Location', 'Location')],
-                ['salesRepId', h.salesRepId > 0, label('VAS_289_FieldSalesRep', 'Sales Rep')],
-                ['paymentTermId', h.paymentTermId > 0, label('VAS_289_FieldPaymentTerm', 'Payment Term')],
-                ['paymentMethodId', !(o.PaymentMethods && o.PaymentMethods.length) || h.paymentMethodId > 0, label('VAS_289_FieldPaymentMethod', 'Payment Method')],
-                ['warehouseId', h.warehouseId > 0, label('VAS_289_FieldWarehouse', 'Warehouse')],
-                ['deliveryRule', !!h.deliveryRule, label('VAS_289_FieldShippingRule', 'Shipping Rule')],
-                ['deliveryViaRule', !!h.deliveryViaRule, label('VAS_289_FieldShippingMethod', 'Shipping Method')],
-                ['priceListId', h.priceListId > 0, label('VAS_289_FieldPriceList', 'Price List')],
-                ['currencyId', h.currencyId > 0, label('VAS_289_FieldCurrency', 'Currency')]
+                ['docTypeId', h.docTypeId > 0, label('VAS_289_FieldDocType', 'Target Document Type'), 'VAS_289_FieldDocType'],
+                ['dateOrdered', !!h.dateOrdered, label('VAS_289_DateOrdered', 'Date Ordered'), 'VAS_289_DateOrdered'],
+                ['datePromised', !!h.datePromised, label('VAS_289_FieldDatePromised', 'Date Promised'), 'VAS_289_FieldDatePromised'],
+                ['priorityRule', !!h.priorityRule, label('VAS_289_FieldPriority', 'Priority'), 'VAS_289_FieldPriority'],
+                ['bpartnerId', h.bpartnerId > 0, label('VAS_289_FieldBusinessPartner', 'Customer'), 'VAS_289_FieldBusinessPartner'],
+                ['locationId', h.locationId > 0, label('VAS_289_Location', 'Location'), 'VAS_289_Location'],
+                ['salesRepId', h.salesRepId > 0, label('VAS_289_FieldSalesRep', 'Sales Rep'), 'VAS_289_FieldSalesRep'],
+                ['paymentTermId', h.paymentTermId > 0, label('VAS_289_FieldPaymentTerm', 'Payment Term'), 'VAS_289_FieldPaymentTerm'],
+                ['paymentMethodId', !(o.PaymentMethods && o.PaymentMethods.length) || h.paymentMethodId > 0, label('VAS_289_FieldPaymentMethod', 'Payment Method'), 'VAS_289_FieldPaymentMethod'],
+                ['warehouseId', h.warehouseId > 0, label('VAS_289_FieldWarehouse', 'Warehouse'), 'VAS_289_FieldWarehouse'],
+                ['deliveryRule', !!h.deliveryRule, label('VAS_289_FieldShippingRule', 'Shipping Rule'), 'VAS_289_FieldShippingRule'],
+                ['deliveryViaRule', !!h.deliveryViaRule, label('VAS_289_FieldShippingMethod', 'Shipping Method'), 'VAS_289_FieldShippingMethod'],
+                ['priceListId', h.priceListId > 0, label('VAS_289_FieldPriceList', 'Price List'), 'VAS_289_FieldPriceList'],
+                ['currencyId', h.currencyId > 0, label('VAS_289_FieldCurrency', 'Currency'), 'VAS_289_FieldCurrency']
             ];
             return checks.filter(function (c) { return !c[1]; });
         }
@@ -1489,13 +1520,14 @@
             $mBody.find('.vas289-invalid').removeClass('vas289-invalid');
             if (missing.length) {
                 missing.forEach(function (m) { $mBody.find('[data-field-wrap="' + m[0] + '"]').addClass('vas289-invalid'); });
-                infoMsg(label('VAS_289_FillMandatory', 'Please fill the mandatory fields:') + ' ' + missing.map(function (m) { return m[2]; }).join(', '));
+                infoMsg(label('VAS_289_FillMandatory', 'Please fill the mandatory fields:') + ' ' + missing.map(function (m) { return m[2]; }).join(', '),
+                    ['VAS_289_FillMandatory'].concat(missing.map(function (m) { return m[3]; })).join(', '));
                 return false;
             }
             var h = wizard.header;
             if (h.datePromised < h.dateOrdered) {
                 $mBody.find('[data-field-wrap="datePromised"]').addClass('vas289-invalid');
-                infoMsg(datePromisedError());
+                infoMsg(datePromisedError(), DATE_PROMISED_ERROR_KEY);
                 return false;
             }
             return true;
@@ -1503,8 +1535,8 @@
 
         function renderStep3Footer() {
             $mFoot.html('<span class="vas289-foot-note"></span>' +
-                '<span><button type="button" class="vas289-btn" id="vas289-step3-back">' + escapeHtml(label('VAS_289_Back', 'Back')) + '</button> ' +
-                '<button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step3-continue">' + escapeHtml(label('VAS_289_ContinueToLines', 'Continue to lines')) + '</button></span>');
+                '<span><button type="button" class="vas289-btn" id="vas289-step3-back" data-msgkey="VAS_289_Back">' + escapeHtml(label('VAS_289_Back', 'Back')) + '</button> ' +
+                '<button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step3-continue" data-msgkey="VAS_289_ContinueToLines">' + escapeHtml(label('VAS_289_ContinueToLines', 'Continue to lines')) + '</button></span>');
             $mFoot.find('#vas289-step3-back').on('click', backModal);
             $mFoot.find('#vas289-step3-continue').on('click', function () {
                 if (!validateStep3()) { return; }
@@ -1529,7 +1561,9 @@
             return {
                 step: 4,
                 title: label('VAS_289_Step4Title', 'New Sales Order · Lines'),
+                titleKey: 'VAS_289_Step4Title',
                 subtitle: label('VAS_289_Page2Of2', 'Page 2 of 2') + ' · ' + wizard.quotation.BusinessPartner + ' · ' + n + ' ' + label('VAS_289_LineWordSuffix', n === 1 ? 'line' : 'lines'),
+                subtitleKey: 'VAS_289_Page2Of2, VAS_289_LineWordSuffix',
                 size: 'md',
                 fixedHeight: true,
                 render: renderStep4
@@ -1542,9 +1576,9 @@
 
             // QA 8.46: no Lines summary card.
             var statsHtml = '<div class="vas289-mstats">' +
-                statTile(label('VAS_289_FieldWarehouse', 'Warehouse'), wh) +
-                statTile(label('VAS_289_FieldDatePromised', 'Date Promised'), formatDateFull(wizard.header.datePromised)) +
-                statTile(label('VAS_289_StatQuotation', 'Quotation'), wizard.quotation.DocumentNo) +
+                statTile(label('VAS_289_FieldWarehouse', 'Warehouse'), wh, 'VAS_289_FieldWarehouse') +
+                statTile(label('VAS_289_FieldDatePromised', 'Date Promised'), formatDateFull(wizard.header.datePromised), 'VAS_289_FieldDatePromised') +
+                statTile(label('VAS_289_StatQuotation', 'Quotation'), wizard.quotation.DocumentNo, 'VAS_289_StatQuotation') +
             '</div>';
 
             lineReviewState = lineReviewState || { size: MODAL_INITIAL_ROWS };
@@ -1555,14 +1589,14 @@
         }
 
         var REV_COLS = [
-            { key: 'product', label: label('VAS_289_ColProduct', 'Product'), w: 1.6 },
-            { key: 'attr', label: label('VAS_289_ColAttribute', 'Attribute'), w: .9 },   // 5-Nov row 39
-            { key: 'uom', label: label('VAS_289_ColUom', 'UoM'), w: .5 },
-            { key: 'qty', label: label('VAS_289_ColQtyToOrder', 'Qty to order'), w: .8, align: 'right' },
-            { key: 'rate', label: label('VAS_289_ColRate', 'Rate'), w: .8, align: 'right' },
-            { key: 'tax', label: label('VAS_289_ColTax', 'Tax'), w: 1 },
-            { key: 'promised', label: label('VAS_289_FieldDatePromised', 'Date Promised'), w: 1 },
-            { key: 'stock', label: label('VAS_289_ColStockQtyBaseUom', 'Stock Qty (In Base UOM)'), w: .95, align: 'right' },
+            { key: 'product', label: label('VAS_289_ColProduct', 'Product'), w: 1.6, msgKey: 'VAS_289_ColProduct' },
+            { key: 'attr', label: label('VAS_289_ColAttribute', 'Attribute'), w: .9, msgKey: 'VAS_289_ColAttribute' },   // 5-Nov row 39
+            { key: 'uom', label: label('VAS_289_ColUom', 'UoM'), w: .5, msgKey: 'VAS_289_ColUom' },
+            { key: 'qty', label: label('VAS_289_ColQtyToOrder', 'Qty to order'), w: .8, align: 'right', msgKey: 'VAS_289_ColQtyToOrder' },
+            { key: 'rate', label: label('VAS_289_ColRate', 'Rate'), w: .8, align: 'right', msgKey: 'VAS_289_ColRate' },
+            { key: 'tax', label: label('VAS_289_ColTax', 'Tax'), w: 1, msgKey: 'VAS_289_ColTax' },
+            { key: 'promised', label: label('VAS_289_FieldDatePromised', 'Date Promised'), w: 1, msgKey: 'VAS_289_FieldDatePromised' },
+            { key: 'stock', label: label('VAS_289_ColStockQtyBaseUom', 'Stock Qty (In Base UOM)'), w: .95, align: 'right', msgKey: 'VAS_289_ColStockQtyBaseUom' },
             { key: 'desc', label: '', w: .4 }
         ];
 
@@ -1582,7 +1616,7 @@
             var slice = selected.slice(start, start + size);
 
             var head = '<div class="vas289-mrow vas289-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                cols.map(function (c) { return '<span class="vas289-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                cols.map(function (c) { return '<span class="vas289-cell' + (c.align === 'right' ? ' right' : '') + '"' + msgKeyAttr(c.msgKey) + ' title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = slice.map(function (line) {
@@ -1595,8 +1629,8 @@
                 // QA 8.69: Description / Print Description max 255 characters.
                 var descRow = wizard.descOpen[idx] ? (
                     '<div class="vas289-linedesc" style="grid-column:1/-1">' +
-                        '<div class="vas289-field"><label>' + escapeHtml(label('VAS_289_GroupDescription', 'Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl vas289-line-desc" data-line-idx="' + idx + '" value="' + escapeHtml(line.description) + '"></div>' +
-                        '<div class="vas289-field"><label>' + escapeHtml(label('VAS_289_FieldPrintDescription', 'Print Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl vas289-line-printdesc" data-line-idx="' + idx + '" value="' + escapeHtml(line.printDescription) + '"></div>' +
+                        '<div class="vas289-field"><label data-msgkey="VAS_289_GroupDescription">' + escapeHtml(label('VAS_289_GroupDescription', 'Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl vas289-line-desc" data-line-idx="' + idx + '" value="' + escapeHtml(line.description) + '"></div>' +
+                        '<div class="vas289-field"><label data-msgkey="VAS_289_FieldPrintDescription">' + escapeHtml(label('VAS_289_FieldPrintDescription', 'Print Description')) + '</label><input type="text" maxlength="255" class="vas289-fctl vas289-line-printdesc" data-line-idx="' + idx + '" value="' + escapeHtml(line.printDescription) + '"></div>' +
                     '</div>'
                 ) : '';
                 return '<div class="vas289-mrow" style="grid-template-columns:' + tpl + '">' +
@@ -1609,16 +1643,16 @@
                     '<span class="vas289-cell"><select class="vas289-fctl vas289-line-tax" data-line-idx="' + idx + '">' + taxOptions + '</select></span>' +
                     '<span class="vas289-cell"><input type="date" max="9999-12-31" min="' + escapeHtml(wizard.header.dateOrdered || '') + '" class="vas289-fctl vas289-line-promised" data-line-idx="' + idx + '" value="' + escapeHtml(line.datePromised || wizard.header.datePromised) + '"></span>' +
                     stockCell +
-                    '<span class="vas289-cell center"><button type="button" class="vas289-iconbtn vas289-line-desc-toggle" data-line-idx="' + idx + '" title="' + escapeHtml(label('VAS_289_FieldDescription', 'Description')) + '">' + icon('desc') + '</button></span>' +
+                    '<span class="vas289-cell center"><button type="button" class="vas289-iconbtn vas289-line-desc-toggle" data-line-idx="' + idx + '" data-msgkey="VAS_289_FieldDescription" title="' + escapeHtml(label('VAS_289_FieldDescription', 'Description')) + '">' + icon('desc') + '</button></span>' +
                 '</div>' + descRow;
             }).join('');
 
             var showingLabel = label('VAS_289_Showing', 'Showing') + ' ' + (selected.length ? (start + 1) : 0) + '–' + (start + slice.length) + ' ' + label('VAS_289_Of', 'of') + ' ' + selected.length;
-            var foot = '<div class="vas289-mtfoot"><span class="vas289-helper">' + escapeHtml(showingLabel) + '</span>' +
+            var foot = '<div class="vas289-mtfoot"><span class="vas289-helper" data-msgkey="VAS_289_Showing, VAS_289_Of">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas289-pager">' +
                         '<button type="button" class="vas289-pbtn" data-linerev-dir="-1"' + (lineReviewPage === 0 ? ' disabled' : '') + '>' + icon('prev') + '</button>' +
-                        '<span class="vas289-ptxt">' + (lineReviewPage + 1) + ' ' + escapeHtml(label('VAS_289_Of', 'of')) + ' ' + pages + '</span>' +
+                        '<span class="vas289-ptxt" data-msgkey="VAS_289_Of">' + (lineReviewPage + 1) + ' ' + escapeHtml(label('VAS_289_Of', 'of')) + ' ' + pages + '</span>' +
                         '<button type="button" class="vas289-pbtn" data-linerev-dir="1"' + (lineReviewPage >= pages - 1 ? ' disabled' : '') + '>' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
@@ -1650,7 +1684,7 @@
                     var line = wizard.lines[Number(inp.getAttribute('data-line-idx'))];
                     // QA 8.68: same rule as the Details step - never before Date Ordered.
                     if (inp.value && wizard.header.dateOrdered && inp.value < wizard.header.dateOrdered) {
-                        infoMsg(datePromisedError());
+                        infoMsg(datePromisedError(), DATE_PROMISED_ERROR_KEY);
                         inp.value = line.datePromised || wizard.header.datePromised;
                         return;
                     }
@@ -1695,9 +1729,9 @@
             var $t = ($mask ? $mask.find('#vas289-totline')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!$t) { return; }
             $t.innerHTML =
-                '<span>' + escapeHtml(label('VAS_289_TotalsSubtotal', 'Subtotal')) + '</span><b>' + escapeHtml(formatAmount(subtotal)) + '</b>' +
-                '<span>' + escapeHtml(label('VAS_289_TotalsTax', 'Tax')) + '</span><b>' + escapeHtml(formatAmount(tax)) + '</b>' +
-                '<span>' + escapeHtml(label('VAS_289_TotalsOrderTotal', 'Order total')) + '</span><b>' + escapeHtml(formatAmount(subtotal + tax)) + '</b>';
+                '<span data-msgkey="VAS_289_TotalsSubtotal">' + escapeHtml(label('VAS_289_TotalsSubtotal', 'Subtotal')) + '</span><b>' + escapeHtml(formatAmount(subtotal)) + '</b>' +
+                '<span data-msgkey="VAS_289_TotalsTax">' + escapeHtml(label('VAS_289_TotalsTax', 'Tax')) + '</span><b>' + escapeHtml(formatAmount(tax)) + '</b>' +
+                '<span data-msgkey="VAS_289_TotalsOrderTotal">' + escapeHtml(label('VAS_289_TotalsOrderTotal', 'Order total')) + '</span><b>' + escapeHtml(formatAmount(subtotal + tax)) + '</b>';
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -1718,14 +1752,14 @@
                 wizard.header.docStatus = statuses.some(function (s) { return s.Code === 'DR'; }) ? 'DR' : (statuses.length ? statuses[0].Code : 'DR');
             }
             var statusSel = statuses.length
-                ? '<select class="vas289-fctl vas289-stagesel" id="vas289-step4-docstatus" aria-label="' + escapeHtml(statusText) + '" title="' + escapeHtml(statusText) + '">' +
+                ? '<select class="vas289-fctl vas289-stagesel" id="vas289-step4-docstatus" data-msgkey="VAS_289_FieldDocStatus" aria-label="' + escapeHtml(statusText) + '" title="' + escapeHtml(statusText) + '">' +
                     statuses.map(function (s) { return '<option value="' + escapeHtml(s.Code) + '"' + (s.Code === wizard.header.docStatus ? ' selected' : '') + '>' + escapeHtml(s.Name) + '</option>'; }).join('') +
                   '</select> '
                 : '';
             $mFoot.html('<span class="vas289-foot-note" id="vas289-step4-note"></span>' +
                 '<span class="vas289-foot-actions">' + statusSel +
-                '<button type="button" class="vas289-btn" id="vas289-step4-back">' + escapeHtml(label('VAS_289_BackToDetails', 'Back to details')) + '</button> ' +
-                '<button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step4-create">' + escapeHtml(label('VAS_289_CreateSalesOrder', 'Create SO')) + '</button></span>');
+                '<button type="button" class="vas289-btn" id="vas289-step4-back" data-msgkey="VAS_289_BackToDetails">' + escapeHtml(label('VAS_289_BackToDetails', 'Back to details')) + '</button> ' +
+                '<button type="button" class="vas289-btn vas289-btn-primary" id="vas289-step4-create" data-msgkey="VAS_289_CreateSalesOrder">' + escapeHtml(label('VAS_289_CreateSalesOrder', 'Create SO')) + '</button></span>');
             $mFoot.find('#vas289-step4-docstatus').on('change', function () { wizard.header.docStatus = $(this).val() || 'DR'; });
             $mFoot.find('#vas289-step4-back').on('click', backModal);
             $mFoot.find('#vas289-step4-create').on('click', submitCreate);
@@ -1740,7 +1774,7 @@
 
             // QA 8.68: every line's Date Promised must be on/after Date Ordered.
             var badDate = selected.some(function (l) { return l.datePromised && l.datePromised < wizard.header.dateOrdered; });
-            if (badDate || wizard.header.datePromised < wizard.header.dateOrdered) { infoMsg(datePromisedError()); return; }
+            if (badDate || wizard.header.datePromised < wizard.header.dateOrdered) { infoMsg(datePromisedError(), DATE_PROMISED_ERROR_KEY); return; }
 
             $btn.prop('disabled', true);
             var payload = {
@@ -1788,7 +1822,10 @@
                     $btn.prop('disabled', false);
                     if (parsed.Error) {
                         var noteText = parsed.Error;
+                        // VAS163 2026-12-14: the server error text carries its message key (ErrorKey).
+                        var noteKeys = errorKeyOf(parsed) ? [errorKeyOf(parsed)] : [];
                         if (parsed.Conflicts && parsed.Conflicts.length) {
+                            noteKeys.push('VAS_289_ConflictLinesAffected');
                             noteText += ' (' + parsed.Conflicts.length + ' ' + label('VAS_289_ConflictLinesAffected', 'line' + (parsed.Conflicts.length > 1 ? 's' : '') + ' affected') + ')';
                             // Re-sync the affected lines' pending quantity so the user sees the real current state.
                             parsed.Conflicts.forEach(function (c) {
@@ -1797,7 +1834,7 @@
                             });
                         }
                         var $note = $('#vas289-step4-note');
-                        $note.removeClass('vas289-foot-note').addClass('vas289-warnnote').text(noteText);
+                        setMsgKey($note.removeClass('vas289-foot-note').addClass('vas289-warnnote').text(noteText), noteKeys.join(', '));
                         return;
                     }
 
@@ -1806,16 +1843,20 @@
                     // was chosen but the document workflow refused, the order stays Drafted and the
                     // reason is shown.
                     var msg = label('VAS_289_SOCreatedDocNo', 'Sales Order created successfully with document number:') + ' ' + (parsed.SalesOrderNumber || '');
+                    var msgKeys = ['VAS_289_SOCreatedDocNo'];
                     if (parsed.CompleteError) {
                         msg += '. ' + label('VAS_289_SOCompleteFailed', 'It was saved as Drafted because it could not be completed:') + ' ' + parsed.CompleteError;
+                        msgKeys.push('VAS_289_SOCompleteFailed');
+                        // VAS163 2026-12-14: the completion error text carries its message key (CompleteErrorKey).
+                        if (parsed.CompleteErrorKey) { msgKeys.push(String(parsed.CompleteErrorKey)); }
                     }
-                    infoMsg(msg);
+                    infoMsg(msg, msgKeys.join(', '));
                     loadOpenQuotations(0);
                 },
                 error: function () {
                     $btn.prop('disabled', false);
                     var $note = $('#vas289-step4-note');
-                    $note.removeClass('vas289-foot-note').addClass('vas289-warnnote').text(label('VAS_289_LoadError', 'Search is unavailable right now. Try again in a moment.'));
+                    $note.removeClass('vas289-foot-note').addClass('vas289-warnnote').text(label('VAS_289_LoadError', 'Search is unavailable right now. Try again in a moment.')).attr('data-msgkey', 'VAS_289_LoadError');
                 }
             });
         }
