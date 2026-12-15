@@ -1376,93 +1376,28 @@
                 if (_salerep_ID > 0)
                     mTab.setValue("SalesRep_ID", _salerep_ID);
 
-                if (_CountVA009) {
-                    var _PaymentMethod_ID = Util.getValueOfInt(dr["VA009_PaymentMethod_ID"]);
-                    //VA009_PO_PaymentMethod_ID added new column for enhancement.. Google Sheet ID-- SI_0036
-                    var _PO_PaymentMethod_ID = 0;
-                    var _PO_PAYMENTBASETYPE = "T";
-                    if (C_Order_Blanket <= 0) {
-
-                        var bpdtl = VIS.dataContext.getJSONRecord("MBPartner/GetBPDetails", C_BPartner_ID);
-                        if (bpdtl != null) {
-                            isvendor = Util.getValueOfString(bpdtl["IsVendor"]);
-                            isCustomer = Util.getValueOfString(bpdtl["IsCustomer"]);
-                            if (!isSOTrx) { //In case of Purchase Order
-                                if (isvendor == "Y") {
-                                    _PaymentMethod_ID = Util.getValueOfInt(bpdtl["VA009_PO_PaymentMethod_ID"]);
-                                    PaymentBasetype = Util.getValueOfString(bpdtl["VA009_PAYMENTBASETYPEPO"]);
-                                }
-                                else {
-                                    _PaymentMethod_ID = 0;
-                                    PaymentBasetype = null;
-                                }
-                            }
-                            else {
-                                if (isvendor == "Y") {
-                                    _PaymentMethod_ID = 0;
-                                    PaymentBasetype = null;
-                                    if (isCustomer == "Y") {
-                                        _PaymentMethod_ID = Util.getValueOfInt(bpdtl["VA009_PaymentMethod_ID"]);
-                                        PaymentBasetype = Util.getValueOfString(bpdtl["VA009_PAYMENTBASETYPE"]);
-                                    }
-                                }
-                                else {
-                                    if (isCustomer == "Y") {
-                                        _PaymentMethod_ID = Util.getValueOfInt(bpdtl["VA009_PaymentMethod_ID"]);
-                                        PaymentBasetype = Util.getValueOfString(bpdtl["VA009_PAYMENTBASETYPE"]);
-                                    }
-                                }
-
+                // Payment Method of the business partner for the contract type: the sales payment method of a customer
+                // on an Accounts Receivable contract, the purchase payment method of a vendor on an Accounts Payable
+                // contract. Cleared when the partner has none, so the previous partner's method does not stay.
+                // A contract has no blanket order and no PaymentRule / PaymentMethod columns (the order callout this
+                // came from set those, and read C_Order_Blanket before it was declared, so this check never ran).
+                // Generate Invoice takes this Payment Method from the contract.
+                if (_CountVA009 && mTab.getField("VA009_PaymentMethod_ID") != null) {
+                    var _PaymentMethod_ID = 0;
+                    var bpdtl = VIS.dataContext.getJSONRecord("MBPartner/GetBPDetails", C_BPartner_ID);
+                    if (bpdtl != null) {
+                        isvendor = Util.getValueOfString(bpdtl["IsVendor"]);
+                        isCustomer = Util.getValueOfString(bpdtl["IsCustomer"]);
+                        if (!isSOTrx) {
+                            if (isvendor == "Y") {
+                                _PaymentMethod_ID = Util.getValueOfInt(bpdtl["VA009_PO_PaymentMethod_ID"]);
                             }
                         }
-                    }
-
-                    if (_PaymentMethod_ID == 0) {
-                        var C_Order_Blanket = Util.getValueOfInt(mTab.getValue("C_Order_Blanket"))
-                        if (C_Order_Blanket > 0) {
-                            var paramString = _CountVA009.toString() + "," + C_Order_Blanket.toString();
-                            dr = VIS.dataContext.getJSONRecord("MOrder/GetPaymentMethod", paramString);
-                            if (dr != null) {
-                                var paymthd_id = Util.getValueOfInt(dr["VA009_PaymentMethod_ID"]);
-                                if (paymthd_id > 0) {
-                                    mTab.setValue("VA009_PaymentMethod_ID", paymthd_id);
-                                    var PaymentBasetype = Util.getValueOfString(dr["VA009_PaymentBaseType"]);
-                                    if (PaymentBasetype != "W" && PaymentBasetype != null) {
-                                        // if (PaymentBasetype != null) {
-                                        mTab.setValue("PaymentMethod", PaymentBasetype);
-                                        if (isvendor == 'N')
-                                            mTab.setValue("PaymentRule", PaymentBasetype);
-                                        else
-                                            mTab.setValue("PaymentRulePO", PaymentBasetype);
-                                    }
-                                }
-                            }
+                        else if (isCustomer == "Y") {
+                            _PaymentMethod_ID = Util.getValueOfInt(bpdtl["VA009_PaymentMethod_ID"]);
                         }
                     }
-                    else {
-                        if (_PaymentMethod_ID == 0)
-                            mTab.setValue("VA009_PaymentMethod_ID", null);
-                        else {
-                            mTab.setValue("VA009_PaymentMethod_ID", _PaymentMethod_ID);
-
-                            //PaymentBasetype = Util.getValueOfString(dr["VA009_PaymentBaseType"]);
-                            if (PaymentBasetype != "W" && PaymentBasetype != null) {
-                                //if (PaymentBasetype != null) {
-                                mTab.setValue("PaymentMethod", PaymentBasetype);
-                                if (isvendor == 'N')
-                                    mTab.setValue("PaymentRule", PaymentBasetype);
-                                else
-                                    mTab.setValue("PaymentRulePO", PaymentBasetype);
-                            }
-                            else {
-                                mTab.setValue("PaymentMethod", "T");
-                                if (isvendor == 'N')
-                                    mTab.setValue("PaymentRule", "T");
-                                else
-                                    mTab.setValue("PaymentRulePO", "T");
-                            }
-                        }
-                    }
+                    mTab.setValue("VA009_PaymentMethod_ID", _PaymentMethod_ID > 0 ? _PaymentMethod_ID : null);
                 }
 
                 var contID = Util.getValueOfInt(dr["AD_User_ID"]);

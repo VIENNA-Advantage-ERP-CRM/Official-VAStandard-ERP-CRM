@@ -312,20 +312,23 @@ namespace ViennaAdvantageServer.Process
                         inv.SetC_Order_ID(cont.GetC_Order_ID());
                     }
                     // JID_0872: System has To pick the Payment Method defined with the Business Partner against whom the Invoice is getting generated.
+                    // Payment Method of the contract (from the sales order, kept on renewal) comes first; the business
+                    // partner's only when the contract has none.
                     if (Env.IsModuleInstalled("VA009_"))
                     {
-                        // When ContractType is Accounts Receivable
-                        // If Contract type not found consider as AR Invoice by default Done by Rakesh 21/May/2021 suggested by Kanika
-                        if (bp.GetVA009_PaymentMethod_ID() > 0 && (string.IsNullOrEmpty(cont.GetContractType()) || cont.GetContractType().Equals(X_C_Contract.CONTRACTTYPE_AccountsReceivable)))
+                        int paymentMethodId = GetPaymentMethod();
+                        if (paymentMethodId > 0)
                         {
-                            inv.SetVA009_PaymentMethod_ID(bp.GetVA009_PaymentMethod_ID());
-                            inv.SetIsSOTrx(true);
-                        }
-                        else if (bp.GetVA009_PO_PaymentMethod_ID() > 0 && (cont.GetContractType().Equals(X_C_Contract.CONTRACTTYPE_AccountsPayable)))
-                        {
-                            // When ContractType is Accounts Payable
-                            inv.SetVA009_PaymentMethod_ID(bp.GetVA009_PO_PaymentMethod_ID());
-                            inv.SetIsSOTrx(false);
+                            inv.SetVA009_PaymentMethod_ID(paymentMethodId);
+                            // If Contract type not found consider as AR Invoice by default Done by Rakesh 21/May/2021 suggested by Kanika
+                            if (IsReceivable())
+                            {
+                                inv.SetIsSOTrx(true);
+                            }
+                            else if (IsPayable())
+                            {
+                                inv.SetIsSOTrx(false);
+                            }
                         }
                     }
                     // Get count contract schedule of invoice
@@ -503,13 +506,8 @@ namespace ViennaAdvantageServer.Process
             // JID_0872: System has To pick the Payment Method defined with the Business Partner against whom the Invoice is getting generated.
             if (Env.IsModuleInstalled("VA009_"))
             {
-                // When ContractType is Accounts Receivable
-                // If Contract type not found consider as AR Invoice by default Done by Rakesh 21/May/2021 suggested by Kanika
-                if (bp.GetVA009_PaymentMethod_ID() > 0 && (string.IsNullOrEmpty(cont.GetContractType()) || cont.GetContractType().Equals(X_C_Contract.CONTRACTTYPE_AccountsReceivable)))
-                {
-                    result = true;
-                }
-                else if (bp.GetVA009_PO_PaymentMethod_ID() > 0 && (cont.GetContractType().Equals(X_C_Contract.CONTRACTTYPE_AccountsPayable)))
+                // Payment Method on the contract, else the business partner's for the contract type
+                if (GetPaymentMethod() > 0)
                 {
                     result = true;
                 }
@@ -522,6 +520,51 @@ namespace ViennaAdvantageServer.Process
             }
             return result;
         }
+
+        /// <summary>
+        /// Payment Method for the invoice of the current contract: the contract's own (copied from the sales order and
+        /// kept on renewal) when set; otherwise, as before, the business partner's - the sales payment method for an
+        /// Accounts Receivable contract (or no contract type), the purchase payment method for Accounts Payable.
+        /// </summary>
+        /// <returns>VA009_PaymentMethod_ID, 0 when none is found</returns>
+        private int GetPaymentMethod()
+        {
+            // by column name (X_C_Contract has no accessor); skipped where C_Contract has no VA009_PaymentMethod_ID column
+            int contractMethodId = cont.Get_ColumnIndex("VA009_PaymentMethod_ID") >= 0
+                ? Util.GetValueOfInt(cont.Get_Value("VA009_PaymentMethod_ID")) : 0;
+            if (contractMethodId > 0)
+            {
+                return contractMethodId;
+            }
+            if (IsReceivable())
+            {
+                return bp.GetVA009_PaymentMethod_ID();
+            }
+            if (IsPayable())
+            {
+                return bp.GetVA009_PO_PaymentMethod_ID();
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// Accounts Receivable contract; a contract without contract type counts as receivable (Rakesh 21/May/2021)
+        /// </summary>
+        /// <returns>true, when the invoice is a sales invoice</returns>
+        private bool IsReceivable()
+        {
+            return string.IsNullOrEmpty(cont.GetContractType()) || cont.GetContractType().Equals(X_C_Contract.CONTRACTTYPE_AccountsReceivable);
+        }
+
+        /// <summary>
+        /// Accounts Payable contract
+        /// </summary>
+        /// <returns>true, when the invoice is a purchase invoice</returns>
+        private bool IsPayable()
+        {
+            return X_C_Contract.CONTRACTTYPE_AccountsPayable.Equals(cont.GetContractType());
+        }
+
         /// <summary>
         /// Complete the Invoice Payment when call this function to complete the record
         /// </summary>
