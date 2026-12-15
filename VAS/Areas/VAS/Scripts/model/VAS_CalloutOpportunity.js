@@ -8,6 +8,24 @@
         VIS.CalloutEngine.call(this, "VAS.CalloutVASOpportunity");//must call
     };
     VIS.Utility.inheritPrototype(CalloutVASOpportunity, VIS.CalloutEngine); //inherit prototype
+
+    /**
+     * Fill the line Description from the product (VAS_GetProductDescription callout) when ProductInfo returns a
+     * message. The callout engine stops the chain of the M_Product_ID column at the first message, so the
+     * VAS_GetProductDescription callout bound after ProductInfo does not run then and the Description stayed empty
+     * for a product without a price. On success the chain runs it, so it is not called twice.
+     * @param {any} ctx
+     * @param {any} windowNo
+     * @param {any} mTab
+     * @param {any} mField
+     * @param {any} value  selected M_Product_ID
+     * @param {any} oldValue
+     */
+    function SetProductDescription(ctx, windowNo, mTab, mField, value, oldValue) {
+        if (VAS.Model && VAS.Model.VAS_GetProductDescription) {
+            new VAS.Model.VAS_GetProductDescription().GetProductDescription(ctx, windowNo, mTab, mField, value, oldValue);
+        }
+    };
     /**
      * To set Product info without C_ProjectTask_ID, C_ProjectPhase_ID for VAS_opportunity window.
      * @param {any} ctx
@@ -93,6 +111,7 @@
                 discount = ((PriceList - PriceStd) * 100) / PriceList;
                 if (isNaN(discount)) {
                     this.setCalloutActive(false);
+                    SetProductDescription(ctx, windowNo, mTab, mField, value, oldValue);
                     return VIS.Msg.getMsg("PriceNotDefined");
                 }
                 // No list price (division by 0 gives +/-Infinity): there is no discount to show.
@@ -102,6 +121,7 @@
             }
             catch (err) {
                 this.setCalloutActive(false);
+                SetProductDescription(ctx, windowNo, mTab, mField, value, oldValue);
                 return "PriceListNotSelected";
             }
 

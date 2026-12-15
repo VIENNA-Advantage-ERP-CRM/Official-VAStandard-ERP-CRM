@@ -40,9 +40,16 @@
 
         // Synchronous lookup, same as the other VAS callouts: the description must be on the line
         // before the user moves on. The server applies MRole access on M_Product.
-        var description = VIS.dataContext.getJSONRecord("MProduct/GetProductDescription", productID.toString());
+        var description = Util.getValueOfString(VIS.dataContext.getJSONRecord("MProduct/GetProductDescription", productID.toString()));
 
-        mTab.setValue("Description", Util.getValueOfString(description));
+        // M_Product.Description holds 500 characters, the line's Description 255: cut to the field length,
+        // otherwise the line cannot be saved.
+        var descField = mTab.getField("Description");
+        var maxLength = descField != null ? Util.getValueOfInt(descField.getFieldLength()) : 0;
+        if (maxLength > 0 && description.length > maxLength) {
+            description = description.substring(0, maxLength);
+        }
+        mTab.setValue("Description", description);
 
         ctx = windowNo = mTab = mField = value = oldValue = null;
         return "";
