@@ -1379,8 +1379,6 @@
                 return (ma && ma.Name && mb && mb.Name) ? ma.Name + " / " + mb.Name : lbl(key, fb);
             };
             switch (id) {
-                // VAI154: Line No head = field name of VAS_LineNo (language of the user) from the column metadata; no text of our own
-                case "lineno":        return (colMeta("VAS_LineNo") && colMeta("VAS_LineNo").Name) ? colMeta("VAS_LineNo").Name : "";
                 case "productcharge": return both("M_Product_ID", "C_Charge_ID", "VAS_218_Product", "Product / Charge");
                 case "description":   return fieldName("Description", "VAS_218_Desc", "Description");
                 case "qtyuom":        return both("PlannedQty", "C_UOM_ID", "VAS_218_PlannedQtyUOM", "Qty / UOM");
@@ -1404,8 +1402,6 @@
                 }
                 updateToolbarState();
             });
-            // VAI154: Line No column head, right after the selection check box
-            $row.append('<div class="vas-ol-cell vas-ol-cell--right" role="columnheader">' + esc(headerText("lineno")) + '</div>');
             $row.append('<div class="vas-ol-cell" role="columnheader">' + esc(headerText("productcharge")) + '</div>');
             $row.append('<div class="vas-ol-cell" role="columnheader">' + esc(headerText("description")) + '</div>');
             $row.append('<div class="vas-ol-cell vas-ol-cell--right" role="columnheader">' + esc(headerText("qtyuom")) + '</div>');
@@ -2350,21 +2346,6 @@
         }
 
         /**
-         * VAI154: Line No cell, as the window has it. A new line is numbered by the panel (highest number + 10) and
-         * only shown; the number of a saved line (VAS_OppLines_ID > 0) can be changed by clicking the cell (integer,
-         * digits only; empty or 0 keeps the old number). The change marks the line dirty (fieldSet).
-         * @param {object} line
-         * @param {number} idx
-         * @returns {jQuery}
-         */
-        function renderLineNoCell(line, idx) {
-            // VAI154: Line No is the number the window holds - shown, not edited
-            var cell = $('<div class="vas-ol-cell vas-ol-cell--right" role="cell"></div>');
-            cell.append('<span class="vas-ol-lineno">' + esc(line.values.Line || "") + '</span>');
-            return cell;
-        }
-
-        /**
          * Builds the Description cell.
          * @param {object} line
          * @param {number} idx
@@ -2650,9 +2631,6 @@
                 updateToolbarState();
             });
 
-            // VAI154: Line No cell, right after the selection check box
-            $row.append(renderLineNoCell(line, idx));
-
             // Col 2 – Product / Charge
             $row.append(renderPrimaryCell(line, idx));
 
@@ -2927,7 +2905,7 @@
                     // "Show All (include zero and (-ve) qty)" box ticked (VAI154).
                     IsSOTrx: true,
                     newAttribute: false,
-                    showAll: true,   // VAI154: "Show All (include zero and (-ve) qty)" is ticked by default
+                    showAll: false,   // VAI154: "Show All (include zero and (-ve) qty)" starts unticked
                     // "Code" column: Lot No for a lot-controlled set, Serial No for a
                     // serial-controlled one, else the instance id - and translated captions.
                     codeByControl: true,

@@ -118,6 +118,9 @@
  *                        are unsaved - its state was never applied, so it stayed greyed out.
  *   VAS163   2026-12-08  Additional Info: the Blanket Order Line lookup is a plain input in the
  *                        field (no wrapper), so a picked value no longer lies over the caption.
+ *   VAS163   2026-12-15  Line-number column removed from the lines grid (Sales Order and Sales
+ *                        Quotation). A voided document shows Sub Total, Tax and Grand Total as 0
+ *                        (its C_OrderTax rows keep the old tax after the void).
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -1111,7 +1114,7 @@
                 else for (var i = 0; i < lines.length; i++) lines[i]._sel = true;
                 render();
             });
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="Line" data-msg="">' + esc(headName("Line", "")) + "</div>");
+            // VAS163 2026-12-15: no line-number column (Sales Order and Sales Quotation).
             $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="M_Product_ID,C_Charge_ID" data-msg="VAS_107_ProductCharge">' + esc(headName("M_Product_ID,C_Charge_ID", "VAS_107_ProductCharge")) + "</div>");
             $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="Description" data-msg="VAS_107_Description">' + esc(headName("Description", "VAS_107_Description")) + "</div>");
             $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="QtyEntered,C_UOM_ID" data-msg="VAS_107_QtyUom">' + esc(headName("QtyEntered,C_UOM_ID", "VAS_107_QtyUom")) + "</div>");
@@ -1235,7 +1238,6 @@
                 var name = (d.ProductValue ? d.ProductValue + " · " : "") + (d.Name || "");
                 $deletedBody.append('<div class="vas-so304-row vas-so304-row--deleted" role="row">' +
                     cell("") +
-                    cell("") +
                     cell(text(name) + '<span class="vas-so304-deltag">' + esc(lbl("Deleted")) + '</span>' +
                         '<span class="vas-so304-deldate">' + esc(lbl("Updated") + ": " + changed(d.ChangedOn)) + '</span>') +
                     cell(text(d.Description || "")) +
@@ -1295,6 +1297,17 @@
 
         function renderTotals() {
             $totalsRow.empty();
+            // VAS163 2026-12-15: a voided order (or quotation) is worth nothing. Voiding zeroes the
+            // line amounts and the header totals, but its C_OrderTax rows keep their TaxAmt, so
+            // the breakdown below showed the old tax (and a Grand Total of that tax) on a voided
+            // document. Sub Total, Tax and Grand Total are shown as 0 instead.
+            if (docStatusNow() === "VO") {
+                var fmtV = function (n) { return VAS.formatAmountByBrowser(+n || 0, (parent && parent.CurISO) || "", precision(), { symbol: (parent && parent.CurSymbol) || "" }); };
+                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtV(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmtV(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmtV(0), true));
+                return;
+            }
             // Primary path: server-computed breakdown from C_OrderTax covers ALL saved lines
             // across all pages. refreshSummary() populates taxSummary after each load/save/delete.
             if (taxSummary && taxSummary.length) {
@@ -1830,8 +1843,7 @@
                 renderHeaderButtons();
             });
 
-            // VAI154: the line number as the window holds it, read only
-            $row.append($('<div class="vas-so304-cell vas-so304-cell--right" role="cell"></div>').text(v.Line || ""));
+            // VAS163 2026-12-15: the line-number cell is removed (the Line value is still kept and saved).
             $row.append(renderPrimaryCell(line));
             $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_107_AddDescription", "Add description…"), { maxLength: colFieldLength("Description") }));
             $row.append(renderQtyUomCell(line));
