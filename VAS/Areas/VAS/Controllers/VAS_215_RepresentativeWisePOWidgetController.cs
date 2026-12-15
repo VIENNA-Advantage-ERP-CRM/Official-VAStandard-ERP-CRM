@@ -12,6 +12,7 @@
  *                     now divides the representative's COMPLETED PO value by the month's COMPLETED
  *                     PO value (DocStatus CO only - Closed POs are not counted). Drafted and in-process POs no
  *                     longer inflate it. PO value / POs raised cards are unchanged.
+ *   VAS163 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -24,6 +25,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -68,7 +70,7 @@ namespace VIS.Controllers
                     SELECT
                         o.C_Order_ID,
                         o.SalesRep_ID AS representative_id,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         o.DateOrdered,
                         o.DatePromised,
                         -- OrderCompletionDatetime is a POS-shift field, NULL for ordinary vendor POs, so the
@@ -92,7 +94,7 @@ namespace VIS.Controllers
                       AND o.DocStatus NOT IN ('VO', 'RE')
                       AND o.DateOrdered >= @MonthStart
                       AND o.DateOrdered < @MonthEnd
-                    ORDER BY rep.Name, o.DateOrdered, o.C_Order_ID";
+                    ORDER BY " + VAS_UserNameSql.FullName("rep") + @", o.DateOrdered, o.C_Order_ID";
 
                 SqlParameter[] parameters = new SqlParameter[]
                 {
@@ -273,7 +275,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        rep.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS SalesRepName,
                         COALESCE(o.TotalLines, 0) AS PoValueDoc, -- Sub total (excl. taxes) per specification
                         (SELECT COUNT(ol.C_OrderLine_ID) FROM C_OrderLine ol WHERE ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y') AS LineCount,
                         (SELECT SUM(COALESCE(ol.QtyOrdered, 0)) FROM C_OrderLine ol LEFT JOIN M_Product prd ON prd.M_Product_ID = ol.M_Product_ID WHERE ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y' AND prd.ProductType = 'I') AS OrderedQty,

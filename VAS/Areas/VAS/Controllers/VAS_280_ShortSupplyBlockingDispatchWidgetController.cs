@@ -4,6 +4,7 @@
  * chronological  : Development
  * Created Date   : 2026-09-14
  * Created by     : VAI052
+ * VAS163         : 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ******************************************************/
 
 using Newtonsoft.Json;
@@ -18,6 +19,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -550,7 +552,7 @@ namespace VAS.Controllers
                     po.Qty_Delivered AS Qty_Delivered,
                     COALESCE(bp.Name, N'') AS Customer_Name,
                     COALESCE(wh.Name, N'') AS Warehouse_Name,
-                    COALESCE(rep.Name, N'') AS Representative_Name,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                     cur.CurSymbol AS Currency_Symbol,
                     cur.ISO_Code AS Currency_Code,
                     cur.StdPrecision AS Currency_Precision,

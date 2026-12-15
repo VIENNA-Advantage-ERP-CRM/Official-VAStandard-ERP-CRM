@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -33,6 +34,7 @@ namespace VAS.Controllers
     ///               physical table of each CTE (R_Request, then C_BPartner).
     /// Chronological development:
     ///   VAI052      2026-07-21 Created
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_127_OpenTicketsListWidgetController : Controller
     {
@@ -260,7 +262,7 @@ namespace VAS.Controllers
                            CASE WHEN " + InClause("bp.C_BP_Group_ID", KeyClientGroupIds) + @" THEN 1 ELSE 0 END AS Is_Key,
                            t.Open_Ticket_Count AS Open_Ticket_Count,
                            t.Highest_Priority AS Highest_Priority,
-                           COALESCE(owner.Name, N'') AS Owner_Name
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name
                     FROM C_BPartner bp
                     INNER JOIN TicketByCustomer t ON (t.C_BPartner_ID=bp.C_BPartner_ID)
                     LEFT OUTER JOIN C_BP_Group grp ON (grp.C_BP_Group_ID=bp.C_BP_Group_ID AND grp.AD_Client_ID=bp.AD_Client_ID AND grp.IsActive = 'Y')
@@ -278,7 +280,7 @@ namespace VAS.Controllers
                           UPPER(COALESCE(bp.Name, N'')) LIKE @Search
                           OR UPPER(COALESCE(bp.Value, N'')) LIKE @Search
                           OR UPPER(COALESCE(grp.Name, N'')) LIKE @Search
-                          OR UPPER(COALESCE(owner.Name, N'')) LIKE @Search
+                          OR UPPER(" + VAS_UserNameSql.FullName("owner") + @") LIKE @Search
                       )";
                 }
                 rankedCustomerSql = MRole.GetDefault(ctx).AddAccessSQL(rankedCustomerSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);

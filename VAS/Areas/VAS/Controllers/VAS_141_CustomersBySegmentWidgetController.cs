@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -42,6 +43,7 @@ namespace VAS.Controllers
     ///                          occurrence is bound in SQL order (ORA-01008)
     ///   VAI052      2026-11-25 Customer value shows ActualLifeTimeValue first (Potential only when the
     ///                          actual is zero); the old COALESCE(Potential, Actual) always gave 0.00
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_141_CustomersBySegmentWidgetController : Controller
     {
@@ -264,7 +266,7 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            COALESCE(bp.EMail, N'') AS Email,
                            COALESCE(bp.Phone, N'') AS Phone,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
                            " + ValueExpr + @" AS Customer_Value
                     FROM C_BPartner bp
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')
@@ -376,7 +378,7 @@ namespace VAS.Controllers
                            bp.Value AS Search_Key,
                            bp.Name AS Customer_Name,
                            COALESCE(bp.EMail, N'') AS Email,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           " + VAS_UserNameSql.FullName("owner") + @" AS Owner_Name,
                            " + ValueExpr + @" AS Customer_Value
                     FROM C_BPartner bp
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')

@@ -7,6 +7,7 @@
  *                  due within 7 days, and nearest promised orders.
  * Chronological Development:
  *   2026-08-17   : Created
+ *   VAS163 2026-12-14 : Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -21,6 +22,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -150,7 +152,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID AS org_id,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         c.CurSymbol AS doc_cur_symbol,
                         c.ISO_Code AS doc_cur_iso,
                         c.StdPrecision AS doc_cur_precision,
@@ -430,7 +432,7 @@ namespace VIS.Controllers
                         " + PO_VALUE_EXCL_TAX_SQL + @" AS GrandTotal,
                         bp.Name AS VendorName,
                         w.Name AS WarehouseName,
-                        rep.Name AS RepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS RepName,
                         cur.CurSymbol,
                         cur.ISO_Code,
                         COALESCE(cur.StdPrecision, 2) AS StdPrecision

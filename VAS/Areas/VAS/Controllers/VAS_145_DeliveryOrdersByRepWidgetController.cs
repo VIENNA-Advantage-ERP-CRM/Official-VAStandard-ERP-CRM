@@ -8,6 +8,7 @@ using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -39,6 +40,7 @@ namespace VAS.Controllers
     ///                          (SO price per product UOM) in the base currency, one currency per pop-up.
     ///   VAS163      2026-12-02 Sr 110 pop-up value in the SO (price list) currency; Sr 77 footer total = sum of
     ///                          the per-DO base-currency values.
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     public class VAS_145_DeliveryOrdersByRepWidgetController : Controller
     {
@@ -76,7 +78,7 @@ namespace VAS.Controllers
             // VO = Voided, RE = Reversed, everything else = In Progress (CO+CL / VO+RE were grouped before).
             string rawSql = @"
                 SELECT io.SalesRep_ID AS Representative_ID,
-                       rep.Name AS Representative_Name,
+                       " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                        SUM(CASE
                                WHEN io.DocStatus IN ('DR','CO','CL','VO','RE') THEN 0
                                ELSE 1
@@ -108,7 +110,7 @@ namespace VAS.Controllers
             );
 
             rawSql += @"
-                GROUP BY io.SalesRep_ID, rep.Name
+                GROUP BY io.SalesRep_ID, " + VAS_UserNameSql.FullName("rep") + @"
                 ORDER BY Total_Count DESC, Representative_Name ASC";
 
             List<object> items = new List<object>();
@@ -241,7 +243,7 @@ namespace VAS.Controllers
             // The representative name for the modal title (same strict source:
             // the id IS M_InOut.SalesRep_ID, resolved through AD_User).
             string representativeName = Util.GetValueOfString(DB.ExecuteScalar(
-                @"SELECT Name FROM AD_User WHERE AD_User_ID=@Rep_ID",
+                "SELECT " + VAS_UserNameSql.FullName("u") + " FROM AD_User u WHERE u.AD_User_ID=@Rep_ID",
                 new SqlParameter[] { new SqlParameter("@Rep_ID", representativeId) }, null));
 
             // VAS163 2026-11-30: Sr 77 every value is in the base currency (accounting schema 1); the session

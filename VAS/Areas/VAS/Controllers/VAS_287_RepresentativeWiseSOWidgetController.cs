@@ -18,6 +18,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -74,6 +75,7 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI052      2026-09-15 Created
     ///   VAS163      2026-12-09 SO value / line amounts use the Sales Order window's Sub Total rule
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_287_RepresentativeWiseSOWidgetController : Controller
@@ -306,12 +308,12 @@ namespace VAS.Controllers
                 WITH base_orders AS (" + baseOrdersSql + @")
                 SELECT
                     bo.Sales_Rep_Id AS Rep_Id,
-                    u.Name AS Rep_Name,
+                    " + VAS_UserNameSql.FullName("u") + @" AS Rep_Name,
                     SUM(COALESCE(bo.Base_Order_Value, 0)) AS Order_Value,
                     COUNT(*) AS Order_Count
                   FROM base_orders bo
                   INNER JOIN AD_User u ON ( u.AD_User_ID = bo.Sales_Rep_Id )
-                 GROUP BY bo.Sales_Rep_Id, u.Name
+                 GROUP BY bo.Sales_Rep_Id, " + VAS_UserNameSql.FullName("u") + @"
                  ORDER BY SUM(COALESCE(bo.Base_Order_Value, 0)) DESC
                  OFFSET 0 ROWS FETCH NEXT @Top_Count ROWS ONLY";
 
@@ -613,7 +615,7 @@ namespace VAS.Controllers
                     bo.Doc_Status_Code AS Doc_Status_Code,
                     COALESCE(bp.Name, N'') AS Customer_Name,
                     COALESCE(wh.Name, N'') AS Warehouse_Name,
-                    COALESCE(rep.Name, N'') AS Representative_Name,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                     COALESCE(ls.Qty_Ordered, 0) AS Qty_Ordered,
                     COALESCE(ls.Qty_Delivered, 0) AS Qty_Delivered,
                     COUNT(1) OVER () AS Total_Rows
