@@ -35,6 +35,7 @@
  *  7 | No contact                  | VAS_122_NoContact
  *  8 | more                        | VAS_122_MoreContacts
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -204,6 +205,20 @@
             return meta;
         }
 
+        /* Message key(s) behind contactMeta(item); '' when it is contact names only. */
+        function contactMetaKey(item) {
+            var contacts = (item.contacts || []).filter(function (name) { return name; });
+            if (!contacts.length) { return 'VAS_122_NoContact'; }
+            return Number(item.contactCount || 0) - contacts.length > 0 ? 'VAS_122_MoreContacts' : '';
+        }
+
+        /* Message key behind valueModeLabel(mode). */
+        function valueModeKey(mode) {
+            if (mode === 'arr') { return 'VAS_122_CombinedARR'; }
+            if (mode === 'count_only') { return 'VAS_122_ActiveCustomers'; }
+            return 'VAS_122_CombinedLifetimeValue';
+        }
+
         function valueModeLabel(mode) {
             if (mode === 'arr') { return label('VAS_122_CombinedARR', 'Combined ARR'); }
             if (mode === 'count_only') { return label('VAS_122_ActiveCustomers', 'Active customers'); }
@@ -213,7 +228,7 @@
         function loadKpi() {
             // Layout-stable skeleton; never briefly render zero (spec §Loading).
             $value.text('—').removeAttr('title');
-            $meta.text('…');
+            $meta.text('…').removeAttr('data-msgkey');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_122_TotalCustomersWidget/GetTotalCustomers',
@@ -236,7 +251,7 @@
 
             if (mode === 'count_only') {
                 // Count-only mode: the meta is a plain descriptor, no amount.
-                $meta.text(valueModeLabel(mode)).removeAttr('title');
+                $meta.text(valueModeLabel(mode)).attr('data-msgkey', valueModeKey(mode)).removeAttr('title');
                 return;
             }
 
@@ -244,14 +259,14 @@
             var full = formatFullAmount(data.total_customer_value, data.currency_symbol, data.currency_iso, data.std_precision);
             var subLabel = valueModeLabel(mode);
 
-            $meta.text(compact + ' ' + subLabel).attr('title', full + ' ' + subLabel);
+            $meta.text(compact + ' ' + subLabel).attr('title', full + ' ' + subLabel).attr('data-msgkey', valueModeKey(mode));
         }
 
         // Error state - keep the tile + label, show a dash, do not break the
         // dashboard, never substitute demo values (spec §Error).
         function showError() {
             $value.text('—').removeAttr('title');
-            $meta.text(label('VAS_122_UnableToLoad', 'Unable to load customer total')).removeAttr('title');
+            $meta.text(label('VAS_122_UnableToLoad', 'Unable to load customer total')).attr('data-msgkey', 'VAS_122_UnableToLoad').removeAttr('title');
         }
 
         // Resolve the window hosting this widget so the framework navigates the
@@ -295,6 +310,7 @@
         function createDrill() {
             drill = VAS.KpiDrill({
                 title: label('VAS_122_DrillTitle', 'Customers'),
+                titleMsgKey: 'VAS_122_DrillTitle',
                 endpoint: 'VAS_122_TotalCustomersWidget/GetCustomers',
                 pageSize: 7,
                 mapData: function (data) {
@@ -305,7 +321,7 @@
                     };
                 },
                 mapRow: function (item, cur, h) {
-                    return { bpId: item.customerId, title: item.customerName, meta: contactMeta(item), valueText: h.formatMoney(item.customerValue, cur), valueTitle: h.fullMoney(item.customerValue, cur) };
+                    return { bpId: item.customerId, title: item.customerName, meta: contactMeta(item), metaMsgKey: contactMetaKey(item), valueText: h.formatMoney(item.customerValue, cur), valueTitle: h.fullMoney(item.customerValue, cur) };
                 },
                 navigate: zoomToCustomer
             });
@@ -323,7 +339,7 @@
                 '</div>'
             );
 
-            $card.find('.vas122-label').text(label('VAS_122_TotalCustomers', 'Total Customers'));
+            $card.find('.vas122-label').text(label('VAS_122_TotalCustomers', 'Total Customers')).attr('data-msgkey', 'VAS_122_TotalCustomers');
             $value = $card.find('.vas122-value');
             $meta = $card.find('.vas122-meta');
             $root.append($card);

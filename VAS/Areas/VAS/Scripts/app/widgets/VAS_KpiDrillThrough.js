@@ -34,6 +34,9 @@
  *               in customers keeps its one-argument navigate untouched.
  *             - a row with no positive navId is rendered as inert markup rather than a
  *               button, so the affordance always matches what the row can do.
+ *
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text; optional
+ *           opts.titleMsgKey and mapRow metaMsgKey carry the caller's keys.
  */
 ; VAS = window.VAS || {};
 
@@ -43,6 +46,14 @@
 
     function label(key, fallback) {
         return VIS.Msg.getMsg(key);
+    }
+    /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+    function msgKeyAttr() {
+        var keys = [];
+        for (var i = 0; i < arguments.length; i++) {
+            if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+        }
+        return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
     }
     function escapeHtml(value) {
         if (value == null) { return ''; }
@@ -130,13 +141,13 @@
 
         function build() {
             $modal = $(
-                '<div class="MPC-kpidrill" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(opts.title || '') + '">' +
+                '<div class="MPC-kpidrill" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(opts.title || '') + '"' + msgKeyAttr(opts.titleMsgKey) + '>' +
                     '<div class="MPC-kpidrill-scrim"></div>' +
                     '<section class="MPC-kpidrill-panel">' +
                         '<header class="MPC-kpidrill-head">' +
-                            '<h2 class="MPC-kpidrill-title">' + escapeHtml(opts.title || '') + '</h2>' +
+                            '<h2 class="MPC-kpidrill-title"' + msgKeyAttr(opts.titleMsgKey) + '>' + escapeHtml(opts.title || '') + '</h2>' +
                             '<div class="MPC-kpidrill-head-r"><span class="MPC-kpidrill-count"></span>' +
-                                '<button type="button" class="MPC-kpidrill-close" data-drill-close aria-label="' + escapeHtml(label('VAS_KpiDrill_Close', 'Close')) + '">' + icon('close') + '</button></div>' +
+                                '<button type="button" class="MPC-kpidrill-close" data-drill-close data-msgkey="VAS_KpiDrill_Close" aria-label="' + escapeHtml(label('VAS_KpiDrill_Close', 'Close')) + '">' + icon('close') + '</button></div>' +
                         '</header>' +
                         '<div class="MPC-kpidrill-body"></div>' +
                         '<footer class="MPC-kpidrill-foot"><div class="MPC-kpidrill-pager"></div></footer>' +
@@ -159,7 +170,7 @@
 
         function load() {
             var mySeq = ++seq;
-            $body.html('<div class="MPC-kpidrill-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $body.html('<div class="MPC-kpidrill-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $pager.empty();
             var data = { offset: offset, limit: pageSize };
             if (opts.extraParams) { for (var k in opts.extraParams) { if (opts.extraParams.hasOwnProperty(k)) { data[k] = opts.extraParams[k]; } } }
@@ -181,13 +192,13 @@
         }
 
         function renderError() {
-            $body.html('<div class="MPC-kpidrill-state">' + escapeHtml(label('VAS_KpiDrill_Error', 'Unable to load.')) + '</div>');
+            $body.html('<div class="MPC-kpidrill-state" data-msgkey="VAS_KpiDrill_Error">' + escapeHtml(label('VAS_KpiDrill_Error', 'Unable to load.')) + '</div>');
             $pager.empty();
         }
 
         function renderRows(items) {
             if (!items.length) {
-                $body.html('<div class="MPC-kpidrill-state">' + escapeHtml(label('VAS_KpiDrill_Empty', 'Nothing here right now.')) + '</div>');
+                $body.html('<div class="MPC-kpidrill-state" data-msgkey="VAS_KpiDrill_Empty">' + escapeHtml(label('VAS_KpiDrill_Empty', 'Nothing here right now.')) + '</div>');
                 $pager.empty();
                 return;
             }
@@ -210,7 +221,7 @@
                     '<span class="MPC-kpidrill-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                     '<span class="MPC-kpidrill-main">' +
                         '<span class="MPC-kpidrill-rtitle" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                        (r.meta ? '<span class="MPC-kpidrill-rmeta" title="' + escapeHtml(r.meta) + '">' + escapeHtml(r.meta) + '</span>' : '') +
+                        (r.meta ? '<span class="MPC-kpidrill-rmeta" title="' + escapeHtml(r.meta) + '"' + msgKeyAttr(r.metaMsgKey) + '>' + escapeHtml(r.meta) + '</span>' : '') +
                     '</span>' +
                     (r.valueText ? '<span class="MPC-kpidrill-rval' + toneCls + '"' + (r.valueTitle ? ' title="' + escapeHtml(r.valueTitle) + '"' : '') + '>' + escapeHtml(r.valueText) + '</span>' : '') +
                 '</' + tag + '>';
@@ -226,11 +237,11 @@
             var of = label('VAS_KpiDrill_Of', 'of');
             var helper = label('VAS_KpiDrill_Showing', 'Showing') + ' ' + start + '–' + end + ' ' + of + ' ' + formatCount(total);
             $pager.html(
-                '<span class="MPC-kpidrill-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="MPC-kpidrill-pglabel" data-msgkey="VAS_KpiDrill_Showing, VAS_KpiDrill_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="MPC-kpidrill-pgctl">' +
-                    '<button type="button" class="MPC-kpidrill-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_KpiDrill_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="MPC-kpidrill-pgtext">' + escapeHtml((current + 1) + ' ' + of + ' ' + pages) + '</span>' +
-                    '<button type="button" class="MPC-kpidrill-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_KpiDrill_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="MPC-kpidrill-pgbtn" data-dir="prev" data-msgkey="VAS_KpiDrill_PrevPage" aria-label="' + escapeHtml(label('VAS_KpiDrill_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="MPC-kpidrill-pgtext" data-msgkey="VAS_KpiDrill_Of">' + escapeHtml((current + 1) + ' ' + of + ' ' + pages) + '</span>' +
+                    '<button type="button" class="MPC-kpidrill-pgbtn" data-dir="next" data-msgkey="VAS_KpiDrill_NextPage" aria-label="' + escapeHtml(label('VAS_KpiDrill_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }

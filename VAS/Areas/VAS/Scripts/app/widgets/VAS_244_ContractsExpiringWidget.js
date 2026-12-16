@@ -97,6 +97,7 @@
  * 51  | {0}–{1} of {2}                        | VAS_244_PagerRange
  * ──────────────────────────────────────────────────────────────────────────
  * Tooltip - 2026-11-18: compact amounts carry the full amount (browser culture, currency precision) as a hover tooltip; no K/M/B literals here.
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -197,6 +198,29 @@
         if (translatedTexts === null) { loadMessages(); }
         var t = translatedTexts[key];
         return (t && t !== key && t.charAt(0) !== '[') ? t : fallback;
+    }
+
+    /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+    function msgKeyAttr() {
+        var keys = [];
+        for (var i = 0; i < arguments.length; i++) {
+            if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+        }
+        return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+    }
+
+    // AD_Message key behind the server's LifecycleStatus text (VAS_241 LifecycleStatusLabel);
+    // DRAFT / CLOSED show the DocStatus list name instead, so they carry no key.
+    var LIFECYCLE_MSG_KEYS = {
+        ACTIVE: 'VAS_241_StatusActive', EXPIRING: 'VAS_241_StatusExpiring', ENDED: 'VAS_241_StatusEnded',
+        CANCELLED: 'VAS_241_StatusCancelled', VOIDED: 'VAS_241_StatusVoided', REVERSED: 'VAS_241_StatusReversed'
+    };
+    function lifecycleKey(code) { return LIFECYCLE_MSG_KEYS[String(code || '').toUpperCase()] || null; }
+
+    // Key of the ContractProcessRunner result text - only its two client-side messages have a known key.
+    function resultMsgKey(message, failedText) {
+        if (message === failedText) { return 'VAS_244_ActionFailed'; }
+        return message === VIS.Msg.getMsg('AccessTableNoView') ? 'AccessTableNoView' : null;
     }
 
     function escapeHtml(value) {
@@ -304,6 +328,7 @@
         if (d < 0) { return label('VAS_244_EndedAgo', 'Ended {n}d ago').replace('{n}', formatCount(-d)); }
         return label('VAS_244_EndsIn', 'in {n}d').replace('{n}', formatCount(d));
     }
+    function endsKey(days) { return Number(days || 0) < 0 ? 'VAS_244_EndedAgo' : 'VAS_244_EndsIn'; }
 
     // Days-to-end pill colour family - mirrors the rest of the dashboard's
     // urgency banding (≤30d red, 31-90d amber, beyond green, past = cold).
@@ -430,12 +455,12 @@
         function createWidget() {
             $card = $(
                 '<button type="button" class="vas244-card">' +
-                    '<span class="vas244-label">' + escapeHtml(label('VAS_244_Title', 'Expiring ≤90 Days')) + ' ' + icon('arrow') + '</span>' +
+                    '<span class="vas244-label" data-msgkey="VAS_244_Title">' + escapeHtml(label('VAS_244_Title', 'Expiring ≤90 Days')) + ' ' + icon('arrow') + '</span>' +
                     '<span class="vas244-valwrap">' +
                         '<span class="vas244-value vas244-skel-value">&nbsp;</span>' +
                         '<span class="vas244-foot">' +
                             '<span class="vas244-sub vas244-skel-sub">&nbsp;</span>' +
-                            '<span class="vas244-tag">' + escapeHtml(label('VAS_244_RenewTag', 'renew')) + '</span>' +
+                            '<span class="vas244-tag" data-msgkey="VAS_244_RenewTag">' + escapeHtml(label('VAS_244_RenewTag', 'renew')) + '</span>' +
                         '</span>' +
                     '</span>' +
                 '</button>'
@@ -448,13 +473,13 @@
 
         function renderLoading() {
             $value.addClass('vas244-skel-value').text(' ');
-            $sub.addClass('vas244-skel-sub').text(' ');
+            $sub.addClass('vas244-skel-sub').text(' ').removeAttr('data-msgkey');
             $card.removeClass('is-error');
         }
 
         function renderError() {
             $value.removeClass('vas244-skel-value').text('—');
-            $sub.removeClass('vas244-skel-sub').text(label('VAS_244_LoadError', "Couldn't load"));
+            $sub.removeClass('vas244-skel-sub').text(label('VAS_244_LoadError', "Couldn't load")).attr('data-msgkey', 'VAS_244_LoadError');
             $card.addClass('is-error');
         }
 
@@ -463,7 +488,7 @@
             $value.removeClass('vas244-skel-value').text(formatCount(data.ExpiringCount));
             $sub.removeClass('vas244-skel-sub').text(
                 formatMoney(data.ExpiringValueBase, data.CurrencyIso, data.CurrencySymbol, data.CurrencyPrecision) +
-                ' ' + label('VAS_244_AtStake', 'at stake · click'))
+                ' ' + label('VAS_244_AtStake', 'at stake · click')).attr('data-msgkey', 'VAS_244_AtStake')
                 .attr('title', fullMoney(data.ExpiringValueBase, data.CurrencyIso, data.CurrencyPrecision) || null);
         }
 
@@ -489,23 +514,23 @@
                     '<div class="vas244-scrim"></div>' +
                     '<section class="vas244-panel">' +
                         '<header class="vas244-phead">' +
-                            '<h2 class="vas244-ptitle">' + escapeHtml(label('VAS_244_ListTitle', 'Contracts Expiring ≤90 Days')) + '</h2>' +
+                            '<h2 class="vas244-ptitle" data-msgkey="VAS_244_ListTitle">' + escapeHtml(label('VAS_244_ListTitle', 'Contracts Expiring ≤90 Days')) + '</h2>' +
                             '<span class="vas244-pcount"></span>' +
-                            '<button type="button" class="vas244-close" data-list-close aria-label="' + escapeHtml(label('VAS_244_Close', 'Close')) + '">' + icon('close') + '</button>' +
+                            '<button type="button" class="vas244-close" data-list-close aria-label="' + escapeHtml(label('VAS_244_Close', 'Close')) + '" data-msgkey="VAS_244_Close">' + icon('close') + '</button>' +
                         '</header>' +
                         '<div class="vas244-colhead">' +
-                            '<span>' + escapeHtml(label('VAS_244_ColContract', 'Contract')) + '</span>' +
-                            '<span class="vas244-col-r">' + escapeHtml(label('VAS_244_ColValue', 'Value')) + '</span>' +
-                            '<span class="vas244-col-r">' + escapeHtml(label('VAS_244_ColEnds', 'Ends')) + '</span>' +
-                            '<span>' + escapeHtml(label('VAS_244_ColRenewal', 'Renewal')) + '</span>' +
-                            '<span class="vas244-col-r">' + escapeHtml(label('VAS_244_ColStatus', 'Status')) + '</span>' +
+                            '<span data-msgkey="VAS_244_ColContract">' + escapeHtml(label('VAS_244_ColContract', 'Contract')) + '</span>' +
+                            '<span class="vas244-col-r" data-msgkey="VAS_244_ColValue">' + escapeHtml(label('VAS_244_ColValue', 'Value')) + '</span>' +
+                            '<span class="vas244-col-r" data-msgkey="VAS_244_ColEnds">' + escapeHtml(label('VAS_244_ColEnds', 'Ends')) + '</span>' +
+                            '<span data-msgkey="VAS_244_ColRenewal">' + escapeHtml(label('VAS_244_ColRenewal', 'Renewal')) + '</span>' +
+                            '<span class="vas244-col-r" data-msgkey="VAS_244_ColStatus">' + escapeHtml(label('VAS_244_ColStatus', 'Status')) + '</span>' +
                         '</div>' +
                         '<div class="vas244-pbody"></div>' +
                         '<footer class="vas244-pfoot">' +
                             '<div class="vas244-pager"></div>' +
                             '<div class="vas244-pfoot-actions">' +
-                                '<button type="button" class="vas244-btn vas244-btn-ghost" data-list-close>' + escapeHtml(label('VAS_244_Close', 'Close')) + '</button>' +
-                                '<button type="button" class="vas244-btn vas244-btn-primary" data-open-browser>' + icon('open') + escapeHtml(label('VAS_244_OpenInBrowser', 'Open in browser')) + '</button>' +
+                                '<button type="button" class="vas244-btn vas244-btn-ghost" data-list-close data-msgkey="VAS_244_Close">' + escapeHtml(label('VAS_244_Close', 'Close')) + '</button>' +
+                                '<button type="button" class="vas244-btn vas244-btn-primary" data-open-browser data-msgkey="VAS_244_OpenInBrowser">' + icon('open') + escapeHtml(label('VAS_244_OpenInBrowser', 'Open in browser')) + '</button>' +
                             '</div>' +
                         '</footer>' +
                     '</section>' +
@@ -539,7 +564,7 @@
 
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas244-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas244-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
 
             $.ajax({
@@ -550,16 +575,16 @@
                     if (seq !== listSeq) { return; }
                     var parsed = parseResponse(response);
                     if (parsed.Error) {
-                        $listBody.html('<div class="vas244-state">' + escapeHtml(label('VAS_244_UnableToLoad', 'Unable to load contracts.')) + '</div>');
+                        $listBody.html('<div class="vas244-state" data-msgkey="VAS_244_UnableToLoad">' + escapeHtml(label('VAS_244_UnableToLoad', 'Unable to load contracts.')) + '</div>');
                         return;
                     }
                     listTotal = Number(parsed.Total || 0);
-                    $listCount.text(formatCount(listTotal) + ' ' + label('VAS_244_ContractsCount', 'contracts'));
+                    $listCount.text(formatCount(listTotal) + ' ' + label('VAS_244_ContractsCount', 'contracts')).attr('data-msgkey', 'VAS_244_ContractsCount');
                     renderList(parsed.Rows || []);
                 },
                 error: function () {
                     if (seq === listSeq) {
-                        $listBody.html('<div class="vas244-state">' + escapeHtml(label('VAS_244_UnableToLoad', 'Unable to load contracts.')) + '</div>');
+                        $listBody.html('<div class="vas244-state" data-msgkey="VAS_244_UnableToLoad">' + escapeHtml(label('VAS_244_UnableToLoad', 'Unable to load contracts.')) + '</div>');
                     }
                 }
             });
@@ -576,15 +601,15 @@
                     '</span>' +
                 '</span>' +
                 '<span class="vas244-row-val vas244-col-r"' + titleAttr(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</span>' +
-                '<span class="vas244-row-ends vas244-col-r">' + escapeHtml(Number(row.DaysToEnd || 0) < 0 ? formatCount(-row.DaysToEnd) + label('VAS_244_DaysAgoSuffix', 'd ago') : formatCount(row.DaysToEnd) + label('VAS_244_DaysSuffix', 'd')) + '</span>' +
+                '<span class="vas244-row-ends vas244-col-r" data-msgkey="' + (Number(row.DaysToEnd || 0) < 0 ? 'VAS_244_DaysAgoSuffix' : 'VAS_244_DaysSuffix') + '">' + escapeHtml(Number(row.DaysToEnd || 0) < 0 ? formatCount(-row.DaysToEnd) + label('VAS_244_DaysAgoSuffix', 'd ago') : formatCount(row.DaysToEnd) + label('VAS_244_DaysSuffix', 'd')) + '</span>' +
                 (row.RenewalType ? '<span class="vas244-renewal ' + renewalClass(row.RenewalTypeCode) + '"><span class="vas244-dot"></span>' + escapeHtml(row.RenewalType) + '</span>' : '<span></span>') +
-                '<span class="vas244-col-r"><span class="vas244-status">' + escapeHtml(label('VAS_244_StatusExpiring', 'Expiring')) + '</span></span>' +
+                '<span class="vas244-col-r"><span class="vas244-status" data-msgkey="VAS_244_StatusExpiring">' + escapeHtml(label('VAS_244_StatusExpiring', 'Expiring')) + '</span></span>' +
             '</div>';
         }
 
         function renderList(rows) {
             if (!rows.length) {
-                $listBody.html('<div class="vas244-state">' + escapeHtml(label('VAS_244_NoContracts', 'No contracts.')) + '</div>');
+                $listBody.html('<div class="vas244-state" data-msgkey="VAS_244_NoContracts">' + escapeHtml(label('VAS_244_NoContracts', 'No contracts.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -598,10 +623,10 @@
                 .replace('{0}', formatCount(start)).replace('{1}', formatCount(end)).replace('{2}', formatCount(listTotal));
 
             $listPager.html(
-                '<span class="vas244-pglabel">' + escapeHtml(rangeText) + '</span>' +
+                '<span class="vas244-pglabel" data-msgkey="VAS_244_PagerRange">' + escapeHtml(rangeText) + '</span>' +
                 '<span class="vas244-pgctl">' +
-                    '<button type="button" class="vas244-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_244_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<button type="button" class="vas244-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_244_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas244-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_244_PrevPage', 'Previous page')) + '" data-msgkey="VAS_244_PrevPage" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<button type="button" class="vas244-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_244_NextPage', 'Next page')) + '" data-msgkey="VAS_244_NextPage" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -656,16 +681,16 @@
                     '<div class="vas244-scrim"></div>' +
                     '<section class="vas244-panel">' +
                         '<header class="vas244-mhead">' +
-                            '<h2 class="vas244-mtitle">' + escapeHtml(label('VAS_244_ContractTitle', 'Service Contract')) + '</h2>' +
+                            '<h2 class="vas244-mtitle" data-msgkey="VAS_244_ContractTitle">' + escapeHtml(label('VAS_244_ContractTitle', 'Service Contract')) + '</h2>' +
                             '<span class="vas244-mhead-meta"></span>' +
-                            '<button type="button" class="vas244-mclose" data-detail-close aria-label="' + escapeHtml(label('VAS_244_Close', 'Close')) + '">' + icon('close') + '</button>' +
+                            '<button type="button" class="vas244-mclose" data-detail-close aria-label="' + escapeHtml(label('VAS_244_Close', 'Close')) + '" data-msgkey="VAS_244_Close">' + icon('close') + '</button>' +
                         '</header>' +
                         '<div class="vas244-mbody"></div>' +
                         '<div class="vas244-mmsg" role="status"></div>' +
                         '<footer class="vas244-mfoot">' +
-                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-detail-invoice>' + icon('invoice') + escapeHtml(label('VAS_244_GenerateInvoice', 'Generate invoice')) + '</button>' +
-                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-detail-renew>' + icon('refresh') + escapeHtml(label('VAS_244_Renew', 'Renew')) + '</button>' +
-                            '<button type="button" class="vas244-btn vas244-btn-primary" data-detail-open>' + icon('open') + escapeHtml(label('VAS_244_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-detail-invoice data-msgkey="VAS_244_GenerateInvoice">' + icon('invoice') + escapeHtml(label('VAS_244_GenerateInvoice', 'Generate invoice')) + '</button>' +
+                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-detail-renew data-msgkey="VAS_244_Renew">' + icon('refresh') + escapeHtml(label('VAS_244_Renew', 'Renew')) + '</button>' +
+                            '<button type="button" class="vas244-btn vas244-btn-primary" data-detail-open data-msgkey="VAS_244_OpenRecord">' + icon('open') + escapeHtml(label('VAS_244_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -674,8 +699,8 @@
             $detailMsg = $detail.find('.vas244-mmsg');
             $detail.on('click', '[data-detail-close]', closeDetail);
             $detail.on('click', '[data-detail-open]', function () { zoomToContract(Number($detail.attr('data-cid'))); });
-            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_244_ConfirmRenew', 'Run RenewContract for this contract now?')); });
-            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_244_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?')); });
+            $detail.on('click', '[data-detail-renew]', function () { runContractAction('RenewContract', label('VAS_244_ConfirmRenew', 'Run RenewContract for this contract now?'), 'VAS_244_ConfirmRenew'); });
+            $detail.on('click', '[data-detail-invoice]', function () { runContractAction('GenerateInvoice', label('VAS_244_ConfirmGenerateInvoice', 'Generate invoices for the overdue billing periods now?'), 'VAS_244_ConfirmGenerateInvoice'); });
         }
 
         /* ---------- Confirm dialog (app-styled - replaces the native window.confirm()) ---------- */
@@ -687,8 +712,8 @@
                     '<div class="vas244-confirm-box">' +
                         '<p class="vas244-confirm-msg"></p>' +
                         '<div class="vas244-confirm-actions">' +
-                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-confirm-cancel>' + escapeHtml(label('VAS_244_Cancel', 'Cancel')) + '</button>' +
-                            '<button type="button" class="vas244-btn vas244-btn-primary" data-confirm-ok>' + escapeHtml(label('VAS_244_Ok', 'OK')) + '</button>' +
+                            '<button type="button" class="vas244-btn vas244-btn-ghost" data-confirm-cancel data-msgkey="VAS_244_Cancel">' + escapeHtml(label('VAS_244_Cancel', 'Cancel')) + '</button>' +
+                            '<button type="button" class="vas244-btn vas244-btn-primary" data-confirm-ok data-msgkey="VAS_244_Ok">' + escapeHtml(label('VAS_244_Ok', 'OK')) + '</button>' +
                         '</div>' +
                     '</div>' +
                 '</div>'
@@ -703,9 +728,9 @@
             });
         }
 
-        function showConfirm(message, onConfirm) {
+        function showConfirm(message, onConfirm, msgKey) {
             confirmCallback = onConfirm;
-            $confirmMsg.text(message);
+            $confirmMsg.text(message).attr('data-msgkey', msgKey || null);
             $confirm.addClass('is-open').attr('aria-hidden', 'false');
         }
 
@@ -714,16 +739,16 @@
             $confirm.removeClass('is-open').attr('aria-hidden', 'true');
         }
 
-        function statHtml(labelKey, fallback, value, valueTitle) {
+        function statHtml(labelKey, fallback, value, valueTitle, valueKey) {
             return '<div class="vas244-stat">' +
-                '<span class="vas244-slabel">' + escapeHtml(label(labelKey, fallback)) + '</span>' +
-                '<span class="vas244-sval"' + (valueTitle ? ' title="' + escapeHtml(valueTitle) + '"' : '') + '>' + escapeHtml(value == null ? '' : String(value)) + '</span>' +
+                '<span class="vas244-slabel" data-msgkey="' + labelKey + '">' + escapeHtml(label(labelKey, fallback)) + '</span>' +
+                '<span class="vas244-sval"' + msgKeyAttr(valueKey) + (valueTitle ? ' title="' + escapeHtml(valueTitle) + '"' : '') + '>' + escapeHtml(value == null ? '' : String(value)) + '</span>' +
             '</div>';
         }
 
-        function showDetailMessage(message, isError) {
-            if (!message) { $detailMsg.removeClass('is-error is-open').empty(); return; }
-            $detailMsg.text(message).toggleClass('is-error', !!isError).addClass('is-open');
+        function showDetailMessage(message, isError, msgKey) {
+            if (!message) { $detailMsg.removeClass('is-error is-open').empty().removeAttr('data-msgkey'); return; }
+            $detailMsg.text(message).toggleClass('is-error', !!isError).addClass('is-open').attr('data-msgkey', msgKey || null);
         }
 
         function setDetailBusy(busy) {
@@ -735,9 +760,9 @@
             if (!contractId) { return; }
             $detail.attr('data-cid', contractId);
             $detailBody = $detail.find('.vas244-mbody');
-            $detail.find('.vas244-mhead-meta').empty();
+            $detail.find('.vas244-mhead-meta').empty().removeAttr('data-msgkey');
             $detail.find('[data-detail-renew], [data-detail-invoice]').hide();
-            $detailBody.html('<div class="vas244-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detailBody.html('<div class="vas244-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             showDetailMessage('');
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas244-modal-open');
@@ -751,13 +776,13 @@
                     var row = parsed && parsed.Contract;
                     if (parsed && parsed.WindowId) { zoomWindowId = Number(parsed.WindowId) || ZOOM_WINDOW_ID; }
                     if (!row || !row.ContractId) {
-                        $detailBody.html('<div class="vas244-state">' + escapeHtml(label('VAS_244_DetailLoadError', "Couldn't load this contract.")) + '</div>');
+                        $detailBody.html('<div class="vas244-state" data-msgkey="VAS_244_DetailLoadError">' + escapeHtml(label('VAS_244_DetailLoadError', "Couldn't load this contract.")) + '</div>');
                         return;
                     }
                     renderDetail(row);
                 },
                 error: function () {
-                    $detailBody.html('<div class="vas244-state">' + escapeHtml(label('VAS_244_DetailLoadError', "Couldn't load this contract.")) + '</div>');
+                    $detailBody.html('<div class="vas244-state" data-msgkey="VAS_244_DetailLoadError">' + escapeHtml(label('VAS_244_DetailLoadError', "Couldn't load this contract.")) + '</div>');
                 }
             });
         }
@@ -786,8 +811,8 @@
                 cards += '<div class="vas244-attn-card">' +
                     '<span class="vas244-attn-ic vas244-attn-ic-danger">' + icon('warning') + '</span>' +
                     '<span class="vas244-attn-main">' +
-                        '<span class="vas244-attn-title2">' + escapeHtml(noticeTitle) + '</span>' +
-                        '<span class="vas244-attn-desc">' + escapeHtml(noticeDescParts.join(' · ')) + '</span>' +
+                        '<span class="vas244-attn-title2"' + msgKeyAttr(row.NoticeSlackDays < 0 ? 'VAS_244_RenewalNoticeOverdue' : 'VAS_244_RenewalNoticeDueToday') + '>' + escapeHtml(noticeTitle) + '</span>' +
+                        '<span class="vas244-attn-desc"' + msgKeyAttr('VAS_244_ManualRenewal', row.NoticeSlackDays < 0 ? 'VAS_244_NoticeOverdueBy' : null, 'VAS_244_EndsPrefix', endsKey(row.DaysToEnd)) + '>' + escapeHtml(noticeDescParts.join(' · ')) + '</span>' +
                     '</span>' +
                 '</div>';
             }
@@ -798,17 +823,17 @@
                 cards += '<div class="vas244-attn-card">' +
                     '<span class="vas244-attn-ic">' + icon('invoice') + '</span>' +
                     '<span class="vas244-attn-main">' +
-                        '<span class="vas244-attn-title2">' + escapeHtml(label('VAS_244_BillingOverdue', 'Billing overdue')) + '</span>' +
-                        '<span class="vas244-attn-desc">' + overdueDesc + '</span>' +
+                        '<span class="vas244-attn-title2" data-msgkey="VAS_244_BillingOverdue">' + escapeHtml(label('VAS_244_BillingOverdue', 'Billing overdue')) + '</span>' +
+                        '<span class="vas244-attn-desc" data-msgkey="VAS_244_NextPeriodOverdue, VAS_244_UnbilledTotal">' + overdueDesc + '</span>' +
                     '</span>' +
                 '</div>';
             }
 
             if (!cards) {
-                cards = '<div class="vas244-attn-empty">' + escapeHtml(label('VAS_244_NoOpenActions', 'No open actions — contract is healthy.')) + '</div>';
+                cards = '<div class="vas244-attn-empty" data-msgkey="VAS_244_NoOpenActions">' + escapeHtml(label('VAS_244_NoOpenActions', 'No open actions — contract is healthy.')) + '</div>';
             }
             return '<div class="vas244-attn">' +
-                '<div class="vas244-attn-title">' + escapeHtml(label('VAS_244_NeedsAttention', 'What needs attention')) + '</div>' +
+                '<div class="vas244-attn-title" data-msgkey="VAS_244_NeedsAttention">' + escapeHtml(label('VAS_244_NeedsAttention', 'What needs attention')) + '</div>' +
                 cards +
             '</div>';
         }
@@ -827,22 +852,22 @@
                 var badgeClass = period.Invoiced ? 'vas244-band-ok' : 'vas244-band-warn';
                 var badgeText = period.Invoiced ? invoicedLabel : pendingLabel;
                 return '<div class="vas244-sched-row">' +
-                    '<span class="vas244-sched-left">' + left + '</span>' +
+                    '<span class="vas244-sched-left" data-msgkey="VAS_244_Period">' + left + '</span>' +
                     '<span class="vas244-sched-right">' +
                         '<span class="vas244-sched-amt"' + titleAttr(period.Amount, row.CurrencyIso, row.CurrencyPrecision) + '>' + escapeHtml(formatMoney(period.Amount, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision)) + '</span>' +
-                        '<span class="vas244-band ' + badgeClass + '">' + escapeHtml(badgeText) + '</span>' +
+                        '<span class="vas244-band ' + badgeClass + '" data-msgkey="' + (period.Invoiced ? 'VAS_244_Invoiced' : 'VAS_244_SchedulePending') + '">' + escapeHtml(badgeText) + '</span>' +
                     '</span>' +
                 '</div>';
             }).join('');
 
             return '<div class="vas244-sched">' +
-                '<div class="vas244-sched-title">' + escapeHtml(label('VAS_244_BillingSchedule', 'Billing schedule')) + '</div>' +
+                '<div class="vas244-sched-title" data-msgkey="VAS_244_BillingSchedule">' + escapeHtml(label('VAS_244_BillingSchedule', 'Billing schedule')) + '</div>' +
                 '<div class="vas244-sched-list">' + body + '</div>' +
             '</div>';
         }
 
         function renderDetail(row) {
-            $detail.find('.vas244-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || ''));
+            $detail.find('.vas244-mhead-meta').text(row.DocumentNo + ' · ' + (row.LifecycleStatus || '')).attr('data-msgkey', lifecycleKey(row.LifecycleStatusCode));
             // A draft contract cannot be renewed or invoiced yet, and only a manual-renewal
             // one can be renewed from here.
             $detail.find('[data-detail-invoice]').toggle(row.LifecycleStatusCode !== 'DRAFT');
@@ -859,19 +884,19 @@
                     '<span class="vas244-davatar" style="background:' + avatarColor(row.CustomerName) + '">' + escapeHtml(initials(row.CustomerName)) + '</span>' +
                     '<span class="vas244-dhead-main">' +
                         '<span class="vas244-dname">' + escapeHtml(row.CustomerName || '') + '</span>' +
-                        '<span class="vas244-dsub">' + escapeHtml(subtitleParts.join(' · ')) + '</span>' +
+                        '<span class="vas244-dsub"' + msgKeyAttr(row.SalesRepName ? 'VAS_244_Rep' : null) + '>' + escapeHtml(subtitleParts.join(' · ')) + '</span>' +
                     '</span>' +
                     '<span class="vas244-dhead-right">' +
-                        '<span class="vas244-band ' + band + '">' + escapeHtml(row.LifecycleStatus || '') + '</span>' +
-                        (cyclesText ? '<span class="vas244-dcycles">' + escapeHtml(cyclesText) + '</span>' : '') +
+                        '<span class="vas244-band ' + band + '"' + msgKeyAttr(lifecycleKey(row.LifecycleStatusCode)) + '>' + escapeHtml(row.LifecycleStatus || '') + '</span>' +
+                        (cyclesText ? '<span class="vas244-dcycles"' + msgKeyAttr(row.Cycles != null ? 'VAS_244_Cycles' : null) + '>' + escapeHtml(cyclesText) + '</span>' : '') +
                     '</span>' +
                 '</div>' +
                 '<div class="vas244-stats">' +
                     statHtml('VAS_244_Value', 'Contract cycle value', formatMoney(row.GrandTotal, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision), fullMoney(row.GrandTotal, row.CurrencyIso, row.CurrencyPrecision)) +
-                    statHtml('VAS_244_Status', 'Status', row.LifecycleStatus) +
+                    statHtml('VAS_244_Status', 'Status', row.LifecycleStatus, '', lifecycleKey(row.LifecycleStatusCode)) +
                     statHtml('VAS_244_Type', 'Type', row.ContractType) +
                     statHtml('VAS_244_Renewal', 'Renewal', row.RenewalType) +
-                    statHtml('VAS_244_Ends', 'Ends', endsText(row.DaysToEnd)) +
+                    statHtml('VAS_244_Ends', 'Ends', endsText(row.DaysToEnd), '', endsKey(row.DaysToEnd)) +
                     statHtml('VAS_244_NoticeDays', 'Notice days', row.NoticeDays != null ? formatCount(row.NoticeDays) : '') +
                     statHtml('VAS_244_Billed', 'Billed amount', formatMoney(row.Billed, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision), fullMoney(row.Billed, row.CurrencyIso, row.CurrencyPrecision)) +
                     statHtml('VAS_244_Unbilled', 'Unbilled amount', formatMoney(row.Unbilled, row.CurrencyIso, row.CurrencySymbol, row.CurrencyPrecision), fullMoney(row.Unbilled, row.CurrencyIso, row.CurrencyPrecision)) +
@@ -884,23 +909,25 @@
 
         // Renew / Generate invoice through the framework's process flow (parameter
         // dialog included). The detail is re-fetched when the process succeeds.
-        function runContractAction(buttonColumn, confirmMessage) {
+        function runContractAction(buttonColumn, confirmMessage, confirmKey) {
             if (detailBusy) { return; }
             var contractId = Number($detail.attr('data-cid'));
             if (!contractId) { return; }
+
+            var failedText = label('VAS_244_ActionFailed', 'The action failed.');
 
             VAS.ContractProcessRunner.run({
                 buttonColumn: buttonColumn,
                 contractId: contractId,
                 windowNo: $self.windowNo,
-                failedText: label('VAS_244_ActionFailed', 'The action failed.'),
-                confirm: function (proceed) { showConfirm(confirmMessage, proceed); },
+                failedText: failedText,
+                confirm: function (proceed) { showConfirm(confirmMessage, proceed, confirmKey); },
                 setBusy: function (busy) {
                     setDetailBusy(busy);
-                    showDetailMessage(busy ? label('VAS_244_Working', 'Working…') : '', false);
+                    showDetailMessage(busy ? label('VAS_244_Working', 'Working…') : '', false, busy ? 'VAS_244_Working' : null);
                 },
                 onDone: function (success, message) {
-                    showDetailMessage(message || '', !success);
+                    showDetailMessage(message || '', !success, resultMsgKey(message, failedText));
                     if (success) { openDetail(contractId); }
                 }
             });

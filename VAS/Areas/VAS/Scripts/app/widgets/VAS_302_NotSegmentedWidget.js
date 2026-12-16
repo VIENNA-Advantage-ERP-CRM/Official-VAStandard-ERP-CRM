@@ -75,6 +75,7 @@
  * 33  | Customers segmented.               | VAS_302_BulkAddedToast
  * 34  | Assign {0} to a target list.       | VAS_302_AssignOneHintNamed
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -191,6 +192,14 @@
             }
             return text;
         }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+        }
         function escapeHtml(value) {
             if (value == null) { return ''; }
             return String(value).replace(/[&<>"']/g, function (c) {
@@ -301,7 +310,7 @@
 
         function loadRows() {
             var seq = ++rowsSeq;
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_302_NotSegmentedWidget/GetRows',
                 type: 'GET', cache: false,
@@ -311,17 +320,18 @@
                     var data = parseResponse(response);
                     if (data && data.error) { renderErrorState(); return; }
                     listTotal = Number(data.total || 0);
-                    $sub.text(formatCount(listTotal) + ' ' + label('VAS_302_NotInAnyList', 'not in any target list'));
+                    $sub.text(formatCount(listTotal) + ' ' + label('VAS_302_NotInAnyList', 'not in any target list'))
+                        .attr('data-msgkey', 'VAS_302_NotInAnyList');
                     renderRows(data.items || []);
                 },
                 error: function () { if (seq === rowsSeq) { renderErrorState(); } }
             });
         }
 
-        function renderState(message) { $body.html('<div class="vas302-state">' + escapeHtml(message) + '</div>'); }
+        function renderState(message, msgKey) { $body.html('<div class="vas302-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>'); }
         function renderErrorState() {
-            $body.html('<div class="vas302-state">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) +
-                ' <button type="button" class="vas302-retry">' + escapeHtml(label('VAS_302_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas302-state" data-msgkey="VAS_302_UnableToLoad">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) +
+                ' <button type="button" class="vas302-retry" data-msgkey="VAS_302_Retry">' + escapeHtml(label('VAS_302_Retry', 'Retry')) + '</button></div>');
         }
 
         function rowHtml(item) {
@@ -331,14 +341,14 @@
                 '<span class="vas302-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<span class="vas302-row-main">' +
                     '<span class="vas302-row-title" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                    '<span class="vas302-row-meta">' + tierTagHtml(item.tier) + '<span>' + moneyHtml(item.arr, { precision: 0 }) + ' ' + escapeHtml(label('VAS_302_LifetimeValue', 'Lifetime value')) + ' · ' + escapeHtml(owner) + '</span></span>' +
+                    '<span class="vas302-row-meta">' + tierTagHtml(item.tier) + '<span' + msgKeyAttr('VAS_302_LifetimeValue', item.ownerName ? '' : 'VAS_302_NoOwner') + '>' + moneyHtml(item.arr, { precision: 0 }) + ' ' + escapeHtml(label('VAS_302_LifetimeValue', 'Lifetime value')) + ' · ' + escapeHtml(owner) + '</span></span>' +
                 '</span>' +
-                '<button type="button" class="vas302-segbtn" data-segid="' + Number(item.customerId) + '" data-segname="' + escapeHtml(name) + '">' + icon('target') + escapeHtml(label('VAS_302_Segment', 'Segment')) + '</button>' +
+                '<button type="button" class="vas302-segbtn" data-segid="' + Number(item.customerId) + '" data-segname="' + escapeHtml(name) + '" data-msgkey="VAS_302_Segment">' + icon('target') + escapeHtml(label('VAS_302_Segment', 'Segment')) + '</button>' +
             '</div>';
         }
 
         function renderRows(items) {
-            if (!items.length) { renderState(label('VAS_302_NothingHere', 'Nothing here right now.')); return; }
+            if (!items.length) { renderState(label('VAS_302_NothingHere', 'Nothing here right now.'), 'VAS_302_NothingHere'); return; }
             var rows = items.map(rowHtml).join('');
             // Divide the body into pageSize equal rows so records fill the widget
             // top-to-bottom; partial pages stay top-aligned (empty tracks below).
@@ -357,11 +367,11 @@
             var helper = label('VAS_302_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(total);
             var pageText = formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages);
             return '<div class="vas302-pager">' +
-                '<span class="vas302-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas302-pglabel" data-msgkey="VAS_302_Showing, VAS_302_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas302-pgctl">' +
-                    '<button type="button" class="vas302-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_302_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas302-pgtext">' + escapeHtml(pageText) + '</span>' +
-                    '<button type="button" class="vas302-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_302_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas302-pgbtn" data-dir="prev" data-msgkey="VAS_302_PrevPage" aria-label="' + escapeHtml(label('VAS_302_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas302-pgtext" data-msgkey="VAS_302_Of">' + escapeHtml(pageText) + '</span>' +
+                    '<button type="button" class="vas302-pgbtn" data-dir="next" data-msgkey="VAS_302_NextPage" aria-label="' + escapeHtml(label('VAS_302_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>' +
             '</div>';
         }
@@ -385,26 +395,26 @@
             currentDetailId = bpId;
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas302-modal-open');
-            $detailSummary.text('');
-            $detailBody.html('<div class="vas302-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detailSummary.text('').removeAttr('data-msgkey');
+            $detailBody.html('<div class="vas302-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + CUSTOMER_ENDPOINT + 'GetCustomerDetail',
                 type: 'GET', cache: false, data: { C_BPartner_ID: bpId },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $detailBody.html('<div class="vas302-state">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $detailBody.html('<div class="vas302-state" data-msgkey="VAS_302_UnableToLoad">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     renderCustomerDetail(data || {});
                 },
-                error: function () { $detailBody.html('<div class="vas302-state">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); }
+                error: function () { $detailBody.html('<div class="vas302-state" data-msgkey="VAS_302_UnableToLoad">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); }
             });
         }
 
-        function fact(fallback, valueHtml) {
-            return '<div class="vas302-fact"><div class="vas302-fl">' + escapeHtml(fallback) + '</div><div class="vas302-fv">' + valueHtml + '</div></div>';
+        function fact(fallback, valueHtml, msgKey) {
+            return '<div class="vas302-fact"><div class="vas302-fl"' + msgKeyAttr(msgKey) + '>' + escapeHtml(fallback) + '</div><div class="vas302-fv">' + valueHtml + '</div></div>';
         }
-        function signalRow(iconName, color, titleHtml, detailText) {
+        function signalRow(iconName, color, titleHtml, detailText, titleKeys, detailKeys) {
             return '<div class="vas302-signal"><span class="vas302-sig-ic" style="color:' + color + ';background:' + color + '1f">' + icon(iconName) + '</span>' +
-                '<div class="vas302-sig-main"><div class="vas302-sig-name">' + titleHtml + '</div><div class="vas302-sig-detail">' + escapeHtml(detailText) + '</div></div></div>';
+                '<div class="vas302-sig-main"><div class="vas302-sig-name"' + msgKeyAttr(titleKeys) + '>' + titleHtml + '</div><div class="vas302-sig-detail"' + msgKeyAttr(detailKeys) + '>' + escapeHtml(detailText) + '</div></div></div>';
         }
 
         function renderCustomerDetail(data) {
@@ -417,13 +427,15 @@
             if (tierLabel) { summaryParts.push(tierLabel); }
             if (data.isKeyClient) { summaryParts.push(label('VAS_302_KeyClient', 'Key client')); }
             $detailSummary.text(summaryParts.join(' · '));
+            if (data.isKeyClient) { $detailSummary.attr('data-msgkey', 'VAS_302_KeyClient'); }
+            else { $detailSummary.removeAttr('data-msgkey'); }
 
             var facts = '<div class="vas302-factgrid">' +
-                fact(label('VAS_302_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
-                fact(label('VAS_302_SegmentFact', 'Segment'), escapeHtml(data.segment || dash)) +
-                fact(label('VAS_302_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_302_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency)) +
-                fact(label('VAS_302_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
+                fact(label('VAS_302_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash, 'VAS_302_Tier') +
+                fact(label('VAS_302_SegmentFact', 'Segment'), escapeHtml(data.segment || dash), 'VAS_302_SegmentFact') +
+                fact(label('VAS_302_Owner', 'Owner'), escapeHtml(data.rep || dash), 'VAS_302_Owner') +
+                fact(label('VAS_302_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency), 'VAS_302_LifetimeValue') +
+                fact(label('VAS_302_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0)), 'VAS_302_OpenTicketsFact') +
             '</div>';
 
             var signals = '';
@@ -433,7 +445,7 @@
             }
             var openT = Number(data.openTickets || 0);
             if (openT > 0) {
-                signals += signalRow('ticket', '#ED1C24', escapeHtml(formatCount(openT) + ' ' + label('VAS_302_OpenTicketsFact', 'Open tickets')), '');
+                signals += signalRow('ticket', '#ED1C24', escapeHtml(formatCount(openT) + ' ' + label('VAS_302_OpenTicketsFact', 'Open tickets')), '', 'VAS_302_OpenTicketsFact');
             }
             var signalsBlock = signals ? '<div class="vas302-signals">' + signals + '</div>' : '';
 
@@ -472,15 +484,15 @@
 
         function createDetailDialog() {
             $detail = $(
-                '<div class="vas302-detail" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_302_CustomerDetails', 'Customer details')) + '">' +
+                '<div class="vas302-detail" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_302_CustomerDetails" aria-label="' + escapeHtml(label('VAS_302_CustomerDetails', 'Customer details')) + '">' +
                     '<div class="vas302-scrim" data-detail-close></div>' +
                     '<section class="vas302-dpanel">' +
-                        '<header class="vas302-phead"><h2 class="vas302-ptitle">' + escapeHtml(label('VAS_302_CustomerDetails', 'Customer details')) + '</h2>' +
+                        '<header class="vas302-phead"><h2 class="vas302-ptitle" data-msgkey="VAS_302_CustomerDetails">' + escapeHtml(label('VAS_302_CustomerDetails', 'Customer details')) + '</h2>' +
                             '<div class="vas302-phead-right"><span class="vas302-dsummary"></span>' +
-                                '<button type="button" class="vas302-close" data-detail-close aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas302-close" data-detail-close data-msgkey="VAS_302_Close" aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas302-dbody"></div>' +
                         '<footer class="vas302-dfoot">' +
-                            '<button type="button" class="vas302-btn vas302-btn-primary" data-detail-act="open">' + icon('arrow') + escapeHtml(label('VAS_302_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas302-btn vas302-btn-primary" data-detail-act="open" data-msgkey="VAS_302_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_302_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -519,10 +531,10 @@
             oneCustId = bpId;
             $one.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas302-modal-open');
-            $one.find('.vas302-ptitle').text(label('VAS_302_AddToSegment', 'Add to segment'));
+            $one.find('.vas302-ptitle').text(label('VAS_302_AddToSegment', 'Add to segment')).attr('data-msgkey', 'VAS_302_AddToSegment');
             $oneBody.html(
-                '<div class="vas302-onehint">' + escapeHtml(custName ? label('VAS_302_AssignOneHintNamed', 'Assign {0} to a target list.').replace('{0}', custName) : label('VAS_302_AssignOneHint', 'Assign this customer to a target list.')) + '</div>' +
-                '<div class="vas302-field"><label>' + escapeHtml(label('VAS_302_TargetSegment', 'Target segment')) + '</label><select class="vas302-segselect"></select></div>'
+                '<div class="vas302-onehint"' + msgKeyAttr(custName ? 'VAS_302_AssignOneHintNamed' : 'VAS_302_AssignOneHint') + '>' + escapeHtml(custName ? label('VAS_302_AssignOneHintNamed', 'Assign {0} to a target list.').replace('{0}', custName) : label('VAS_302_AssignOneHint', 'Assign this customer to a target list.')) + '</div>' +
+                '<div class="vas302-field"><label data-msgkey="VAS_302_TargetSegment">' + escapeHtml(label('VAS_302_TargetSegment', 'Target segment')) + '</label><select class="vas302-segselect"></select></div>'
             );
             ensureSegments(function (segments) {
                 $oneBody.find('.vas302-segselect').html(segmentOptionsHtml(segments));
@@ -535,7 +547,7 @@
         }
         function doSegmentOne() {
             var segId = Number($oneBody.find('.vas302-segselect').val() || 0);
-            if (!segId) { toast(label('VAS_302_ChooseSegment', 'Choose a target segment.')); return; }
+            if (!segId) { toast(label('VAS_302_ChooseSegment', 'Choose a target segment.'), 'VAS_302_ChooseSegment'); return; }
             var seq = ++oneSeq;
             $.ajax({
                 url: VIS.Application.contextUrl + SEGMENT_ENDPOINT + 'AssignSegment',
@@ -544,13 +556,13 @@
                 success: function (response) {
                     if (seq !== oneSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed')); return; }
+                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed'), 'VAS_302_AssignFailed'); return; }
                     closeOne();
-                    toast(label('VAS_302_AddedToast', 'Added to segment.'));
+                    toast(label('VAS_302_AddedToast', 'Added to segment.'), 'VAS_302_AddedToast');
                     pageOffset = 0;
                     loadRows();
                 },
-                error: function () { if (seq === oneSeq) { toast(label('VAS_302_UnableToLoad', 'Unable to load')); } }
+                error: function () { if (seq === oneSeq) { toast(label('VAS_302_UnableToLoad', 'Unable to load'), 'VAS_302_UnableToLoad'); } }
             });
         }
 
@@ -559,7 +571,7 @@
         function openSegmentBulk() {
             $bulk.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas302-modal-open');
-            $bulkBody.html('<div class="vas302-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $bulkBody.html('<div class="vas302-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             var seq = ++bulkSeq;
             $.ajax({
                 url: VIS.Application.contextUrl + SEGMENT_ENDPOINT + 'GetUnsegmented',
@@ -567,11 +579,11 @@
                 success: function (response) {
                     if (seq !== bulkSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $bulkBody.html('<div class="vas302-state">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $bulkBody.html('<div class="vas302-state" data-msgkey="VAS_302_UnableToLoad">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     segmentsCache = data.segments || segmentsCache;
                     renderBulk(data);
                 },
-                error: function () { if (seq === bulkSeq) { $bulkBody.html('<div class="vas302-state">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); } }
+                error: function () { if (seq === bulkSeq) { $bulkBody.html('<div class="vas302-state" data-msgkey="VAS_302_UnableToLoad">' + escapeHtml(label('VAS_302_UnableToLoad', 'Unable to load')) + '</div>'); } }
             });
         }
         function closeBulk() {
@@ -589,22 +601,23 @@
         function renderBulk(data) {
             var customers = data.customers || [];
             var total = Number(data.total || 0);
-            $bulk.find('.vas302-ptitle').text(label('VAS_302_SegmentCustomers', 'Segment customers'));
-            $bulk.find('.vas302-bsummary').text(formatCount(total) + ' ' + label('VAS_302_UnsegmentedCount', 'unsegmented'));
+            $bulk.find('.vas302-ptitle').text(label('VAS_302_SegmentCustomers', 'Segment customers')).attr('data-msgkey', 'VAS_302_SegmentCustomers');
+            $bulk.find('.vas302-bsummary').text(formatCount(total) + ' ' + label('VAS_302_UnsegmentedCount', 'unsegmented'))
+                .attr('data-msgkey', 'VAS_302_UnsegmentedCount');
             var rows = customers.length
                 ? customers.map(bulkRowHtml).join('')
-                : '<div class="vas302-state">' + escapeHtml(label('VAS_302_NothingHere', 'Nothing here right now.')) + '</div>';
+                : '<div class="vas302-state" data-msgkey="VAS_302_NothingHere">' + escapeHtml(label('VAS_302_NothingHere', 'Nothing here right now.')) + '</div>';
             $bulkBody.html(
-                '<div class="vas302-field"><label>' + escapeHtml(label('VAS_302_AddSelectedToSegment', 'Add selected to segment')) + '</label><select class="vas302-segselect">' + segmentOptionsHtml(segmentsCache || []) + '</select></div>' +
-                '<div class="vas302-sectitle">' + escapeHtml(label('VAS_302_TopUnsegmentedByLifetime', 'Top unsegmented by lifetime value')) + '</div>' +
+                '<div class="vas302-field"><label data-msgkey="VAS_302_AddSelectedToSegment">' + escapeHtml(label('VAS_302_AddSelectedToSegment', 'Add selected to segment')) + '</label><select class="vas302-segselect">' + segmentOptionsHtml(segmentsCache || []) + '</select></div>' +
+                '<div class="vas302-sectitle" data-msgkey="VAS_302_TopUnsegmentedByLifetime">' + escapeHtml(label('VAS_302_TopUnsegmentedByLifetime', 'Top unsegmented by lifetime value')) + '</div>' +
                 '<div class="vas302-chklist">' + rows + '</div>'
             );
         }
         function doSegmentBulk() {
             var segId = Number($bulkBody.find('.vas302-segselect').val() || 0);
-            if (!segId) { toast(label('VAS_302_ChooseSegment', 'Choose a target segment.')); return; }
+            if (!segId) { toast(label('VAS_302_ChooseSegment', 'Choose a target segment.'), 'VAS_302_ChooseSegment'); return; }
             var ids = $bulkBody.find('.vas302-chklist input:checked').map(function () { return $(this).val(); }).get();
-            if (!ids.length) { toast(label('VAS_302_SelectAtLeastOne', 'Select at least one customer.')); return; }
+            if (!ids.length) { toast(label('VAS_302_SelectAtLeastOne', 'Select at least one customer.'), 'VAS_302_SelectAtLeastOne'); return; }
             var seq = ++bulkSeq;
             $.ajax({
                 url: VIS.Application.contextUrl + SEGMENT_ENDPOINT + 'AssignSegment',
@@ -613,20 +626,20 @@
                 success: function (response) {
                     if (seq !== bulkSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed')); return; }
+                    if (data && data.error) { console.log(data.error); toast(label('VAS_302_AssignFailed'), 'VAS_302_AssignFailed'); return; }
                     closeBulk();
-                    toast(label('VAS_302_BulkAddedToast', 'Customers segmented.'));
+                    toast(label('VAS_302_BulkAddedToast', 'Customers segmented.'), 'VAS_302_BulkAddedToast');
                     pageOffset = 0;
                     loadRows();
                 },
-                error: function () { if (seq === bulkSeq) { toast(label('VAS_302_UnableToLoad', 'Unable to load')); } }
+                error: function () { if (seq === bulkSeq) { toast(label('VAS_302_UnableToLoad', 'Unable to load'), 'VAS_302_UnableToLoad'); } }
             });
         }
 
         /* ---------- Toast ---------- */
 
         var toastTimer = null;
-        function toast(message) {
+        function toast(message, msgKey) {
             var $toast = $root.data('vas302-toast');
             if (!$toast) {
                 $toast = $('<div class="vas302-toast"></div>');
@@ -634,6 +647,8 @@
                 $root.data('vas302-toast', $toast);
             }
             $toast.text(message).addClass('is-show');
+            if (msgKey) { $toast.attr('data-msgkey', msgKey); }
+            else { $toast.removeAttr('data-msgkey'); }
             if (toastTimer) { clearTimeout(toastTimer); }
             toastTimer = setTimeout(function () { $toast.removeClass('is-show'); }, 2200);
         }
@@ -644,11 +659,11 @@
                     '<div class="vas302-scrim" data-one-close></div>' +
                     '<section class="vas302-opanel">' +
                         '<header class="vas302-phead"><h2 class="vas302-ptitle"></h2>' +
-                            '<button type="button" class="vas302-close" data-one-close aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas302-close" data-one-close data-msgkey="VAS_302_Close" aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas302-obody"></div>' +
                         '<footer class="vas302-dfoot">' +
-                            '<button type="button" class="vas302-btn vas302-btn-ghost" data-one-close>' + escapeHtml(label('VAS_302_Cancel', 'Cancel')) + '</button>' +
-                            '<button type="button" class="vas302-btn vas302-btn-primary" data-one-save>' + icon('target') + escapeHtml(label('VAS_302_AddToSegment', 'Add to segment')) + '</button>' +
+                            '<button type="button" class="vas302-btn vas302-btn-ghost" data-one-close data-msgkey="VAS_302_Cancel">' + escapeHtml(label('VAS_302_Cancel', 'Cancel')) + '</button>' +
+                            '<button type="button" class="vas302-btn vas302-btn-primary" data-one-save data-msgkey="VAS_302_AddToSegment">' + icon('target') + escapeHtml(label('VAS_302_AddToSegment', 'Add to segment')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -666,11 +681,11 @@
                     '<section class="vas302-bpanel">' +
                         '<header class="vas302-phead"><h2 class="vas302-ptitle"></h2>' +
                             '<div class="vas302-phead-right"><span class="vas302-bsummary"></span>' +
-                                '<button type="button" class="vas302-close" data-bulk-close aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas302-close" data-bulk-close data-msgkey="VAS_302_Close" aria-label="' + escapeHtml(label('VAS_302_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas302-bbody"></div>' +
                         '<footer class="vas302-dfoot">' +
-                            '<button type="button" class="vas302-btn vas302-btn-ghost" data-bulk-close>' + escapeHtml(label('VAS_302_Cancel', 'Cancel')) + '</button>' +
-                            '<button type="button" class="vas302-btn vas302-btn-primary" data-bulk-save>' + icon('target') + escapeHtml(label('VAS_302_AddToSegment', 'Add to segment')) + '</button>' +
+                            '<button type="button" class="vas302-btn vas302-btn-ghost" data-bulk-close data-msgkey="VAS_302_Cancel">' + escapeHtml(label('VAS_302_Cancel', 'Cancel')) + '</button>' +
+                            '<button type="button" class="vas302-btn vas302-btn-primary" data-bulk-save data-msgkey="VAS_302_AddToSegment">' + icon('target') + escapeHtml(label('VAS_302_AddToSegment', 'Add to segment')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -689,10 +704,10 @@
                     '<div class="vas302-head">' +
                         '<div class="vas302-head-l">' +
                             '<span class="vas302-iconwell">' + icon('target') + '</span>' +
-                            '<div class="vas302-head-txt"><div class="vas302-title">' + escapeHtml(label('VAS_302_NotSegmentedYet', 'Not segmented yet')) + '</div>' +
+                            '<div class="vas302-head-txt"><div class="vas302-title" data-msgkey="VAS_302_NotSegmentedYet">' + escapeHtml(label('VAS_302_NotSegmentedYet', 'Not segmented yet')) + '</div>' +
                                 '<div class="vas302-sub"></div></div>' +
                         '</div>' +
-                        '<button type="button" class="vas302-alllink">' + escapeHtml(label('VAS_302_SegmentAll', 'Segment all')) + ' ' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas302-alllink" data-msgkey="VAS_302_SegmentAll">' + escapeHtml(label('VAS_302_SegmentAll', 'Segment all')) + ' ' + icon('chev') + '</button>' +
                     '</div>' +
                     '<div class="vas302-body"></div>' +
                 '</div>'

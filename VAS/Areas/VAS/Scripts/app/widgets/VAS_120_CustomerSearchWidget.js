@@ -84,6 +84,7 @@
  * 36  | Please enter a task.                                      | VAS_120_TaskRequired
  * 37  | Could not add the task.                                   | VAS_120_TaskSaveFailed
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -202,6 +203,15 @@
             var v = translatedTexts ? translatedTexts[key] : null;
             if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
+        }
+
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
 
         // Whole number in the browser culture (match totals).
@@ -324,8 +334,8 @@
             $root.html(
                 '<div class="vas120-searchbar">' +
                     '<span class="vas120-search-icon">' + icon('search') + '</span>' +
-                    '<input class="vas120-input" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + suggestId + '" placeholder="' + escapeHtml(placeholder) + '">' +
-                    '<button type="button" class="vas120-clear" aria-label="' + escapeHtml(label('Clear', 'Clear')) + '">' + icon('close') + '</button>' +
+                    '<input class="vas120-input" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + suggestId + '" placeholder="' + escapeHtml(placeholder) + '" data-msgkey="VAS_120_SearchPlaceholder">' +
+                    '<button type="button" class="vas120-clear" data-msgkey="Clear" aria-label="' + escapeHtml(label('Clear', 'Clear')) + '">' + icon('close') + '</button>' +
                 '</div>'
             );
 
@@ -427,7 +437,7 @@
             if (searchText.length < minLength) {
                 requestSequence += 1;
                 if (searchText.length === 0) { closeSuggestions(); }
-                else { renderState(label('VAS_120_TypeMore', 'Type at least 2 characters')); }
+                else { renderState(label('VAS_120_TypeMore', 'Type at least 2 characters'), 'VAS_120_TypeMore'); }
                 return;
             }
 
@@ -438,7 +448,7 @@
 
         function searchCustomers(searchText) {
             var sequence = ++requestSequence;
-            renderState(label('VAS_120_Searching', 'Searching…'));
+            renderState(label('VAS_120_Searching', 'Searching…'), 'VAS_120_Searching');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_120_CustomerSearchWidget/SearchCustomers',
@@ -463,14 +473,14 @@
                 },
                 error: function () {
                     if (sequence !== requestSequence) { return; }
-                    renderState(label('VAS_120_LoadError', "Couldn't load customers."));
+                    renderState(label('VAS_120_LoadError', "Couldn't load customers."), 'VAS_120_LoadError');
                 }
             });
         }
 
         function renderSuggestions(searchText) {
             if (!suggestions.length) {
-                renderState(label('VAS_120_NoMatches', 'No customers match') + ' “' + escapeHtml(searchText) + '”.');
+                renderState(label('VAS_120_NoMatches', 'No customers match') + ' “' + escapeHtml(searchText) + '”.', 'VAS_120_NoMatches');
                 return;
             }
 
@@ -497,7 +507,7 @@
                     tierTag = '<span class="vas120-tag ' + tierClass(customer.Tier) + '">' + escapeHtml(customer.Tier) + '</span>';
                 }
                 if (customer.IsKey) {
-                    tierTag += '<span class="vas120-tag vas120-tag-key">' + escapeHtml(label('VAS_120_Key', 'Key')) + '</span>';
+                    tierTag += '<span class="vas120-tag vas120-tag-key" data-msgkey="VAS_120_Key">' + escapeHtml(label('VAS_120_Key', 'Key')) + '</span>';
                 }
 
                 return '<div class="vas120-option' + (index === suggestionIndex ? ' is-active' : '') + '" role="option" aria-selected="' + (index === suggestionIndex ? 'true' : 'false') + '" data-index="' + index + '">' +
@@ -505,12 +515,12 @@
                     '<span class="vas120-avatar" style="background:' + avatarColor(nameOnly) + '">' + escapeHtml(initials(nameOnly)) + '</span>' +
                     '<span class="vas120-option-main">' +
                         '<span class="vas120-option-name" title="' + escapeHtml(displayName) + '">' + highlight(displayName, searchText) + '</span>' +
-                        '<span class="vas120-option-meta" title="' + escapeHtml(metaPlain) + '">' + meta + '</span>' +
+                        '<span class="vas120-option-meta"' + msgKeyAttr(customer.Segment ? '' : 'VAS_120_Unsegmented', customer.Rep ? '' : 'VAS_120_NoOwner') + ' title="' + escapeHtml(metaPlain) + '">' + meta + '</span>' +
                     '</span>' +
                     (tierTag ? '<span class="vas120-tags">' + tierTag + '</span>' : '') +
                     '<span class="vas120-actions">' +
-                        '<button type="button" class="vas120-action" data-action="task" data-id="' + customer.Id + '" title="' + escapeHtml(taskLabel) + '" aria-label="' + escapeHtml(taskLabel) + '">' + icon('task') + '</button>' +
-                        '<button type="button" class="vas120-action" data-action="schedule" data-id="' + customer.Id + '" title="' + escapeHtml(scheduleLabel) + '" aria-label="' + escapeHtml(scheduleLabel) + '">' + icon('calendar') + '</button>' +
+                        '<button type="button" class="vas120-action" data-action="task" data-id="' + customer.Id + '" data-msgkey="VAS_120_CreateTask" title="' + escapeHtml(taskLabel) + '" aria-label="' + escapeHtml(taskLabel) + '">' + icon('task') + '</button>' +
+                        '<button type="button" class="vas120-action" data-action="schedule" data-id="' + customer.Id + '" data-msgkey="VAS_120_Schedule" title="' + escapeHtml(scheduleLabel) + '" aria-label="' + escapeHtml(scheduleLabel) + '">' + icon('calendar') + '</button>' +
                     '</span>' +
                     '<span class="vas120-option-chev">' + icon('chevron') + '</span>' +
                 '</div>';
@@ -518,7 +528,7 @@
 
             if (lastTotal > suggestions.length) {
                 var moreText = label('VAS_120_SeeAll', 'See all') + ' ' + formatCount(lastTotal) + ' ' + label('VAS_120_Matches', 'matches');
-                html += '<div class="vas120-more" role="button" tabindex="0">' + escapeHtml(moreText) + ' ' + icon('arrow') + '</div>';
+                html += '<div class="vas120-more" role="button" tabindex="0" data-msgkey="VAS_120_SeeAll, VAS_120_Matches">' + escapeHtml(moreText) + ' ' + icon('arrow') + '</div>';
             }
 
             $suggest.html(html).addClass('is-open');
@@ -526,10 +536,10 @@
             $input.attr('aria-expanded', 'true');
         }
 
-        function renderState(message) {
+        function renderState(message, msgKey) {
             suggestions = [];
             suggestionIndex = -1;
-            $suggest.html('<div class="vas120-state">' + message + '</div>').addClass('is-open');
+            $suggest.html('<div class="vas120-state"' + msgKeyAttr(msgKey) + '>' + message + '</div>').addClass('is-open');
             positionSuggest();
             $input.attr('aria-expanded', 'true');
         }
@@ -728,24 +738,24 @@
             return 'vas120-' + name + '-' + String($self.AD_UserHomeWidgetID || $self.windowNo || '0');
         }
 
-        function buildDialog(modifier, titleText, bodyHtml, confirmText) {
+        function buildDialog(modifier, titleText, bodyHtml, confirmText, titleKey, confirmKey) {
             var $dialog = $(
-                '<div class="vas120-modal ' + modifier + '" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(titleText) + '">' +
+                '<div class="vas120-modal ' + modifier + '" role="dialog" aria-modal="true" aria-hidden="true"' + msgKeyAttr(titleKey) + ' aria-label="' + escapeHtml(titleText) + '">' +
                     '<div class="vas120-scrim"></div>' +
                     '<section class="vas120-panel">' +
                         '<header class="vas120-mhead">' +
-                            '<h2 class="vas120-mtitle">' + escapeHtml(titleText) + '</h2>' +
+                            '<h2 class="vas120-mtitle"' + msgKeyAttr(titleKey) + '>' + escapeHtml(titleText) + '</h2>' +
                             '<span class="vas120-mhead-right">' +
                                 '<span class="vas120-mcust"></span>' +
-                                '<button type="button" class="vas120-mclose" data-vas120-close aria-label="' + escapeHtml(label('VAS_120_Close', 'Close')) + '">' + icon('close') + '</button>' +
+                                '<button type="button" class="vas120-mclose" data-vas120-close data-msgkey="VAS_120_Close" aria-label="' + escapeHtml(label('VAS_120_Close', 'Close')) + '">' + icon('close') + '</button>' +
                             '</span>' +
                         '</header>' +
                         '<div class="vas120-mbody">' + bodyHtml +
                             '<div class="vas120-merror" role="alert"></div>' +
                         '</div>' +
                         '<footer class="vas120-mfoot">' +
-                            '<button type="button" class="vas120-btn vas120-btn-ghost" data-vas120-close>' + escapeHtml(label('VAS_120_Cancel', 'Cancel')) + '</button>' +
-                            '<button type="button" class="vas120-btn vas120-btn-primary" data-vas120-save>' + icon('check') + escapeHtml(confirmText) + '</button>' +
+                            '<button type="button" class="vas120-btn vas120-btn-ghost" data-vas120-close data-msgkey="VAS_120_Cancel">' + escapeHtml(label('VAS_120_Cancel', 'Cancel')) + '</button>' +
+                            '<button type="button" class="vas120-btn vas120-btn-primary" data-vas120-save' + msgKeyAttr(confirmKey) + '>' + icon('check') + escapeHtml(confirmText) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -780,8 +790,9 @@
             return null;
         }
 
-        function showError($dialog, message) {
+        function showError($dialog, message, msgKey) {
             var $error = $dialog.find('.vas120-merror');
+            if (msgKey) { $error.attr('data-msgkey', msgKey); } else { $error.removeAttr('data-msgkey'); }
             if (!message) { $error.hide().text(''); return; }
             $error.text(message).show();
         }
@@ -796,7 +807,7 @@
 
         // Posts one quick action and closes the dialog on success. All three
         // endpoints answer { success:true, … } or { error:"…" }.
-        function saveAction($dialog, endpoint, data, failText) {
+        function saveAction($dialog, endpoint, data, failText, failKey) {
             setBusy($dialog, true);
             showError($dialog, '');
 
@@ -808,12 +819,12 @@
                     setBusy($dialog, false);
                     var parsed = parseResponse(response);
                     if (parsed && parsed.error) { showError($dialog, parsed.error); return; }
-                    if (!parsed || !parsed.success) { showError($dialog, failText); return; }
+                    if (!parsed || !parsed.success) { showError($dialog, failText, failKey); return; }
                     closeDialog($dialog);
                 },
                 error: function () {
                     setBusy($dialog, false);
-                    showError($dialog, failText);
+                    showError($dialog, failText, failKey);
                 }
             });
         }
@@ -827,27 +838,27 @@
 
             var body =
                 '<div class="vas120-field">' +
-                    '<label class="vas120-flabel" for="' + titleFieldId + '">' + escapeHtml(label('VAS_120_Title', 'Title')) + '</label>' +
+                    '<label class="vas120-flabel" data-msgkey="VAS_120_Title" for="' + titleFieldId + '">' + escapeHtml(label('VAS_120_Title', 'Title')) + '</label>' +
                     '<input type="text" class="vas120-finput" id="' + titleFieldId + '" data-field="title" autocomplete="off">' +
                 '</div>' +
                 '<div class="vas120-frow">' +
                     '<div class="vas120-field">' +
-                        '<label class="vas120-flabel" for="' + dateId + '">' + escapeHtml(label('VAS_120_Date', 'Date')) + '</label>' +
+                        '<label class="vas120-flabel" data-msgkey="VAS_120_Date" for="' + dateId + '">' + escapeHtml(label('VAS_120_Date', 'Date')) + '</label>' +
                         '<input type="date" max="9999-12-31" class="vas120-finput" id="' + dateId + '" data-field="date">' +
                     '</div>' +
                     '<div class="vas120-field">' +
-                        '<label class="vas120-flabel" for="' + timeId + '">' + escapeHtml(label('VAS_120_Time', 'Time')) + '</label>' +
+                        '<label class="vas120-flabel" data-msgkey="VAS_120_Time" for="' + timeId + '">' + escapeHtml(label('VAS_120_Time', 'Time')) + '</label>' +
                         '<input type="time" class="vas120-finput" id="' + timeId + '" data-field="time">' +
                     '</div>' +
                 '</div>';
 
-            $schedule = buildDialog('vas120-modal-schedule', label('VAS_120_ScheduleAppointment', 'Schedule appointment'), body, label('VAS_120_Schedule', 'Schedule'));
+            $schedule = buildDialog('vas120-modal-schedule', label('VAS_120_ScheduleAppointment', 'Schedule appointment'), body, label('VAS_120_Schedule', 'Schedule'), 'VAS_120_ScheduleAppointment', 'VAS_120_Schedule');
             $schedule.on('click', '[data-vas120-save]', saveAppointment);
         }
 
         function openScheduleDialog() {
             var suggested = label('VAS_120_Review', 'Review') + (currentBpName ? ' — ' + currentBpName : '');
-            $schedule.find('[data-field="title"]').val(suggested);
+            $schedule.find('[data-field="title"]').val(suggested).attr('data-msgkey', 'VAS_120_Review');
             $schedule.find('[data-field="date"]').val('');
             $schedule.find('[data-field="time"]').val('');
             openDialog($schedule);
@@ -860,11 +871,11 @@
             var time = $schedule.find('[data-field="time"]').val() || '';
 
             if (!title) {
-                showError($schedule, label('VAS_120_TitleRequired', 'Please enter a title.'));
+                showError($schedule, label('VAS_120_TitleRequired', 'Please enter a title.'), 'VAS_120_TitleRequired');
                 return;
             }
             if (!date) {
-                showError($schedule, label('VAS_120_DateRequired', 'Please pick a date.'));
+                showError($schedule, label('VAS_120_DateRequired', 'Please pick a date.'), 'VAS_120_DateRequired');
                 return;
             }
 
@@ -872,7 +883,7 @@
             // which are locale-independent, so the server parses them exactly.
             saveAction($schedule, WIDGET_ENDPOINT + 'SaveAppointment',
                 { C_BPartner_ID: currentBpId, title: title, date: date, time: time },
-                label('VAS_120_ScheduleSaveFailed', 'Could not schedule the appointment.'));
+                label('VAS_120_ScheduleSaveFailed', 'Could not schedule the appointment.'), 'VAS_120_ScheduleSaveFailed');
         }
 
         /* ---------- New task (task + customer + due) ------------------------- */
@@ -883,26 +894,26 @@
             var dueId = fieldId('taskdue');
 
             var dueOptions = DUE_OPTIONS.map(function (option) {
-                return '<option value="' + option.days + '">' + escapeHtml(label(option.key, option.text)) + '</option>';
+                return '<option value="' + option.days + '"' + msgKeyAttr(option.key) + '>' + escapeHtml(label(option.key, option.text)) + '</option>';
             }).join('');
 
             var body =
                 '<div class="vas120-field">' +
-                    '<label class="vas120-flabel" for="' + subjectId + '">' + escapeHtml(label('VAS_120_Task', 'Task')) + '</label>' +
-                    '<input type="text" class="vas120-finput" id="' + subjectId + '" data-field="subject" autocomplete="off" placeholder="' + escapeHtml(label('VAS_120_TaskPlaceholder', 'What needs to happen?')) + '">' +
+                    '<label class="vas120-flabel" data-msgkey="VAS_120_Task" for="' + subjectId + '">' + escapeHtml(label('VAS_120_Task', 'Task')) + '</label>' +
+                    '<input type="text" class="vas120-finput" id="' + subjectId + '" data-field="subject" autocomplete="off" data-msgkey="VAS_120_TaskPlaceholder" placeholder="' + escapeHtml(label('VAS_120_TaskPlaceholder', 'What needs to happen?')) + '">' +
                 '</div>' +
                 '<div class="vas120-frow">' +
                     '<div class="vas120-field">' +
-                        '<label class="vas120-flabel" for="' + customerId + '">' + escapeHtml(label('VAS_120_Customer', 'Customer')) + '</label>' +
+                        '<label class="vas120-flabel" data-msgkey="VAS_120_Customer" for="' + customerId + '">' + escapeHtml(label('VAS_120_Customer', 'Customer')) + '</label>' +
                         '<input type="text" class="vas120-finput" id="' + customerId + '" data-field="customer" readonly>' +
                     '</div>' +
                     '<div class="vas120-field">' +
-                        '<label class="vas120-flabel" for="' + dueId + '">' + escapeHtml(label('VAS_120_Due', 'Due')) + '</label>' +
+                        '<label class="vas120-flabel" data-msgkey="VAS_120_Due" for="' + dueId + '">' + escapeHtml(label('VAS_120_Due', 'Due')) + '</label>' +
                         '<select class="vas120-fselect" id="' + dueId + '" data-field="due">' + dueOptions + '</select>' +
                     '</div>' +
                 '</div>';
 
-            $task = buildDialog('vas120-modal-task', label('VAS_120_NewTask', 'New task'), body, label('VAS_120_AddTask', 'Add task'));
+            $task = buildDialog('vas120-modal-task', label('VAS_120_NewTask', 'New task'), body, label('VAS_120_AddTask', 'Add task'), 'VAS_120_NewTask', 'VAS_120_AddTask');
             $task.on('click', '[data-vas120-save]', saveTask);
         }
 
@@ -917,13 +928,13 @@
         function saveTask() {
             var subject = ($task.find('[data-field="subject"]').val() || '').trim();
             if (!subject) {
-                showError($task, label('VAS_120_TaskRequired', 'Please enter a task.'));
+                showError($task, label('VAS_120_TaskRequired', 'Please enter a task.'), 'VAS_120_TaskRequired');
                 return;
             }
 
             saveAction($task, WIDGET_ENDPOINT + 'SaveTask',
                 { C_BPartner_ID: currentBpId, subject: subject, dueDays: Number($task.find('[data-field="due"]').val() || 0) },
-                label('VAS_120_TaskSaveFailed', 'Could not add the task.'));
+                label('VAS_120_TaskSaveFailed', 'Could not add the task.'), 'VAS_120_TaskSaveFailed');
         }
 
         this.refreshWidget = function () {
