@@ -43,6 +43,8 @@ using ViennaAdvantage.Model;
 * VAI052 12-Nov-26 : New process parameter M_PriceList_Version_ID - set on the new Opportunity; its M_PriceList_ID
 *     (read from M_PriceList_Version) is set on the Prospect (a Customer is left unchanged).
 * VAI052 13-Nov-26 : The Currency (M_PriceList.C_Currency_ID) of that Price List is also set on the new Opportunity.
+* 15-Dec-26 : Only a Lead created less than 30 days ago is linked; with an older Lead the Opportunity is
+*     created without a Lead and the Lead is not changed.
 * VAI052 16-Dec-26 : Account/Customer (C_BPartnerSR_ID) is set for a Customer too (C_BPartner_ID as before), so it is
 *     filled when the Opportunity is generated from the Customer window.
 */
@@ -51,6 +53,8 @@ namespace ModelLibrary.Process
     public class VAS_ProspectToOpportunity : SvrProcess
     {
         int _C_Lead_ID;
+        /// <summary>A Lead created this many days ago or earlier is not linked to the new Opportunity</summary>
+        private const int LeadMaxAgeDays = 30;
         //VAI052-Price List Version chosen in the process dialog (optional)
         private int _priceListVersionID = 0;
         protected override void Prepare()
@@ -94,12 +98,17 @@ namespace ModelLibrary.Process
             // without a contact and without a Lead (the Lead is searched by User and Location), and the
             // message says so.
 
-            // Latest Lead of exactly this User and Location (newest Created; Lead ID breaks a tie)
+            // Latest Lead of exactly this User and Location (newest Created; Lead ID breaks a tie).
+            // 15-Dec-26: only a Lead created less than LeadMaxAgeDays days ago is linked. When the newest
+            // Lead is that old or older, the Opportunity is created without a Lead and the Lead stays unchanged.
+            // The cut-off is written as PO writes Created (GlobalVariable.TO_DATE with time, UTC).
             X_C_Lead lead = null;
             if (userID > 0)
             {
                 _C_Lead_ID = Util.GetValueOfInt(DB.ExecuteScalar("SELECT C_Lead_ID FROM C_Lead WHERE AD_User_ID=" + userID
-                    + " AND C_BPartner_Location_ID=" + locationID + " AND IsActive = 'Y' ORDER BY Created DESC, C_Lead_ID DESC", null, Get_TrxName()));
+                    + " AND C_BPartner_Location_ID=" + locationID + " AND IsActive = 'Y'"
+                    + " AND Created > " + GlobalVariable.TO_DATE(DateTime.Now.AddDays(-LeadMaxAgeDays), false)
+                    + " ORDER BY Created DESC, C_Lead_ID DESC", null, Get_TrxName()));
                 if (_C_Lead_ID > 0)
                 {
                     lead = new X_C_Lead(GetCtx(), _C_Lead_ID, Get_TrxName());

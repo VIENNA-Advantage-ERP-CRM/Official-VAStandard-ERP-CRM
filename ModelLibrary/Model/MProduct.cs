@@ -713,6 +713,17 @@ namespace VAdvantage.Model
                 }
             }
 
+            // Manufacturing (VAMFG): Verified is refused while a BOM made from a BOM template has lines without a product.
+            // Called only when Verified changes and the module is installed (16 Dec 2026, replaces the tenant validator)
+            if (!newRecord && Is_ValueChanged("IsVerified"))
+            {
+                string mfgMsg = VAS_MfgBOMHook.BeforeSave(this, newRecord);
+                if (mfgMsg != null)
+                {
+                    log.SaveError("Error", mfgMsg);
+                    return false;
+                }
+            }
 
             return true;
         }

@@ -38,6 +38,7 @@
  *  4 | Couldn't load       | VAS_243_LoadError
  * ──────────────────────────────────────────────────────────────────────────
  * Tooltip - 2026-11-18: compact amounts carry the full amount (browser culture, currency precision) as a hover tooltip; no K/M/B literals here.
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -188,7 +189,7 @@
         function createWidget() {
             $card = $(
                 '<div class="vas243-card">' +
-                    '<div class="vas243-label">' + escapeHtml(label('VAS_243_Title', 'Active Contracts')) + '</div>' +
+                    '<div class="vas243-label" data-msgkey="VAS_243_Title">' + escapeHtml(label('VAS_243_Title', 'Active Contracts')) + '</div>' +
                     '<div class="vas243-valwrap">' +
                         '<div class="vas243-value vas243-skel-value">&nbsp;</div>' +
                         '<div class="vas243-foot">' +
@@ -203,15 +204,15 @@
 
         function renderLoading() {
             $card.find('.vas243-value').addClass('vas243-skel-value').text(' ');
-            $card.find('.vas243-sub').addClass('vas243-skel-sub').text(' ');
-            $card.find('.vas243-tag').text('');
+            $card.find('.vas243-sub').addClass('vas243-skel-sub').text(' ').removeAttr('data-msgkey');
+            $card.find('.vas243-tag').text('').removeAttr('data-msgkey');
             $card.removeClass('is-error');
         }
 
         function renderError() {
             $card.find('.vas243-value').removeClass('vas243-skel-value').text('—');
-            $card.find('.vas243-sub').removeClass('vas243-skel-sub').text(label('VAS_243_LoadError', "Couldn't load"));
-            $card.find('.vas243-tag').text('');
+            $card.find('.vas243-sub').removeClass('vas243-skel-sub').text(label('VAS_243_LoadError', "Couldn't load")).attr('data-msgkey', 'VAS_243_LoadError');
+            $card.find('.vas243-tag').text('').removeAttr('data-msgkey');
             $card.addClass('is-error');
         }
 
@@ -222,8 +223,9 @@
             $card.removeClass('is-error');
             $card.find('.vas243-value').removeClass('vas243-skel-value').text(formatCount(count));
             $card.find('.vas243-sub').removeClass('vas243-skel-sub').text(money + ' ' + label('VAS_243_PortfolioValue', 'portfolio value'))
+                .attr('data-msgkey', 'VAS_243_PortfolioValue')
                 .attr('title', fullMoney(data.LiveValueBase, data.CurrencyIso, data.CurrencyPrecision) || null);
-            $card.find('.vas243-tag').text(label('VAS_243_Live', 'live'));
+            $card.find('.vas243-tag').text(label('VAS_243_Live', 'live')).attr('data-msgkey', 'VAS_243_Live');
         }
 
         function load() {

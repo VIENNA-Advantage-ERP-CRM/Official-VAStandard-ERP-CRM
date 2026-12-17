@@ -26,6 +26,7 @@
 //                     VAS_218_LinesChangedOnServerKept
 //   VAI052 08-Dec-2026  Description: two-line text with "..." at rest and a two-line textarea editor (as VAS_074);
 //                       column headings wrap to two lines before they are cut off
+//   VAI052 16-Dec-2026  data-msgkey added on elements that show AD_Message text
 
 ;VAS = window.VAS || {};
 (function (VAS, $) {
@@ -266,6 +267,15 @@
          */
         function lbl(key, def) {
             return translated(key) || key;   // VAI154: text only from AD_Message
+        }
+
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
 
         /**
@@ -687,10 +697,11 @@
          * Builds the spinning indicator HTML appended to a row while a callout
          * or save is in flight. Matches the VAS_107 pattern.
          * @param {string} label - Accessible aria-label text (e.g. "Saving…").
+         * @param {string} [labelKey] - Message key of the label.
          * @returns {string} HTML string.
          */
-        function rowSpinHtml(label) {
-            return '<span class="vas-ol-row-spin" aria-label="' + esc(label || "") + '"></span>';
+        function rowSpinHtml(label, labelKey) {
+            return '<span class="vas-ol-row-spin"' + msgKeyAttr(labelKey) + ' aria-label="' + esc(label || "") + '"></span>';
         }
 
         /**
@@ -699,14 +710,15 @@
          * @param {object}  line  - Line to toggle.
          * @param {boolean} on    - true = show spinner, false = hide.
          * @param {string}  label - Optional aria-label shown on the spinner.
+         * @param {string}  [labelKey] - Message key of the label.
          */
-        function setRowBusy(line, on, label) {
+        function setRowBusy(line, on, label, labelKey) {
             line._busy = on;
             if (!$linesBody) return;
             var $r = $linesBody.find('[data-rowid="' + line.rowId + '"]');
             $r.toggleClass("is-busy", on);
             $r.find(".vas-ol-row-spin").remove();
-            if (on) $r.append(rowSpinHtml(label || msg("VAS_218_Calculating")));
+            if (on) $r.append(rowSpinHtml(label || msg("VAS_218_Calculating"), label ? labelKey : "VAS_218_Calculating"));
         }
 
         /**
@@ -962,7 +974,7 @@
                         renderAll();
                     } catch (e) {
                         if (VIS && VIS.log) VIS.log.severe("VAS_218 fetchData parse error: " + e);
-                        showToast(msg("VAS_218_LoadError"), true);
+                        showToast(msg("VAS_218_LoadError"), true, "VAS_218_LoadError");
                         flushLoadWaiters(false);
                         return;
                     }
@@ -976,7 +988,7 @@
                 error: function () {
                     if (mySeq !== fetchSeq) return;   // a newer load answers the waiters
                     setGridBusy(false);
-                    showToast(msg("VAS_218_LoadError"), true);
+                    showToast(msg("VAS_218_LoadError"), true, "VAS_218_LoadError");
                     flushLoadWaiters(false);
                 }
             });
@@ -1043,8 +1055,8 @@
             function next(i) {
                 if (i >= todo.length) {
                     renderAll();
-                    if (zero.length) showToast(lbl("VAS_218_PriceZeroNotOnList", "No price on the selected price list (other currency) - price set to 0 for:") + " " + zero.join(", "));
-                    if (kept.length) showToast(lbl("VAS_218_PriceKeptNotOnList", "No price on the selected price list - previous price kept for:") + " " + kept.join(", "));
+                    if (zero.length) showToast(lbl("VAS_218_PriceZeroNotOnList", "No price on the selected price list (other currency) - price set to 0 for:") + " " + zero.join(", "), false, "VAS_218_PriceZeroNotOnList");
+                    if (kept.length) showToast(lbl("VAS_218_PriceKeptNotOnList", "No price on the selected price list - previous price kept for:") + " " + kept.join(", "), false, "VAS_218_PriceKeptNotOnList");
                     if (done) done();
                     return;
                 }
@@ -1208,11 +1220,11 @@
             lines = newKeep.concat(merged, strays);
             if (carriedLines.length) {
                 showToast(lbl("VAS_218_LinesChangedOnServerKept",
-                    "Some edited lines were changed on the server - your changes were applied to the server version"));
+                    "Some edited lines were changed on the server - your changes were applied to the server version"), false, "VAS_218_LinesChangedOnServerKept");
             }
             if (removed) {
                 showToast(lbl("VAS_218_LinesChangedOnServer",
-                    "Some edited lines were changed or removed on the server - the server version is shown for them"));
+                    "Some edited lines were changed or removed on the server - the server version is shown for them"), false, "VAS_218_LinesChangedOnServer");
             }
             return carriedLines;
         }
@@ -1367,30 +1379,41 @@
          */
         /* VAI154: name of a field as the window shows it: AD_Field.Name in the language of the user (the server resolves
            AD_Field_Trl). The AD_Message text is the fallback while the dictionary metadata is not loaded. */
-        function fieldName(col, key, fallback) {
+        function fieldName(col, key, fallback, keys) {
             var m = colMeta(col);
-            return (m && m.Name) ? m.Name : lbl(key, fallback);
+            if (m && m.Name) return m.Name;
+            if (keys) keys.push(key);   // AD_Message text is shown
+            return lbl(key, fallback);
         }
 
         /* Text of a grid column head: a single field uses its field name; a head that shows two fields joins their names. */
-        function headerText(id) {
+        function headerText(id, keys) {
             var both = function (a, b, key, fb) {
                 var ma = colMeta(a), mb = colMeta(b);
-                return (ma && ma.Name && mb && mb.Name) ? ma.Name + " / " + mb.Name : lbl(key, fb);
+                if (ma && ma.Name && mb && mb.Name) return ma.Name + " / " + mb.Name;
+                if (keys) keys.push(key);
+                return lbl(key, fb);
             };
             switch (id) {
                 case "productcharge": return both("M_Product_ID", "C_Charge_ID", "VAS_218_Product", "Product / Charge");
-                case "description":   return fieldName("Description", "VAS_218_Desc", "Description");
+                case "description":   return fieldName("Description", "VAS_218_Desc", "Description", keys);
                 case "qtyuom":        return both("PlannedQty", "C_UOM_ID", "VAS_218_PlannedQtyUOM", "Qty / UOM");
-                case "price":         return fieldName("PlannedPrice", "VAS_218_PlannedPrice", "Planned Price");
-                case "amt":           return fieldName("PlannedAmt", "VAS_218_PlannedAmt", "Planned Amt");
+                case "price":         return fieldName("PlannedPrice", "VAS_218_PlannedPrice", "Planned Price", keys);
+                case "amt":           return fieldName("PlannedAmt", "VAS_218_PlannedAmt", "Planned Amt", keys);
             }
             return "";
         }
 
+        /* One column head cell; carries data-msgkey when its text comes from AD_Message. */
+        function headCell(id, cls) {
+            var keys = [];
+            var text = headerText(id, keys);
+            return '<div class="' + cls + '" role="columnheader"' + msgKeyAttr.apply(null, keys) + '>' + esc(text) + '</div>';
+        }
+
         function buildHeadRow() {
             var $row = $('<div class="vas-ol-row vas-ol-row--head" role="row"></div>');
-            $selectAll = $('<input type="checkbox" aria-label="' + esc(lbl("VAS_218_SelectAll", "Select all")) + '">');
+            $selectAll = $('<input type="checkbox" data-msgkey="VAS_218_SelectAll" aria-label="' + esc(lbl("VAS_218_SelectAll", "Select all")) + '">');
             $row.append($('<div class="vas-ol-cell vas-ol-cell--check" role="columnheader"></div>').append($selectAll));
             $selectAll.on("change", function () {
                 var checked = this.checked;
@@ -1402,11 +1425,11 @@
                 }
                 updateToolbarState();
             });
-            $row.append('<div class="vas-ol-cell" role="columnheader">' + esc(headerText("productcharge")) + '</div>');
-            $row.append('<div class="vas-ol-cell" role="columnheader">' + esc(headerText("description")) + '</div>');
-            $row.append('<div class="vas-ol-cell vas-ol-cell--right" role="columnheader">' + esc(headerText("qtyuom")) + '</div>');
-            $row.append('<div class="vas-ol-cell vas-ol-cell--right" role="columnheader">' + esc(headerText("price")) + '</div>');
-            $row.append('<div class="vas-ol-cell vas-ol-cell--right" role="columnheader">' + esc(headerText("amt")) + '</div>');
+            $row.append(headCell("productcharge", "vas-ol-cell"));
+            $row.append(headCell("description", "vas-ol-cell"));
+            $row.append(headCell("qtyuom", "vas-ol-cell vas-ol-cell--right"));
+            $row.append(headCell("price", "vas-ol-cell vas-ol-cell--right"));
+            $row.append(headCell("amt", "vas-ol-cell vas-ol-cell--right"));
             // Last (blank) header cell: the row Undo icon has its own grid column, as in the
             // Create Order panel. Opportunity lines have no Additional Info modal, so no "..." here.
             $row.append('<div class="vas-ol-cell vas-ol-cell--more" role="columnheader"></div>');
@@ -1428,7 +1451,7 @@
             $totalsRow.empty();
             var amt = otherAmt;
             for (var i = 0; i < lines.length; i++) amt += +lineVal(lines[i], "PlannedAmt") || 0;
-            $totalsRow.append(totalsRow(lbl("GrandTotal", "Planned Amount") + ":", fmtCurrency(amt), true));
+            $totalsRow.append(totalsRow(lbl("GrandTotal", "Planned Amount") + ":", fmtCurrency(amt), true, "GrandTotal"));
         }
 
         /**
@@ -1436,11 +1459,12 @@
          * @param {string} label
          * @param {string} value
          * @param {boolean} isLast - Adds a separator class if true.
+         * @param {string} [labelKey] - Message key of the label.
          * @returns {jQuery}
          */
-        function totalsRow(label, value, isLast) {
+        function totalsRow(label, value, isLast, labelKey) {
             return '<div class="vas-ol-totals-row' + (isLast ? ' vas-ol-totals-row--grand' : '') + '">' +
-                   '<span class="vas-ol-totals-row__label">' + esc(label) + '</span>' +
+                   '<span class="vas-ol-totals-row__label"' + msgKeyAttr(labelKey) + '>' + esc(label) + '</span>' +
                    '<span class="vas-ol-totals-row__value">' + esc(value) + '</span>' +
                    '</div>';
         }
@@ -1462,7 +1486,7 @@
             var pageInfo   = fmtInt(linePage) + " / " + fmtInt(totalPages);
 
             $pager.html(
-                '<span class="vas-ol-linepager__showing">' + esc(showing) + '</span>' +
+                '<span class="vas-ol-linepager__showing" data-msgkey="VAS_218_Showing, VAS_218_Of">' + esc(showing) + '</span>' +
                 '<div class="vas-ol-linepager__nav">' +
                     '<button type="button" class="vas-ol-attr-pagebtn" data-act="lp-prev"' + (linePage <= 1 ? ' disabled' : '') + '>&#8249;</button>' +
                     '<span class="vas-ol-linepager__info">' + esc(pageInfo) + '</span>' +
@@ -1475,7 +1499,7 @@
                 if (hasUnsavedLineWithItem()) {
                     showConfirmDialog(msg("VAS_218_UnsavedChanges"), function () {
                         fetchData(parent && parent.VAS_Opportunity_ID, linePage - 1);
-                    });
+                    }, null, false, "VAS_218_UnsavedChanges");
                     return;
                 }
                 fetchData(parent && parent.VAS_Opportunity_ID, linePage - 1);
@@ -1485,7 +1509,7 @@
                 if (hasUnsavedLineWithItem()) {
                     showConfirmDialog(msg("VAS_218_UnsavedChanges"), function () {
                         fetchData(parent && parent.VAS_Opportunity_ID, linePage + 1);
-                    });
+                    }, null, false, "VAS_218_UnsavedChanges");
                     return;
                 }
                 fetchData(parent && parent.VAS_Opportunity_ID, linePage + 1);
@@ -1512,8 +1536,9 @@
          * when it is there (as VAS_074 / VAS_304 / VAS.PanelUtil).
          * @param {string} message - Message text.
          * @param {boolean} isError - Renders in error styling when true (own toast only).
+         * @param {string} [msgKey] - Message key of the text (own toast only).
          */
-        function showToast(message, isError) {
+        function showToast(message, isError, msgKey) {
             if (window.VIS && VIS.ADD && typeof VIS.ADD.Notification === "function") {
                 VIS.ADD.Notification(message);
                 return;
@@ -1522,6 +1547,7 @@
             var duration = Math.min(12000, Math.max(5000, 3800 + text.length * 60));
             var cls = "vas-ol-toast" + (isError ? " vas-ol-toast-error" : "");
             var $t = $('<div class="' + cls + '" role="status" aria-live="polite"></div>').text(text);
+            if (msgKey) $t.attr("data-msgkey", msgKey);
             $t[0].style.cursor = "pointer";
             $("body").append($t);
             activeToasts.push($t);
@@ -1558,24 +1584,27 @@
          * @param {Function} onConfirm  - Callback executed when the user clicks the OK button.
          * @param {string}   [okLabel]  - Label for the OK button (defaults to "OK").
          * @param {boolean}  [isDanger] - When true the OK button uses danger (red) styling.
+         * @param {string}   [messageKey] - Message key of the message text.
+         * @param {string}   [okLabelKey] - Message key of okLabel.
          */
-        function showConfirmDialog(message, onConfirm, okLabel, isDanger) {
+        function showConfirmDialog(message, onConfirm, okLabel, isDanger, messageKey, okLabelKey) {
             // Dismiss any previous confirm dialog
             $("#vasOlConfirm").remove();
             $(document).off("keydown.vasol-confirm");
 
             var btnClass = isDanger ? "vas-ol-btn vas-ol-btn--danger" : "vas-ol-btn vas-ol-btn--primary";
             var okText   = okLabel || msg("VAS_218_Ok", "OK");
+            var okKey    = okLabel ? okLabelKey : "VAS_218_Ok";
 
             var $dlg = $(
                 '<div class="vas-ol-dialog-backdrop" id="vasOlConfirm">' +
                     '<div class="vas-ol-dialog vas-ol-confirm-dialog">' +
                         '<div class="vas-ol-confirm-body">' +
-                            '<p class="vas-ol-confirm-msg">' + esc(message) + '</p>' +
+                            '<p class="vas-ol-confirm-msg"' + msgKeyAttr(messageKey) + '>' + esc(message) + '</p>' +
                         '</div>' +
                         '<div class="vas-ol-dialog__footer vas-ol-dialog__footer--end">' +
-                            '<button type="button" class="vas-ol-btn vas-ol-btn--outline" id="vasOlConfirmCancel">' + esc(msg("VAS_218_Cancel", "Cancel")) + '</button>' +
-                            '<button type="button" class="' + btnClass + '" id="vasOlConfirmOk">' + esc(okText) + '</button>' +
+                            '<button type="button" class="vas-ol-btn vas-ol-btn--outline" id="vasOlConfirmCancel" data-msgkey="VAS_218_Cancel">' + esc(msg("VAS_218_Cancel", "Cancel")) + '</button>' +
+                            '<button type="button" class="' + btnClass + '" id="vasOlConfirmOk"' + msgKeyAttr(okKey) + '>' + esc(okText) + '</button>' +
                         '</div>' +
                     '</div>' +
                 '</div>'
@@ -1753,7 +1782,7 @@
             $grid.append($linesBody);
 
             if (!lines.length) {
-                $linesBody.append('<div class="vas-ol-emptyrow">' + esc(msg("VAS_218_NoLines")) + '</div>');
+                $linesBody.append('<div class="vas-ol-emptyrow" data-msgkey="VAS_218_NoLines">' + esc(msg("VAS_218_NoLines")) + '</div>');
             } else {
                 for (var i = 0; i < lines.length; i++) {
                     seedAllColumns(lines[i]);
@@ -1791,7 +1820,7 @@
          * @param {object} line  - Line object owning this field.
          * @param {string} field - Logical field name ("product", "description", etc.).
          * @param {string} text  - Current display text.
-         * @param {object} opts  - { placeholder, align, cls, readOnly }
+         * @param {object} opts  - { placeholder, placeholderKey, align, cls, readOnly }
          * @returns {jQuery}
          */
         function dispInput(line, field, text, opts) {
@@ -1799,6 +1828,7 @@
             var $i = $('<input type="text" readonly tabindex="-1" draggable="false" class="vas-ol-cell-edit__input vas-ol-cell-disp" />');
             $i.val(text || "");
             if (opts.placeholder) $i.attr("placeholder", opts.placeholder);
+            if (opts.placeholderKey) $i.attr("data-msgkey", opts.placeholderKey);
             if (opts.align === "right") $i.css("text-align", "right");
             if (opts.cls) $i.addClass(opts.cls);
             $i.attr("title", text || "");
@@ -1818,11 +1848,13 @@
          * @param {string} field       - Logical field name.
          * @param {string} text        - Value to show.
          * @param {string} placeholder - Shown while the value is empty.
+         * @param {string} [placeholderKey] - Message key of the placeholder.
          * @returns {jQuery}
          */
-        function dispText(line, field, text, placeholder) {
+        function dispText(line, field, text, placeholder, placeholderKey) {
             var $d = $('<div class="vas-ol-cell-disp vas-ol-cell-disp--clamp"></div>');
             $d.text(text).attr({ title: text, "data-placeholder": placeholder });
+            if (placeholderKey) $d.attr("data-msgkey", placeholderKey);
             $d.on("click", function () { startEdit(line, field); });
             return $d;
         }
@@ -2042,7 +2074,7 @@
             // synchronous DOM operations complete so getBoundingClientRect() returns real
             // viewport coordinates. The guard in positionCatalog() handles early close.
             setTimeout(positionCatalog, 0);
-            catalog.$pop.html('<div class="vas-ol-catalog__hint">' + esc(msg("VAS_218_Loading")) + "</div>");
+            catalog.$pop.html('<div class="vas-ol-catalog__hint" data-msgkey="VAS_218_Loading">' + esc(msg("VAS_218_Loading")) + "</div>");
             loadCatalogPage(inner, line, $inp, true);
         }
 
@@ -2180,7 +2212,7 @@
         function appendCatalogRows(items, startIdx) {
             if (!catalog.$pop) return;
             if (startIdx === 0 && !items.length) {
-                catalog.$pop.html('<div class="vas-ol-catalog__hint">' + esc(msg("VAS_218_NoMatches")) + "</div>");
+                catalog.$pop.html('<div class="vas-ol-catalog__hint" data-msgkey="VAS_218_NoMatches">' + esc(msg("VAS_218_NoMatches")) + "</div>");
                 positionCatalog();
                 return;
             }
@@ -2205,7 +2237,7 @@
             var tooltip  = esc(it.DisplayName + (it.SearchKey ? " (" + it.SearchKey + ")" : ""));
             return '<button type="button" class="vas-ol-catalog-popover__item" data-catalog-item="true" data-idx="' + idx + '" title="' + tooltip + '">' +
                 '<span class="vas-ol-catalog-popover__name">' + esc(it.DisplayName) + "</span>" +
-                '<span class="vas-ol-badge vas-ol-badge--' + badge + '">' + esc(blabel) + "</span></button>";
+                '<span class="vas-ol-badge vas-ol-badge--' + badge + '"' + msgKeyAttr(isCharge ? "VAS_218_Charge" : "VAS_218_Product") + '>' + esc(blabel) + "</span></button>";
         }
 
         /**
@@ -2287,7 +2319,7 @@
                 var inner = $('<div style="position:relative"></div>');
                 var $inp  = $('<input type="text" class="vas-ol-cell-edit__input" />');
                 $inp.val(pName);
-                $inp.attr("placeholder", msg("VAS_218_SearchProduct"));
+                $inp.attr("placeholder", msg("VAS_218_SearchProduct")).attr("data-msgkey", "VAS_218_SearchProduct");
                 $inp.on("input", function () { scheduleCatalog($(this).val(), inner, line, $inp); });
                 $inp.on("blur", function (e) {
                     // Focus moved to a catalog item — let its mousedown pick it
@@ -2327,7 +2359,7 @@
                 setTimeout(function () { $inp.focus(); $inp.select(); }, 0);
             } else {
                 wrap.append(dispInput(line, "product", pName,
-                    { placeholder: msg("VAS_218_AddProductCharge") }));
+                    { placeholder: msg("VAS_218_AddProductCharge"), placeholderKey: "VAS_218_AddProductCharge" }));
                 // Attribute link sub-line for products that carry an attribute set
                 if (line.values.M_Product_ID > 0 && (disp.attrName || disp.hasAttributeSet)) {
                     // No attribute yet: "Set attribute…" while the line is unsaved (new or edited),
@@ -2337,7 +2369,8 @@
                         || ((line._isNew || line._dirty) ? msg("VAS_218_SetAttribute") : "---");
                     var $attr   = $('<span class="vas-ol-attr-link"></span>').text(attrTxt)
                                     .attr("title", disp.attrName || msg("VAS_218_SetAttribute"));
-                    if (!disp.attrName) $attr.addClass("vas-ol-attr-link--empty");
+                    // text / tooltip show the message only while there is no attribute name
+                    if (!disp.attrName) $attr.addClass("vas-ol-attr-link--empty").attr("data-msgkey", "VAS_218_SetAttribute");
                     $attr.on("click", (function (ln) { return function (e) { e.stopPropagation(); openAttrDialog(ln); }; })(line));
                     wrap.append($attr);
                 }
@@ -2362,7 +2395,8 @@
                 // Two-line <textarea> so long text wraps while typing, as in the AP Invoice panel (VAS_074)
                 var $inp = $('<textarea rows="2" class="vas-ol-cell-edit__input vas-ol-cell-edit__text"></textarea>')
                     .val(line.values.Description || "")
-                    .attr("placeholder", lbl("VAS_218_AddDescription", "Add description…"));
+                    .attr("placeholder", lbl("VAS_218_AddDescription", "Add description…"))
+                    .attr("data-msgkey", "VAS_218_AddDescription");
                 var dLen = colFieldLength("Description");
                 if (dLen > 0) $inp.attr("maxlength", dLen);
                 // Height follows the text: one line, at most two (CSS max-height), then it scrolls
@@ -2406,7 +2440,7 @@
                 }, 0);
             } else {
                 wrap.append(dispText(line, "description", line.values.Description || "",
-                    lbl("VAS_218_AddDescription", "Add description…")));
+                    lbl("VAS_218_AddDescription", "Add description…"), "VAS_218_AddDescription"));
             }
             return cell;
         }
@@ -2470,7 +2504,7 @@
                 var hasQ = v.PlannedQty !== undefined && +v.PlannedQty !== 0;
                 wrap.append(dispInput(line, "quantity",
                     hasQ ? fmtQty(v.PlannedQty, qtyPrec(line)) : "",   // VAI154: shown with the precision of the unit
-                    { align: "right", placeholder: lbl("VAS_218_Qty", "Qty"), cls: "vas-ol-qtyval" }));
+                    { align: "right", placeholder: lbl("VAS_218_Qty", "Qty"), placeholderKey: "VAS_218_Qty", cls: "vas-ol-qtyval" }));
             }
 
             // ── UOM ──
@@ -2518,7 +2552,7 @@
             } else {
                 wrap.append(dispInput(line, "uom",
                     (line.display && line.display.uomName) || "",
-                    { align: "right", placeholder: lbl("VAS_218_UOM", "UOM"), cls: "vas-ol-uomsub vas-ol-cell-disp--sub", readOnly: uomRO }));
+                    { align: "right", placeholder: lbl("VAS_218_UOM", "UOM"), placeholderKey: "VAS_218_UOM", cls: "vas-ol-uomsub vas-ol-cell-disp--sub", readOnly: uomRO }));
             }
             return cell;
         }
@@ -2598,7 +2632,7 @@
             if (line._sel) $row.addClass("is-selected");
 
             // Col 1 – Checkbox (selection is kept on the line: _sel)
-            var $cb = $('<input type="checkbox" aria-label="' + esc(lbl("VAS_218_SelectLine", "Select line")) + '">');
+            var $cb = $('<input type="checkbox" data-msgkey="VAS_218_SelectLine" aria-label="' + esc(lbl("VAS_218_SelectLine", "Select line")) + '">');
             $cb.prop("checked", !!line._sel);
             $row.append($('<div class="vas-ol-cell vas-ol-cell--check" role="cell"></div>').append($cb));
             $cb.on("change", function () {
@@ -2655,7 +2689,8 @@
             // keeps its indicator even if renderRow() rebuilds the row DOM.
             if (line._saving || line._busy) {
                 var spinLabel = line._saving ? msg("VAS_218_Saving") : msg("VAS_218_Calculating");
-                $row.addClass("is-busy").append(rowSpinHtml(spinLabel));
+                var spinKey   = line._saving ? "VAS_218_Saving" : "VAS_218_Calculating";
+                $row.addClass("is-busy").append(rowSpinHtml(spinLabel, spinKey));
             }
 
             // Undo button: reverts saved+dirty row to last snapshot, or discards a new row.
@@ -2667,7 +2702,8 @@
                 var undoTitle = (canDiscardNew
                     ? msg("VAS_218_UndoNewLine")
                     : msg("VAS_218_UndoChanges")) + " (Ctrl+Alt+Z)";
-                var $undo = $('<button type="button" class="vas-ol-undo-btn" title="' + esc(undoTitle) + '">↺</button>');
+                var undoKey = canDiscardNew ? "VAS_218_UndoNewLine" : "VAS_218_UndoChanges";
+                var $undo = $('<button type="button" class="vas-ol-undo-btn"' + msgKeyAttr(undoKey) + ' title="' + esc(undoTitle) + '">↺</button>');
                 var undoAct = canDiscardNew ? discardNewLine : undoLine;
                 // mousedown + preventDefault: keeps the focused cell from blurring+committing
                 // before Undo fires (same pattern as the Save button).
@@ -2740,7 +2776,7 @@
 
             var html = '<div id="vasOlMore" class="vas-ol-more-popover">' +
                        '<div class="vas-ol-more-header">' +
-                           '<span>' + esc(lbl("VAS_218_More", "More")) + '</span>' +
+                           '<span data-msgkey="VAS_218_More">' + esc(lbl("VAS_218_More", "More")) + '</span>' +
                            '<button class="vas-ol-more-close" id="vasOlMoreClose">&#x2715;</button>' +
                        '</div>' +
                        '<div class="vas-ol-more-body">';
@@ -2749,7 +2785,7 @@
             for (var g = 0; g < MORE_FIELD_GROUPS.length; g++) {
                 var grp = MORE_FIELD_GROUPS[g];
                 html += '<div class="vas-ol-more-group">' +
-                        '<div class="vas-ol-more-group-title">' + esc(lbl(grp.key, grp.def)) + '</div>';
+                        '<div class="vas-ol-more-group-title"' + msgKeyAttr(grp.key) + '>' + esc(lbl(grp.key, grp.def)) + '</div>';
 
                 // Render fields from ADDITIONAL_INFO_FIELDS that belong to this group
                 var anchor   = grp.anchor;
@@ -2914,8 +2950,11 @@
                         guaranteeDate: lbl("VAS_218_GuaranteeDate", "Guarantee Date"),
                         qtyOnHand: lbl("VAS_218_QtyOnHand", "On Hand")
                     },
+                    gridLabelKeys: { code: "VAS_218_Code", guaranteeDate: "VAS_218_GuaranteeDate", qtyOnHand: "VAS_218_QtyOnHand" },
                     lbl: lbl, esc: esc, icon: icon,
-                    showBusy: showBusy, showToast: showToast,
+                    showBusy: showBusy,
+                    // showToast is (message, isError, msgKey); the control passes (message, msgKey).
+                    showToast: function (message, msgKey) { showToast(message, false, msgKey); },
                     dateStr: dateStr, fmtMoney: fmtMoney, parseNum: parseNum,
                     onApply: function (res) {
                         var asi = (res && res.M_AttributeSetInstance_ID) || 0;
@@ -3149,17 +3188,17 @@
         // ── Validate line ────────────────────────────────────────────────────
 
         /**
-         * Validates a line before saving; returns null if valid or an error message string.
+         * Validates a line before saving; returns null if valid or the error message key.
          * @param {object} line
          * @returns {string|null}
          */
         function validateLine(line) {
             var v = line.values || {};
             if (!v.M_Product_ID && !v.C_Charge_ID) {
-                return msg("VAS_218_ProductRequired");
+                return "VAS_218_ProductRequired";
             }
             if (!(parseNum(v.PlannedQty) > 0)) {
-                return msg("VAS_218_QtyRequired");
+                return "VAS_218_QtyRequired";
             }
             return null;
         }
@@ -3277,7 +3316,7 @@
                     try {
                         var res = (typeof raw === "string") ? JSON.parse(raw) : raw;
                         if (res && res.ErrorKey) {
-                            showToast(res.ErrorDetail || msg(res.ErrorKey) || msg("VAS_218_DeleteError"), true);
+                            showToast(res.ErrorDetail || msg(res.ErrorKey) || msg("VAS_218_DeleteError"), true, res.ErrorDetail ? null : res.ErrorKey);
                             renderAll();
                         } else if (res && res.Success) {
                             // The server only returns persisted rows. Keep the panel's unsaved work:
@@ -3310,17 +3349,17 @@
                             // record so the header, the form and the right panel show it at once.
                             refreshHeaderRecord();
                         } else {
-                            showToast(msg("VAS_218_DeleteError"), true);
+                            showToast(msg("VAS_218_DeleteError"), true, "VAS_218_DeleteError");
                             renderAll();
                         }
                     } catch (e) {
-                        showToast(msg("VAS_218_DeleteError"), true);
+                        showToast(msg("VAS_218_DeleteError"), true, "VAS_218_DeleteError");
                         renderAll();
                     }
                 }
             ).fail(function () {
                 showBusy(false);
-                showToast(msg("VAS_218_DeleteError"), true);
+                showToast(msg("VAS_218_DeleteError"), true, "VAS_218_DeleteError");
                 renderAll();
             });
         }
@@ -3363,7 +3402,7 @@
             if (!tabHasUnsavedChanges()) { cb(true); return; }
             var tab = curTab || (self && self.curTab);
             function notSaved() {
-                showToast(lbl("VAS_218_HeaderNotSaved", "The header could not be saved - the lines were not saved"));
+                showToast(lbl("VAS_218_HeaderNotSaved", "The header could not be saved - the lines were not saved"), false, "VAS_218_HeaderNotSaved");
                 cb(false);
             }
             if (!tab || typeof tab.dataSave !== "function") { notSaved(); return; }
@@ -3393,7 +3432,7 @@
                 VIS.ADialog.confirm("SaveChanges?", true, warning, "Confirm", function (result) {
                     if (!result) {
                         // Declined: nothing is saved - say so, the user clicked Save / Delete on the lines
-                        showToast(lbl("VAS_218_HeaderNotConfirmed", "The header change was not confirmed - the lines were not saved"));
+                        showToast(lbl("VAS_218_HeaderNotConfirmed", "The header change was not confirmed - the lines were not saved"), false, "VAS_218_HeaderNotConfirmed");
                         cb(false);
                         return;
                     }
@@ -3447,7 +3486,9 @@
             var saveLbl = lbl("VAS_218_Save", "Save row");
             if (dirtyCount > 1) saveLbl += lbl("VAS_218_PluralS", "s");
             if (dirtyCount > 0) saveLbl += " (" + fmtInt(dirtyCount) + ")";
-            $saveBtn.find(".vas-ol-save-lbl").text(saveLbl);
+            $saveBtn.find(".vas-ol-save-lbl").text(saveLbl)
+                .attr("data-msgkey", dirtyCount > 1 ? "VAS_218_Save, VAS_218_PluralS" : "VAS_218_Save");
+            $saveBtn.attr("data-msgkey", dirtyCount > 1 ? "VAS_218_Save, VAS_218_PluralS" : "VAS_218_Save");
             $saveBtn.prop("disabled", locked)
                     .toggleClass("vas-ol-is-disabled", locked || dirtyCount === 0);
 
@@ -3520,7 +3561,7 @@
             // rows again and insert them a second time.
             if (saveInFlight) { if (done) done(false); return; }
             if (!parent || !parent.VAS_Opportunity_ID) {
-                showToast(msg("VAS_218_NoOpportunity"), true);
+                showToast(msg("VAS_218_NoOpportunity"), true, "VAS_218_NoOpportunity");
                 if (done) done(false);
                 return;
             }
@@ -3533,9 +3574,9 @@
                 if (lines[i]._saving) continue;           // already on its way to the server
                 if (restrictIds && !restrictIds[lines[i].rowId]) continue;
                 if (lines[i]._dirty || lines[i]._isNew) {
-                    var errMsg = validateLine(lines[i]);
-                    if (errMsg) {
-                        showToast(errMsg, true);
+                    var errKey = validateLine(lines[i]);
+                    if (errKey) {
+                        showToast(msg(errKey), true, errKey);
                         if (done) done(false);
                         return;
                     }
@@ -3566,7 +3607,7 @@
             var savingLabel = msg("VAS_218_Saving");
             for (var k = 0; k < dirtyLines.length; k++) {
                 dirtyLines[k]._saving = true;
-                setRowBusy(dirtyLines[k], true, savingLabel);
+                setRowBusy(dirtyLines[k], true, savingLabel, "VAS_218_Saving");
             }
             // No panel overlay for the line save: each saving row shows its own spinner and the user
             // can keep adding / editing other lines meanwhile. (The overlay is for the header save.)
@@ -3593,7 +3634,7 @@
                         var res = (typeof raw === "string") ? JSON.parse(raw) : raw;
                         if (res && res.ErrorKey) {
                             renderAll();
-                            showToast(res.ErrorDetail || msg(res.ErrorKey) || msg("VAS_218_SaveError"), true);
+                            showToast(res.ErrorDetail || msg(res.ErrorKey) || msg("VAS_218_SaveError"), true, res.ErrorDetail ? null : res.ErrorKey);
                             if (done) done(false);
                         } else if (res && res.Success) {
                             // Replace the saved lines with the server-confirmed page — this clears
@@ -3624,19 +3665,19 @@
                             lines = newKeep.concat(merged, strays);
                             if (editing && !lineById(editing.rowId)) editing = null;
                             renderAll();
-                            showToast(msg("VAS_218_SaveSuccess"), false);
+                            showToast(msg("VAS_218_SaveSuccess"), false, "VAS_218_SaveSuccess");
                             // Refresh the parent opportunity header so aggregated fields
                             // (PlannedAmt etc.) update in the status bar and right panel.
                             refreshHeaderRecord();
                             if (done) done(true);
                         } else {
                             renderAll();
-                            showToast(msg("VAS_218_SaveError"), true);
+                            showToast(msg("VAS_218_SaveError"), true, "VAS_218_SaveError");
                             if (done) done(false);
                         }
                     } catch (e) {
                         renderAll();
-                        showToast(msg("VAS_218_SaveError"), true);
+                        showToast(msg("VAS_218_SaveError"), true, "VAS_218_SaveError");
                         if (done) done(false);
                     }
                 }
@@ -3646,7 +3687,7 @@
                     dirtyLines[k]._saving = false;
                     dirtyLines[k]._busy   = false;
                 }
-                showToast(msg("VAS_218_SaveError"), true);
+                showToast(msg("VAS_218_SaveError"), true, "VAS_218_SaveError");
                 renderAll();
                 if (done) done(false);
             });
@@ -3757,7 +3798,7 @@
             var html = '<div class="vas-ol-modal-overlay" id="vasOlAI">' +
                        '<div class="vas-ol-modal">' +
                        '<div class="vas-ol-modal-header">' +
-                           '<span>' + esc(lbl("VAS_218_AdditionalInfo", "Additional Info")) + '</span>' +
+                           '<span data-msgkey="VAS_218_AdditionalInfo">' + esc(lbl("VAS_218_AdditionalInfo", "Additional Info")) + '</span>' +
                            '<button class="vas-ol-modal-close" id="vasOlAIClose">&#x2715;</button>' +
                        '</div>' +
                        '<div class="vas-ol-modal-body" id="vasOlAIBody">';
@@ -3776,8 +3817,8 @@
 
             html += '</div>' + // modal-body
                     '<div class="vas-ol-modal-footer">' +
-                        '<button class="vas-ol-btn-ok" id="vasOlAIOk">'     + esc(lbl("VAS_218_Ok",     "OK"))     + '</button>' +
-                        '<button class="vas-ol-btn-cancel" id="vasOlAICancel">' + esc(lbl("VAS_218_Cancel", "Cancel")) + '</button>' +
+                        '<button class="vas-ol-btn-ok" id="vasOlAIOk" data-msgkey="VAS_218_Ok">'     + esc(lbl("VAS_218_Ok",     "OK"))     + '</button>' +
+                        '<button class="vas-ol-btn-cancel" id="vasOlAICancel" data-msgkey="VAS_218_Cancel">' + esc(lbl("VAS_218_Cancel", "Cancel")) + '</button>' +
                     '</div>' +
                     '</div></div>'; // modal, overlay
 
@@ -3855,10 +3896,10 @@
                  */
                 onDelete: function () {
                     if (!$grid || !$grid.find(".is-selected").length) {
-                        showToast(msg("VAS_218_SelectRowToDelete"));
+                        showToast(msg("VAS_218_SelectRowToDelete"), false, "VAS_218_SelectRowToDelete");
                         return;
                     }
-                    showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true);
+                    showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true, "VAS_218_ConfirmDelete", "VAS_218_Delete");
                 },
                 /**
                  * Alt+Ctrl+Z — discard the focused or first new/dirty line.
@@ -3889,14 +3930,14 @@
                             if (!lines[i]._saving && (lines[i]._isNew || lines[i]._dirty)) { target = lines[i]; break; }
                         }
                     }
-                    if (!target) { showToast(msg("VAS_218_NothingToUndo")); return; }
+                    if (!target) { showToast(msg("VAS_218_NothingToUndo"), false, "VAS_218_NothingToUndo"); return; }
                     if (target._isNew) { discardNewLine(target); } else { undoLine(target); }
                 },
                 /** Alt+Ctrl+Q — refresh the current page (same as the Refresh button). */
                 onRefresh: function () {
                     if (!parent || !parent.VAS_Opportunity_ID) return;
                     if (hasUnsavedLineWithItem()) {
-                        showToast(msg("VAS_218_RefreshWithUnsaved"), true);
+                        showToast(msg("VAS_218_RefreshWithUnsaved"), true, "VAS_218_RefreshWithUnsaved");
                         return;
                     }
                     fetchData(parent.VAS_Opportunity_ID, linePage);
@@ -3942,12 +3983,12 @@
             // Build panel skeleton
             var $panel   = $('<div class="vas-ol-panel"></div>');
             var $header  = $('<header class="vas-ol-panel__header"></header>');
-            var $title   = $('<div><h2 class="vas-ol-panel__title">' + esc(lbl("VAS_218_OppLinesSummary", "Opportunity Lines")) + '</h2></div>');
+            var $title   = $('<div><h2 class="vas-ol-panel__title" data-msgkey="VAS_218_OppLinesSummary">' + esc(lbl("VAS_218_OppLinesSummary", "Opportunity Lines")) + '</h2></div>');
             var $actions = $('<div class="vas-ol-panel__actions"></div>');
-            $addBtn    = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" title="' + esc(lbl("VAS_218_Add", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") + '<span>' + esc(lbl("VAS_218_Add", "Add line")) + '</span></button>');
-            $saveBtn   = $('<button type="button" class="vas-ol-btn vas-ol-btn--primary vas-ol-is-disabled" data-action="save-rows" title="' + esc(lbl("VAS_218_Save", "Save row")) + ' (Ctrl+Alt+S)"><i class="vis vis-save"></i><span class="vas-ol-save-lbl"></span></button>');
-            $deleteBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--danger vas-ol-is-disabled" title="' + esc(lbl("VAS_218_Delete", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' + icon("trash", "🗑") + '<span>' + esc(lbl("VAS_218_Delete", "Delete record")) + ' <span class="vas-ol-sel-count"></span></span></button>');
-            $refreshBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" title="' + esc(lbl("VAS_218_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' + icon("refresh-cw", "↺") + '<span>' + esc(lbl("VAS_218_Refresh", "Refresh")) + '</span></button>');
+            $addBtn    = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" data-msgkey="VAS_218_Add" title="' + esc(lbl("VAS_218_Add", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") + '<span data-msgkey="VAS_218_Add">' + esc(lbl("VAS_218_Add", "Add line")) + '</span></button>');
+            $saveBtn   = $('<button type="button" class="vas-ol-btn vas-ol-btn--primary vas-ol-is-disabled" data-action="save-rows" data-msgkey="VAS_218_Save" title="' + esc(lbl("VAS_218_Save", "Save row")) + ' (Ctrl+Alt+S)"><i class="vis vis-save"></i><span class="vas-ol-save-lbl"></span></button>');
+            $deleteBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--danger vas-ol-is-disabled" data-msgkey="VAS_218_Delete" title="' + esc(lbl("VAS_218_Delete", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' + icon("trash", "🗑") + '<span data-msgkey="VAS_218_Delete">' + esc(lbl("VAS_218_Delete", "Delete record")) + ' <span class="vas-ol-sel-count"></span></span></button>');
+            $refreshBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" data-msgkey="VAS_218_Refresh" title="' + esc(lbl("VAS_218_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' + icon("refresh-cw", "↺") + '<span data-msgkey="VAS_218_Refresh">' + esc(lbl("VAS_218_Refresh", "Refresh")) + '</span></button>');
             $actions.append($addBtn, $saveBtn, $deleteBtn, $refreshBtn);
             $header.append($title, $actions);
 
@@ -3986,13 +4027,13 @@
 
             $deleteBtn.on("click", function () {
                 if (!$grid.find(".is-selected").length) return;
-                showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true);
+                showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true, "VAS_218_ConfirmDelete", "VAS_218_Delete");
             });
 
             $refreshBtn.on("click", function () {
                 if (!parent || !parent.VAS_Opportunity_ID) return;
                 if (hasUnsavedLineWithItem()) {
-                    showToast(msg("VAS_218_RefreshWithUnsaved"), true);
+                    showToast(msg("VAS_218_RefreshWithUnsaved"), true, "VAS_218_RefreshWithUnsaved");
                     return;
                 }
                 fetchData(parent.VAS_Opportunity_ID, linePage);
@@ -4176,12 +4217,12 @@
 
                 var $panel   = $('<div class="vas-ol-panel"></div>');
                 var $header  = $('<header class="vas-ol-panel__header"></header>');
-                var $title   = $('<div><h2 class="vas-ol-panel__title">' + esc(lbl("VAS_218_OppLinesSummary", "Opportunity Lines")) + '</h2></div>');
+                var $title   = $('<div><h2 class="vas-ol-panel__title" data-msgkey="VAS_218_OppLinesSummary">' + esc(lbl("VAS_218_OppLinesSummary", "Opportunity Lines")) + '</h2></div>');
                 var $actions = $('<div class="vas-ol-panel__actions"></div>');
-                $addBtn    = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" title="' + esc(lbl("VAS_218_Add", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") + '<span>' + esc(lbl("VAS_218_Add", "Add line")) + '</span></button>');
-                $saveBtn   = $('<button type="button" class="vas-ol-btn vas-ol-btn--primary vas-ol-is-disabled" data-action="save-rows" title="' + esc(lbl("VAS_218_Save", "Save row")) + ' (Ctrl+Alt+S)"><i class="vis vis-save"></i><span class="vas-ol-save-lbl"></span></button>');
-                $deleteBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--danger vas-ol-is-disabled" title="' + esc(lbl("VAS_218_Delete", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' + icon("trash", "🗑") + '<span>' + esc(lbl("VAS_218_Delete", "Delete record")) + ' <span class="vas-ol-sel-count"></span></span></button>');
-                $refreshBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" title="' + esc(lbl("VAS_218_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' + icon("refresh-cw", "↺") + '<span>' + esc(lbl("VAS_218_Refresh", "Refresh")) + '</span></button>');
+                $addBtn    = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" data-msgkey="VAS_218_Add" title="' + esc(lbl("VAS_218_Add", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") + '<span data-msgkey="VAS_218_Add">' + esc(lbl("VAS_218_Add", "Add line")) + '</span></button>');
+                $saveBtn   = $('<button type="button" class="vas-ol-btn vas-ol-btn--primary vas-ol-is-disabled" data-action="save-rows" data-msgkey="VAS_218_Save" title="' + esc(lbl("VAS_218_Save", "Save row")) + ' (Ctrl+Alt+S)"><i class="vis vis-save"></i><span class="vas-ol-save-lbl"></span></button>');
+                $deleteBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--danger vas-ol-is-disabled" data-msgkey="VAS_218_Delete" title="' + esc(lbl("VAS_218_Delete", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' + icon("trash", "🗑") + '<span data-msgkey="VAS_218_Delete">' + esc(lbl("VAS_218_Delete", "Delete record")) + ' <span class="vas-ol-sel-count"></span></span></button>');
+                $refreshBtn = $('<button type="button" class="vas-ol-btn vas-ol-btn--outline" data-msgkey="VAS_218_Refresh" title="' + esc(lbl("VAS_218_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' + icon("refresh-cw", "↺") + '<span data-msgkey="VAS_218_Refresh">' + esc(lbl("VAS_218_Refresh", "Refresh")) + '</span></button>');
                 $actions.append($addBtn, $saveBtn, $deleteBtn, $refreshBtn);
                 $header.append($title, $actions);
 
@@ -4213,12 +4254,12 @@
                 });
                 $deleteBtn.on("click", function () {
                     if (!$grid.find(".is-selected").length) return;
-                    showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true);
+                    showConfirmDialog(msg("VAS_218_ConfirmDelete"), function () { deleteSelected(); }, msg("VAS_218_Delete", "Delete"), true, "VAS_218_ConfirmDelete", "VAS_218_Delete");
                 });
                 $refreshBtn.on("click", function () {
                     if (!parent || !parent.VAS_Opportunity_ID) return;
                     if (hasUnsavedLineWithItem()) {
-                        showToast(msg("VAS_218_RefreshWithUnsaved"), true);
+                        showToast(msg("VAS_218_RefreshWithUnsaved"), true, "VAS_218_RefreshWithUnsaved");
                         return;
                     }
                     fetchData(parent.VAS_Opportunity_ID, linePage);

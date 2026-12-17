@@ -49,6 +49,7 @@
  * 22  | expires in                         | VAS_140_ExpiresIn
  * 23  | d                                  | VAS_140_Days
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -150,6 +151,14 @@
             }
             return v;
         }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+        }
         function escapeHtml(value) {
             if (value == null) { return ''; }
             return String(value).replace(/[&<>"']/g, function (c) {
@@ -224,6 +233,12 @@
             if (code === 'MNL' || code === 'M') { return label('VAS_140_RenewalM', 'Manual'); }
             return code || '';
         }
+        // Message key behind renewalLabel(); a code shown as received has none.
+        function renewalKey(code) {
+            if (code === 'ATC' || code === 'A') { return 'VAS_140_RenewalA'; }
+            if (code === 'MNL' || code === 'M') { return 'VAS_140_RenewalM'; }
+            return '';
+        }
         function urgencyColor(days) {
             var d = Number(days || 0);
             if (d <= 30) { return '#ED1C24'; }
@@ -256,7 +271,7 @@
         /* ---------- Cards ---------- */
 
         function loadBuckets() {
-            renderCardsState(label('Loading', 'Loading…'));
+            renderCardsState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_140_ContractsExpiringWidget/GetBuckets',
                 type: 'GET', cache: false,
@@ -265,20 +280,21 @@
                     if (data && data.error) { console.log(data.error); renderCardsError(); return; }
                     widgetCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     var hv90 = Number(data.highValueCount90 || 0);
-                    $sub.text(label('VAS_140_Next90Days', 'Next 90 days') + ' · ' + formatCount(hv90) + ' ' + label('VAS_140_HighValue', 'high-value'));
+                    $sub.text(label('VAS_140_Next90Days', 'Next 90 days') + ' · ' + formatCount(hv90) + ' ' + label('VAS_140_HighValue', 'high-value'))
+                        .attr('data-msgkey', 'VAS_140_Next90Days, VAS_140_HighValue');
                     renderCards(data.buckets || []);
                 },
                 error: function () { renderCardsError(); }
             });
         }
 
-        function renderCardsState(message) {
-            $band.html('<div class="vas140-state">' + escapeHtml(message) + '</div>');
+        function renderCardsState(message, msgKey) {
+            $band.html('<div class="vas140-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>');
         }
         function renderCardsError(detail) {
             var extra = detail ? '<div class="vas140-errdetail">' + escapeHtml(String(detail)) + '</div>' : '';
-            $band.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) +
-                ' <button type="button" class="vas140-retry">' + escapeHtml(label('VAS_140_Retry', 'Retry')) + '</button>' + extra + '</div>');
+            $band.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) +
+                ' <button type="button" class="vas140-retry" data-msgkey="VAS_140_Retry">' + escapeHtml(label('VAS_140_Retry', 'Retry')) + '</button>' + extra + '</div>');
         }
 
         function cardHtml(win, bucket) {
@@ -294,10 +310,10 @@
             return '<button type="button" class="vas140-col" data-bucket="' + win.key + '" data-label="' + escapeHtml(winLabel) + '" ' +
                 'style="background:' + win.color + '0d;border-color:' + win.color + '33">' +
                 '<div class="vas140-col-top">' +
-                    '<div class="vas140-col-win">' + escapeHtml(label('VAS_140_Expiring', 'Expiring')) + ' ' + escapeHtml(winLabel) + '</div>' +
+                    '<div class="vas140-col-win"' + msgKeyAttr('VAS_140_Expiring', win.labelKey) + '>' + escapeHtml(label('VAS_140_Expiring', 'Expiring')) + ' ' + escapeHtml(winLabel) + '</div>' +
                     '<div class="vas140-col-n" style="color:' + win.color + '">' + formatCount(count) + '</div>' +
                 '</div>' +
-                '<div class="vas140-col-val" title="' + escapeHtml(valTitle) + '">' + escapeHtml(valLine) + '</div>' +
+                '<div class="vas140-col-val"' + msgKeyAttr('VAS_140_Value', hv > 0 ? 'VAS_140_HighValue' : '') + ' title="' + escapeHtml(valTitle) + '">' + escapeHtml(valLine) + '</div>' +
             '</button>';
         }
 
@@ -315,10 +331,21 @@
             return label('VAS_140_ContractsExpiring', 'Contracts expiring') + ' ' + (cardLabel || '');
         }
 
+        // Message key(s) behind listTitleFor().
+        function listTitleKeys(bucket) {
+            if (bucket === 'HIGH_VALUE') { return 'VAS_140_HighValueTitle'; }
+            if (bucket === 'ALL_90') { return 'VAS_140_ContractsExpiring, VAS_140_All90Title'; }
+            var keys = 'VAS_140_ContractsExpiring';
+            for (var i = 0; i < WINDOWS.length; i++) {
+                if (WINDOWS[i].key === bucket) { keys += ', ' + WINDOWS[i].labelKey; }
+            }
+            return keys;
+        }
+
         function openList(bucket, cardLabel) {
             listBucket = bucket;
             listOffset = 0;
-            $listTitle.text(listTitleFor(bucket, cardLabel));
+            $listTitle.text(listTitleFor(bucket, cardLabel)).attr('data-msgkey', listTitleKeys(bucket));
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas140-modal-open');
             loadList();
@@ -330,7 +357,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas140-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas140-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_140_ContractsExpiringWidget/GetContracts',
@@ -339,19 +366,19 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); return; }
                     listTotal = Number(data.total || 0);
                     listCurrency = { symbol: data.currency_symbol || widgetCurrency.symbol, iso: data.currency_iso || widgetCurrency.iso, precision: data.std_precision };
                     renderList(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); } }
             });
         }
 
         function contractRowHtml(item) {
             var days = Number(item.daysToExpiry || 0);
             var color = urgencyColor(days);
-            var hvStar = item.isHighValue ? '<span class="vas140-hv" title="' + escapeHtml(label('VAS_140_HighValue', 'high-value')) + '">' + icon('star') + '</span>' : '';
+            var hvStar = item.isHighValue ? '<span class="vas140-hv" data-msgkey="VAS_140_HighValue" title="' + escapeHtml(label('VAS_140_HighValue', 'high-value')) + '">' + icon('star') + '</span>' : '';
             var metaParts = [item.contractNumber, renewalLabel(item.renewalTypeCode), item.salesRepName || label('VAS_140_NoOwner', 'No owner')]
                 .filter(function (p) { return p; });
             var meta = metaParts.join(' · ');
@@ -359,18 +386,18 @@
                 '<span class="vas140-row-ic" style="color:' + color + ';background:' + color + '1f">' + icon('doc') + '</span>' +
                 '<span class="vas140-row-main">' +
                     '<span class="vas140-row-title" title="' + escapeHtml(item.customerName) + '">' + escapeHtml(item.customerName) + hvStar + '</span>' +
-                    '<span class="vas140-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                    '<span class="vas140-row-meta"' + msgKeyAttr(renewalKey(item.renewalTypeCode), item.salesRepName ? '' : 'VAS_140_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                 '</span>' +
                 '<span class="vas140-row-right">' +
                     '<span class="vas140-row-val"' + fullTitleAttr(item.contractValue, listCurrency) + '>' + escapeHtml(formatMoney(item.contractValue, listCurrency)) + '</span>' +
-                    '<span class="vas140-row-days" style="color:' + color + ';background:' + color + '14">' + formatCount(days) + escapeHtml(label('VAS_140_Days', 'd')) + '</span>' +
+                    '<span class="vas140-row-days" style="color:' + color + ';background:' + color + '14" data-msgkey="VAS_140_Days">' + formatCount(days) + escapeHtml(label('VAS_140_Days', 'd')) + '</span>' +
                 '</span>' +
             '</div>';
         }
 
         function renderList(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_NoContracts', 'No contracts.')) + '</div>');
+                $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_NoContracts">' + escapeHtml(label('VAS_140_NoContracts', 'No contracts.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -384,11 +411,11 @@
             var of = label('VAS_140_Of', 'of');
             var helper = label('VAS_140_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal);
             $listPager.html(
-                '<span class="vas140-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas140-pglabel" data-msgkey="VAS_140_Showing, VAS_140_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas140-pgctl">' +
-                    '<button type="button" class="vas140-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_140_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas140-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas140-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_140_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas140-pgbtn" data-dir="prev" data-msgkey="VAS_140_PrevPage" aria-label="' + escapeHtml(label('VAS_140_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas140-pgtext" data-msgkey="VAS_140_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas140-pgbtn" data-dir="next" data-msgkey="VAS_140_NextPage" aria-label="' + escapeHtml(label('VAS_140_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -415,7 +442,7 @@
                     '<div class="vas140-scrim"></div>' +
                     '<section class="vas140-panel">' +
                         '<header class="vas140-phead"><h2 class="vas140-ptitle"></h2>' +
-                            '<button type="button" class="vas140-close" data-list-close aria-label="' + escapeHtml(label('VAS_140_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas140-close" data-list-close data-msgkey="VAS_140_Close" aria-label="' + escapeHtml(label('VAS_140_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas140-pbody"></div>' +
                         '<footer class="vas140-pfoot"><div class="vas140-pager"></div></footer>' +
                     '</section>' +
@@ -438,10 +465,10 @@
                     '<div class="vas140-head">' +
                         '<div class="vas140-head-l">' +
                             '<span class="vas140-iconwell">' + icon('doc') + '</span>' +
-                            '<div class="vas140-head-txt"><div class="vas140-title">' + escapeHtml(label('VAS_140_ContractsExpiring', 'Contracts expiring')) + '</div>' +
+                            '<div class="vas140-head-txt"><div class="vas140-title" data-msgkey="VAS_140_ContractsExpiring">' + escapeHtml(label('VAS_140_ContractsExpiring', 'Contracts expiring')) + '</div>' +
                                 '<div class="vas140-sub"></div></div>' +
                         '</div>' +
-                        '<button type="button" class="vas140-hvlink">' + escapeHtml(label('VAS_140_HighValueLink', 'High-value')) + ' ' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas140-hvlink" data-msgkey="VAS_140_HighValueLink">' + escapeHtml(label('VAS_140_HighValueLink', 'High-value')) + ' ' + icon('chev') + '</button>' +
                     '</div>' +
                     '<div class="vas140-body"><div class="vas140-band"></div></div>' +
                 '</div>'

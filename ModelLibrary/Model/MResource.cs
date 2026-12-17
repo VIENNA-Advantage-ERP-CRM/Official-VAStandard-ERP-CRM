@@ -103,6 +103,9 @@ namespace VAdvantage.Model
                 return false;
             }
 
+            // VA075: "Location Updated at" when the position changes (before the early return below for new resources)
+            SetLocationUpdatedAt();
+
             if (newRecord && Convert.ToString(GetVS_CATEGORY()) == "P")
             {
 
@@ -124,6 +127,32 @@ namespace VAdvantage.Model
         /** 
          * @Modified by Vijayamurugan D
          * */
+        /// <summary>
+        /// VA075 (Service and Maintenance) technician tracking: when Latitude or Longitude changes to a real position
+        /// (not empty or 0,0), set "Location Updated at" (VA075_LocationUpdatedAt) to now in UTC, unless the user changed
+        /// that field in the same save. Runs only where the column exists (VA075 installed) and never stops the save.
+        /// Replaces the tenant Model Validation Class VA075.Models.VA075_LocationValidator (16 Dec 2026).
+        /// </summary>
+        private void SetLocationUpdatedAt()
+        {
+            try
+            {
+                if (Get_ColumnIndex("VA075_LocationUpdatedAt") < 0)
+                    return;
+                if (!Is_ValueChanged("Latitude") && !Is_ValueChanged("Longitude"))
+                    return;
+                if (Util.GetValueOfDecimal(Get_Value("Latitude")) == 0 && Util.GetValueOfDecimal(Get_Value("Longitude")) == 0)
+                    return;     // no real position (empty or 0,0)
+                if (Is_ValueChanged("VA075_LocationUpdatedAt"))
+                    return;     // time typed by the user in the same save: keep it
+                Set_Value("VA075_LocationUpdatedAt", DateTime.UtcNow);
+            }
+            catch (Exception e)
+            {
+                log.Warning("VA075 Location Updated at: " + e.Message);
+            }
+        }
+
         protected override bool AfterSave(bool newRecord, bool success)
         {
             if (!success)
