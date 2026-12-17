@@ -10,9 +10,19 @@ using VAdvantage.DataBase;
 using System.Data;
 using VAdvantage.Model;
 
-/* Process: Create Contract Schedule 
+/* Process: Create Contract Schedule
  * Writer :Arpit Singh
- * Date   : 31/1/12 
+ * Date   : 31/1/12
+ *
+ * 17-Dec-2026: messages
+ *   - Success: VAS_ContractScheduleCreated with the number of lines and the first and last date (before:
+ *     ContractScheduleDone "Invoices are scheduled successfully", also when no line was created).
+ *   - Total Invoice 0: VAS_ContractScheduleNoLines; nothing is created and the contract stays unscheduled (as before).
+ *   - No Bill Start Date: VAS_ContractScheduleNoBillStart (before: the .NET error "Nullable object must have a value").
+ *     The End Date was read without being used, so an empty End Date no longer stops the process.
+ *   - A line or the contract cannot be saved: VAS_ContractScheduleNotSaved with a readable cause (before: the raw
+ *     error key, e.g. "VISDBERRORCOLUMN: ..."); the process transaction is rolled back.
+ *   - The contract is saved once after all lines (before: after every line, and a failed save was ignored).
  */
 namespace ViennaAdvantageServer.Process
 {
@@ -27,13 +37,27 @@ namespace ViennaAdvantageServer.Process
         protected override String DoIt()
         {
             VAdvantage.Model.X_C_Contract contract = new VAdvantage.Model.X_C_Contract(GetCtx(), contractID, Get_TrxName());
+            // 17-Dec-2026: a missing Bill Start Date gets a message (before: "Nullable object must have a value");
+            // the End Date is not used, so it is no longer read
+            if (contract.GetBillStartDate() == null)
+            {
+                throw new ArgumentException(Text("VAS_ContractScheduleNoBillStart",
+                    "Enter a Bill Start Date before scheduling the contract."));
+            }
             DateTime start = (DateTime)contract.GetBillStartDate();
-            DateTime end = (DateTime)contract.GetEndDate();
+            DateTime firstDate = start;
+            DateTime lastDate = start;
             int frequency = contract.GetC_Frequency_ID();
 
             string Sql = "SELECT NoofMonths FROM C_Frequency WHERE C_Frequency_ID=" + frequency;
             int months = Util.GetValueOfInt(DB.ExecuteScalar(Sql, null, Get_TrxName()));
             int count = Util.GetValueOfInt(contract.GetTotalInvoice());
+
+            // 17-Dec-2026: nothing to schedule - say so instead of "scheduled successfully"
+            if (count <= 0)
+            {
+                return Text("VAS_ContractScheduleNoLines", "No invoice schedule created: Total Invoice is 0.");
+            }
 
             for (int i = 1; i <= count; i++)
             {
@@ -52,6 +76,7 @@ namespace ViennaAdvantageServer.Process
                 DateTime toDate = start.AddMonths(months);
                 toDate = toDate.AddDays(-1);
                 CSchedule.SetEndDate(toDate);
+                lastDate = toDate;
                 start = start.AddMonths(months);
                 // if (i != count)
                 // {
@@ -78,25 +103,96 @@ namespace ViennaAdvantageServer.Process
 
                 CSchedule.SetC_UOM_ID(contract.GetC_UOM_ID());
                 CSchedule.SetPriceEntered(contract.GetPriceEntered());
-                if (CSchedule.Save())
-                {
-                    contract.SetProcessed(true);
-                    contract.SetScheduleContract("Y");
-                    contract.Save();
-                }
-                else
+                if (!CSchedule.Save())
                 {
                     //Neha----If Invoice Shedule not saved then will show the exception---12 Sep,2018
-                    ValueNamePair pp = VAdvantage.Logging.VLogger.RetrieveError();
-                    if (pp != null)
-                        throw new ArgumentException("Cannot save Invoice Schedule. " + pp.GetName());
-                    throw new ArgumentException("Cannot save Invoice Schedule.");
+                    // 17-Dec-2026: readable text instead of the raw error key; the process rolls back
+                    throw new ArgumentException(NotSavedText());
                 }
-                 
             }
 
-            return Msg.GetMsg(GetCtx(), "ContractScheduleDone");
+            // 17-Dec-2026: the contract is marked scheduled once, after all lines (before: after every line, and a
+            // failed save was ignored, so the button stayed and a second run doubled the schedule)
+            contract.SetProcessed(true);
+            contract.SetScheduleContract("Y");
+            if (!contract.Save())
+            {
+                throw new ArgumentException(NotSavedText());
+            }
 
+            // 17-Dec-2026: what was created (before: "Invoices are scheduled successfully" in every case)
+            return Text("VAS_ContractScheduleCreated", "Invoice schedule created: {0} lines from {1} to {2}.")
+                .Replace("{0}", count.ToString())
+                .Replace("{1}", firstDate.ToString("yyyy-MM-dd"))
+                .Replace("{2}", lastDate.ToString("yyyy-MM-dd"));
+
+        }
+
+        /// <summary>
+        /// 17-Dec-2026: AD_Message text, or the English text while the message is not in the dictionary
+        /// </summary>
+        /// <param name="key">AD_Message value</param>
+        /// <param name="english">English text</param>
+        /// <returns>Message text</returns>
+        private string Text(string key, string english)
+        {
+            string msg = Msg.GetMsg(GetCtx(), key);
+            return (string.IsNullOrWhiteSpace(msg) || msg == key || msg == "[" + key + "]") ? english : msg;
+        }
+
+        /// <summary>
+        /// 17-Dec-2026: VAS_ContractScheduleNotSaved followed by the save error. A database error comes as
+        /// "message key: column" (e.g. "VISDBERRORCOLUMN: C_CONTRACTSCHEDULE_ID"); the key is translated, and when it
+        /// has no message only the column is kept, so no raw key reaches the user.
+        /// </summary>
+        /// <returns>Error text</returns>
+        private string NotSavedText()
+        {
+            string text = Text("VAS_ContractScheduleNotSaved", "Cannot save the invoice schedule.");
+            ValueNamePair pp = VLogger.RetrieveError();
+            if (pp == null)
+            {
+                return text;
+            }
+            string detail = pp.GetName();
+            if (string.IsNullOrWhiteSpace(detail))
+            {
+                detail = pp.GetValue();
+            }
+            if (string.IsNullOrWhiteSpace(detail))
+            {
+                return text;
+            }
+            detail = detail.Trim();
+            int colon = detail.IndexOf(':');
+            string key = colon > 0 ? detail.Substring(0, colon).Trim() : detail;
+            string rest = colon > 0 ? detail.Substring(colon + 1).Trim() : string.Empty;
+            if (IsMessageKey(key))
+            {
+                string translated = Msg.GetMsg(GetCtx(), key);
+                bool found = !string.IsNullOrWhiteSpace(translated) && translated != key && translated != "[" + key + "]";
+                detail = found ? (rest.Length > 0 ? translated + ": " + rest : translated) : rest;
+            }
+            return detail.Length > 0 ? text + " " + detail : text;
+        }
+
+        /// <summary>
+        /// A message key is one word of letters, digits and underscores (an error sentence has spaces)
+        /// </summary>
+        private static bool IsMessageKey(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+            {
+                return false;
+            }
+            foreach (char c in s)
+            {
+                if (!char.IsLetterOrDigit(c) && c != '_')
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         //protected override String DoIt()
