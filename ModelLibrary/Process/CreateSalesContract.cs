@@ -16,10 +16,15 @@
 ///               5. No "null" in front of the document numbers in the result message and no trailing comma.
 ///               6. The order flag (CreateServiceContract) is set with one UPDATE instead of a full order save; the
 ///                  order and the order lines get Updated / UpdatedBy stamped by these UPDATEs.
-/// Messages    : FirstCompleteOrder, ServiceContractGenerationDone
+///               17-Dec-2026: result messages per case (one / several / no contract created) with the document numbers,
+///               and a readable text when a contract cannot be saved (before: the raw error key, e.g.
+///               "VISDBERRORCOLUMN: C_CONTRACT_ID"). Shared with Line Create Sale Contract (ServiceContractMessage).
+/// Messages    : FirstCompleteOrder, VAS_ServiceContractCreated, VAS_ServiceContractsCreated,
+///               VAS_ServiceContractNoneCreated, VAS_ServiceContractNotSaved (replace ServiceContractGenerationDone)
 /// Chronological development:
 ///   Arpit Singh   31-Jan-2012 (original process)
 ///   VAI145        02-Dec-2026 DataReader and per-line queries removed, tax on the line amount, UPDATEs for the links
+///   17-Dec-2026   result and save error messages (ServiceContractMessage)
 /// </summary>
 using System;
 using System.Collections.Generic;
@@ -102,8 +107,10 @@ namespace ViennaAdvantageServer.Process
                         new SqlParameter("@userId", GetCtx().GetAD_User_ID()),
                         new SqlParameter("@orderId", _orderID) }, Get_TrxName());
 
-                // Added Document No on Message - VAI145: joined, no "null" prefix, no trailing comma
-                return Msg.GetMsg(GetCtx(), "ServiceContractGenerationDone") + string.Join(",", documentNos);
+                // One / several / no contract created, with the document numbers (before: "created successfully"
+                // also when nothing was created, numbers appended without a separator)
+                return ServiceContractMessage.Result(GetCtx(), documentNos, "VAS_ServiceContractNoneCreated",
+                    "No service contract created: every contract line of this order already has one.");
             }
             catch (Exception ex)
             {
@@ -231,24 +238,8 @@ namespace ViennaAdvantageServer.Process
             contract.SetRenewContract("N");
             if (!contract.Save())
             {
-                ValueNamePair pp = VLogger.RetrieveError();
-                string val = string.Empty;
-                if (pp != null)
-                {
-                    val = pp.GetName();
-                    if (String.IsNullOrEmpty(val))
-                    {
-                        val = pp.GetValue();
-                    }
-                }
-                if (string.IsNullOrEmpty(val))
-                {
-                    throw new ArgumentException("Cannot save Service Contract");
-                }
-                else
-                {
-                    throw new ArgumentException(val);
-                }
+                // readable text instead of the raw error key (e.g. "VISDBERRORCOLUMN: C_CONTRACT_ID")
+                throw new ArgumentException(ServiceContractMessage.NotSaved(GetCtx()));
             }
 
             // Set CreateServiceContract, Contract on the Order Line (same UPDATE as before, values bound here).
@@ -261,6 +252,101 @@ namespace ViennaAdvantageServer.Process
                     new SqlParameter("@userId", GetCtx().GetAD_User_ID()),
                     new SqlParameter("@lineId", line.GetC_OrderLine_ID()) }, Get_TrxName());
             return contract;
+        }
+    }
+
+    /// <summary>
+    /// Messages of Create Service Contract (sales order) and Line Create Sale Contract (order line), 17-Dec-2026.
+    /// Each text comes from AD_Message; the English text given here is used while the message is not in the dictionary.
+    /// </summary>
+    internal static class ServiceContractMessage
+    {
+        /// <summary>
+        /// Result message: one contract - VAS_ServiceContractCreated ({0} = document no); several -
+        /// VAS_ServiceContractsCreated ({0} = count, {1} = document nos); none - the given "none" message.
+        /// </summary>
+        /// <param name="ctx">Context</param>
+        /// <param name="documentNos">Document numbers of the created contracts</param>
+        /// <param name="noneKey">AD_Message when no contract was created</param>
+        /// <param name="noneText">English text of that message</param>
+        /// <returns>Process message</returns>
+        internal static string Result(Ctx ctx, List<string> documentNos, string noneKey, string noneText)
+        {
+            if (documentNos == null || documentNos.Count == 0)
+            {
+                return Get(ctx, noneKey, noneText);
+            }
+            if (documentNos.Count == 1)
+            {
+                return Get(ctx, "VAS_ServiceContractCreated", "Service contract {0} created.").Replace("{0}", documentNos[0]);
+            }
+            return Get(ctx, "VAS_ServiceContractsCreated", "{0} service contracts created: {1}.")
+                .Replace("{0}", documentNos.Count.ToString()).Replace("{1}", string.Join(", ", documentNos));
+        }
+
+        /// <summary>
+        /// Text when a contract cannot be saved: VAS_ServiceContractNotSaved, followed by the save error. A database
+        /// error comes as "message key: column" (e.g. "VISDBERRORCOLUMN: C_CONTRACT_ID"); its key is translated, and
+        /// when the key has no message only the column is kept, so no raw key reaches the user.
+        /// </summary>
+        /// <param name="ctx">Context</param>
+        /// <returns>Error text</returns>
+        internal static string NotSaved(Ctx ctx)
+        {
+            string text = Get(ctx, "VAS_ServiceContractNotSaved", "Cannot save Service Contract.");
+            ValueNamePair pp = VLogger.RetrieveError();
+            if (pp == null)
+            {
+                return text;
+            }
+            string detail = pp.GetName();
+            if (string.IsNullOrWhiteSpace(detail))
+            {
+                detail = pp.GetValue();
+            }
+            if (string.IsNullOrWhiteSpace(detail))
+            {
+                return text;
+            }
+            detail = detail.Trim();
+            int colon = detail.IndexOf(':');
+            string key = colon > 0 ? detail.Substring(0, colon).Trim() : detail;
+            string rest = colon > 0 ? detail.Substring(colon + 1).Trim() : string.Empty;
+            if (IsMessageKey(key))
+            {
+                string translated = Msg.GetMsg(ctx, key);
+                bool found = !string.IsNullOrWhiteSpace(translated) && translated != key && translated != "[" + key + "]";
+                detail = found ? (rest.Length > 0 ? translated + ": " + rest : translated) : rest;
+            }
+            return detail.Length > 0 ? text + " " + detail : text;
+        }
+
+        /// <summary>
+        /// AD_Message text, or the English text while the message is not in the dictionary
+        /// </summary>
+        private static string Get(Ctx ctx, string key, string english)
+        {
+            string msg = Msg.GetMsg(ctx, key);
+            return (string.IsNullOrWhiteSpace(msg) || msg == key || msg == "[" + key + "]") ? english : msg;
+        }
+
+        /// <summary>
+        /// A message key is one word of letters, digits and underscores (an error sentence has spaces)
+        /// </summary>
+        private static bool IsMessageKey(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+            {
+                return false;
+            }
+            foreach (char c in s)
+            {
+                if (!char.IsLetterOrDigit(c) && c != '_')
+                {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }
