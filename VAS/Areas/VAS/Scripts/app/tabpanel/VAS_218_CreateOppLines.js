@@ -209,7 +209,7 @@
                 "VAS_218_GrpDimension", "VAS_218_GuaranteeDate", "VAS_218_LoadError", "VAS_218_Loading",
                 "VAS_218_More", "VAS_218_NoLines", "VAS_218_NoMatches", "VAS_218_NoOpportunity",
                 "VAS_218_NothingToUndo", "VAS_218_Of", "VAS_218_Ok", "VAS_218_OppLinesSummary",
-                "VAS_218_PlannedAmt", "VAS_218_PlannedPrice", "VAS_218_PlannedQtyUOM", "VAS_218_PluralS",
+                "VAS_218_PlannedAmt", "VAS_218_PlannedPrice", "VAS_218_PlannedQtyUOM", "VAS_218_PluralS", "VAS_218_SaveRows",
                 "VAS_218_Product", "VAS_218_ProductRequired", "VAS_218_Qty", "VAS_218_QtyOnHand",
                 "VAS_218_QtyRequired", "VAS_218_Refresh", "VAS_218_RefreshWithUnsaved", "VAS_218_Save",
                 "VAS_218_SaveError", "VAS_218_SaveSuccess", "VAS_218_Saving",
@@ -3483,8 +3483,8 @@
             // Save button: update only the label text — icon was built once at creation.
             // Visual-disabled via CSS class only so mousedown still fires while a cell
             // editor is active (HTML disabled swallows the event). Mirrors VAS_074 pattern.
-            var saveLbl = lbl("VAS_218_Save", "Save row");
-            if (dirtyCount > 1) saveLbl += lbl("VAS_218_PluralS", "s");
+            // VAI154: singular and plural are whole messages - an appended "s" cannot be translated
+            var saveLbl = lbl(dirtyCount > 1 ? "VAS_218_SaveRows" : "VAS_218_Save");
             if (dirtyCount > 0) saveLbl += " (" + fmtInt(dirtyCount) + ")";
             $saveBtn.find(".vas-ol-save-lbl").text(saveLbl)
                 .attr("data-msgkey", dirtyCount > 1 ? "VAS_218_Save, VAS_218_PluralS" : "VAS_218_Save");
