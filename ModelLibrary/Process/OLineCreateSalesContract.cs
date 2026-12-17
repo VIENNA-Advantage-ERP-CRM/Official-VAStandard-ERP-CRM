@@ -198,10 +198,8 @@ namespace ViennaAdvantageServer.Process
                 if (!contact.Save())
                 {
                     //Neha----If Service Contract not saved then will show the exception---17 Sep,2018
-                    ValueNamePair pp = VAdvantage.Logging.VLogger.RetrieveError();
-                    if (pp != null)
-                        throw new ArgumentException("Cannot save Service Contract. " + pp.GetName());
-                    throw new ArgumentException("Cannot save Service Contract");
+                    // 17-Dec-2026: readable text instead of the raw error key (e.g. "VISDBERRORCOLUMN: C_CONTRACT_ID")
+                    throw new ArgumentException(ServiceContractMessage.NotSaved(GetCtx()));
                 }
                 else
                 {
@@ -230,7 +228,16 @@ namespace ViennaAdvantageServer.Process
             //{
 
             //}
-            return Msg.GetMsg(GetCtx(), "ServiceContractGenerationDone") + contact.GetDocumentNo();
+            // 17-Dec-2026: "Service contract <No> created." - or, when the line is no contract line or already has a
+            // contract, a message saying so (before: "created successfully" followed by the number, and an error when
+            // no contract was made because there was no contract object to read the number from)
+            List<string> documentNos = new List<string>();
+            if (contact != null && contact.GetC_Contract_ID() > 0)
+            {
+                documentNos.Add(contact.GetDocumentNo());
+            }
+            return ServiceContractMessage.Result(GetCtx(), documentNos, "VAS_ServiceContractNoneForLine",
+                "No service contract created: this line is no contract line or already has a service contract.");
         }
 
     }
