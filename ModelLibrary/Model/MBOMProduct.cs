@@ -271,6 +271,14 @@ namespace VAdvantage.Model
                 Set_Value("VAS_CurrentCostPrice", childUnitCost);
             }
 
+            // Manufacturing (VAMFG) BOM template + tag mapping checks and BOM history, run only when the module is installed (16 Dec 2026, replaces the tenant validator)
+            string mfgMsg = VAS_MfgBOMHook.BeforeSave(this, newRecord);
+            if (mfgMsg != null)
+            {
+                log.SaveError("Error", mfgMsg);
+                return false;
+            }
+
             return true;
         }
 
@@ -632,6 +640,9 @@ namespace VAdvantage.Model
             {
                 MBOM.UpdateUnitCost(GetCtx(), GetM_BOM_ID(), Get_Trx());
             }
+
+            // Manufacturing (VAMFG): BOM history row, in this transaction; never fails the save (16 Dec 2026)
+            VAS_MfgBOMHook.AfterSave(this, newRecord, success);
 
             return success;
         }

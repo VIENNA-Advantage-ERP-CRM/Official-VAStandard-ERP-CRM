@@ -328,6 +328,7 @@
     <Compile Include="Model\MBOM.cs" />
     <Compile Include="Model\MBOMAlternative.cs" />
     <Compile Include="Model\MBOMProduct.cs" />
+    <Compile Include="Model\VAS_MfgBOMHook.cs" />
     <Compile Include="Model\MBPartner.cs" />
     <Compile Include="Model\MBPartnerLocation.cs" />
     <Compile Include="Model\MBPBankAccount.cs" />
