@@ -47,6 +47,7 @@
  * 17  | Next page                       | VAS_301_NextPage
  * 18  | Close                           | VAS_301_Close
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -135,6 +136,14 @@
                 return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
         function escapeHtml(value) {
             if (value == null) { return ''; }
@@ -230,7 +239,7 @@
 
         function loadRows() {
             var seq = ++rowsSeq;
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_301_SalesRepPortfolioWidget/GetLeaderboard',
                 type: 'GET', cache: false,
@@ -242,25 +251,27 @@
                     listTotal = Number(data.total || 0);
                     widgetCurrency = { symbol: data.currency_symbol || widgetCurrency.symbol, iso: data.currency_iso || widgetCurrency.iso, precision: data.std_precision };
                     var repWord = listTotal === 1 ? label('VAS_301_Rep', 'rep') : label('VAS_301_Reps', 'reps');
-                    $sub.html(escapeHtml(formatCount(listTotal) + ' ' + repWord + ' · ') + moneyHtml(data.totalArr, widgetCurrency) + escapeHtml(' ' + label('VAS_301_OwnedLifetimeValue', 'owned lifetime value')));
+                    var repKey = listTotal === 1 ? 'VAS_301_Rep' : 'VAS_301_Reps';
+                    $sub.html(escapeHtml(formatCount(listTotal) + ' ' + repWord + ' · ') + moneyHtml(data.totalArr, widgetCurrency) + escapeHtml(' ' + label('VAS_301_OwnedLifetimeValue', 'owned lifetime value')))
+                        .attr('data-msgkey', repKey + ', VAS_301_OwnedLifetimeValue');
                     renderRows(data.items || []);
                 },
                 error: function () { if (seq === rowsSeq) { renderErrorState(); } }
             });
         }
 
-        function renderState(message) { $body.html('<div class="vas301-state">' + escapeHtml(message) + '</div>'); }
+        function renderState(message, msgKey) { $body.html('<div class="vas301-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>'); }
         function renderErrorState() {
-            $body.html('<div class="vas301-state">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) +
-                ' <button type="button" class="vas301-retry">' + escapeHtml(label('VAS_301_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas301-state" data-msgkey="VAS_301_UnableToLoad">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) +
+                ' <button type="button" class="vas301-retry" data-msgkey="VAS_301_Retry">' + escapeHtml(label('VAS_301_Retry', 'Retry')) + '</button></div>');
         }
 
         function rowHtml(item, cur) {
             var name = item.repName || '';
             var bar = Math.max(0, Math.min(100, Number(item.barPercent || 0)));
             var riskTag = Number(item.riskCount || 0) > 0
-                ? '<span class="vas301-tag vas301-tag-warn">' + formatCount(item.riskCount) + ' ' + escapeHtml(label('VAS_301_AtRisk', 'at risk')) + '</span>'
-                : '<span class="vas301-tag vas301-tag-ontime">' + escapeHtml(label('VAS_301_Healthy', 'Healthy')) + '</span>';
+                ? '<span class="vas301-tag vas301-tag-warn" data-msgkey="VAS_301_AtRisk">' + formatCount(item.riskCount) + ' ' + escapeHtml(label('VAS_301_AtRisk', 'at risk')) + '</span>'
+                : '<span class="vas301-tag vas301-tag-ontime" data-msgkey="VAS_301_Healthy">' + escapeHtml(label('VAS_301_Healthy', 'Healthy')) + '</span>';
             var meta = formatCount(item.count) + ' ' + label('VAS_301_Accts', 'accts') + ' · ' + formatCount(item.openCount) + ' ' + label('VAS_301_Opps', 'opps');
             return '<div class="vas301-row" data-id="' + Number(item.repId) + '" data-name="' + escapeHtml(name) + '">' +
                 '<span class="vas301-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
@@ -270,14 +281,14 @@
                 '</span>' +
                 '<span class="vas301-row-amt">' +
                     '<span class="vas301-amt-val"' + fullTitleAttr(item.arr, cur) + '>' + escapeHtml(formatMoney(item.arr, cur)) + '</span>' +
-                    '<span class="vas301-amt-lab">' + meta + '</span>' +
+                    '<span class="vas301-amt-lab" data-msgkey="VAS_301_Accts, VAS_301_Opps">' + meta + '</span>' +
                 '</span>' +
                 riskTag +
             '</div>';
         }
 
         function renderRows(items) {
-            if (!items.length) { renderState(label('VAS_301_NothingHere', 'Nothing here right now.')); return; }
+            if (!items.length) { renderState(label('VAS_301_NothingHere', 'Nothing here right now.'), 'VAS_301_NothingHere'); return; }
             var cur = widgetCurrency;
             var rows = items.map(function (it) { return rowHtml(it, cur); }).join('');
             // Divide the body into pageSize equal rows so records fill the widget
@@ -297,11 +308,11 @@
             var helper = label('VAS_301_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(total);
             var pageText = formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages);
             return '<div class="vas301-pager">' +
-                '<span class="vas301-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas301-pglabel" data-msgkey="VAS_301_Showing, VAS_301_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas301-pgctl">' +
-                    '<button type="button" class="vas301-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_301_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas301-pgtext">' + escapeHtml(pageText) + '</span>' +
-                    '<button type="button" class="vas301-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_301_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas301-pgbtn" data-dir="prev" data-msgkey="VAS_301_PrevPage" aria-label="' + escapeHtml(label('VAS_301_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas301-pgtext" data-msgkey="VAS_301_Of">' + escapeHtml(pageText) + '</span>' +
+                    '<button type="button" class="vas301-pgbtn" data-dir="next" data-msgkey="VAS_301_NextPage" aria-label="' + escapeHtml(label('VAS_301_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>' +
             '</div>';
         }
@@ -320,7 +331,7 @@
             if (!repId) { return; }
             listRepId = repId;
             listOffset = 0;
-            $listTitle.text((repName || '') + ' ' + label('VAS_301_PortfolioSuffix', '· portfolio'));
+            $listTitle.text((repName || '') + ' ' + label('VAS_301_PortfolioSuffix', '· portfolio')).attr('data-msgkey', 'VAS_301_PortfolioSuffix');
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas301-modal-open');
             loadList();
@@ -332,7 +343,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas301-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas301-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_301_SalesRepPortfolioWidget/GetRepList',
@@ -341,12 +352,12 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas301-state">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas301-state" data-msgkey="VAS_301_UnableToLoad">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     listRepTotal = Number(data.total || 0);
                     listCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     renderListRows(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas301-state">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas301-state" data-msgkey="VAS_301_UnableToLoad">' + escapeHtml(label('VAS_301_UnableToLoad', 'Unable to load')) + '</div>'); } }
             });
         }
         function custRowHtml(item) {
@@ -361,7 +372,7 @@
         }
         function renderListRows(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas301-state">' + escapeHtml(label('VAS_301_NoCustomers', 'No customers.')) + '</div>');
+                $listBody.html('<div class="vas301-state" data-msgkey="VAS_301_NoCustomers">' + escapeHtml(label('VAS_301_NoCustomers', 'No customers.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -372,11 +383,11 @@
             var of = label('VAS_301_Of', 'of');
             var helper = label('VAS_301_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listRepTotal);
             $listPager.html(
-                '<span class="vas301-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas301-pglabel" data-msgkey="VAS_301_Showing, VAS_301_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas301-pgctl">' +
-                    '<button type="button" class="vas301-pgbtn" data-listdir="prev" aria-label="' + escapeHtml(label('VAS_301_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas301-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas301-pgbtn" data-listdir="next" aria-label="' + escapeHtml(label('VAS_301_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas301-pgbtn" data-listdir="prev" data-msgkey="VAS_301_PrevPage" aria-label="' + escapeHtml(label('VAS_301_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas301-pgtext" data-msgkey="VAS_301_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas301-pgbtn" data-listdir="next" data-msgkey="VAS_301_NextPage" aria-label="' + escapeHtml(label('VAS_301_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -411,7 +422,7 @@
                     '<div class="vas301-scrim" data-list-close></div>' +
                     '<section class="vas301-panel">' +
                         '<header class="vas301-phead"><h2 class="vas301-ptitle"></h2>' +
-                            '<button type="button" class="vas301-close" data-list-close aria-label="' + escapeHtml(label('VAS_301_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas301-close" data-list-close data-msgkey="VAS_301_Close" aria-label="' + escapeHtml(label('VAS_301_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas301-pbody"></div>' +
                         '<footer class="vas301-pfoot"><div class="vas301-pager"></div></footer>' +
                     '</section>' +
@@ -434,7 +445,7 @@
                     '<div class="vas301-head">' +
                         '<div class="vas301-head-l">' +
                             '<span class="vas301-iconwell">' + icon('users') + '</span>' +
-                            '<div class="vas301-head-txt"><div class="vas301-title">' + escapeHtml(label('VAS_301_SalesRepPortfolio', 'Sales rep portfolio')) + '</div>' +
+                            '<div class="vas301-head-txt"><div class="vas301-title" data-msgkey="VAS_301_SalesRepPortfolio">' + escapeHtml(label('VAS_301_SalesRepPortfolio', 'Sales rep portfolio')) + '</div>' +
                                 '<div class="vas301-sub"></div></div>' +
                         '</div>' +
                     '</div>' +

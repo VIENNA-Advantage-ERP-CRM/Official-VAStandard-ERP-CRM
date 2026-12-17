@@ -3,6 +3,7 @@
  * Purpose        : Service Contract Right Detail Panel — client logic
  * Employee Code  : VAI154
  * Date           : 17-Sep-2026
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  ******************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -102,6 +103,15 @@
             return v;
         }
 
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+        }
+
         // One reference value for the contract: the linked contract's document number
         // (Ref_Contract_ID), or the stored RefContract text when there is no link.
         function contractReferenceText(data) {
@@ -121,8 +131,17 @@
             return {
                 role:    isAP ? msg('VAS_290_Vendor')                : msg('VAS_290_Customer'),
                 details: isAP ? msg('VAS_290_VendorDetails') : msg('VAS_290_CustomerDetails'),
-                name:    isAP ? msg('VAS_290_VendorName')       : msg('VAS_290_CustomerName')
+                name:    isAP ? msg('VAS_290_VendorName')       : msg('VAS_290_CustomerName'),
+                roleKey:    isAP ? 'VAS_290_Vendor'        : 'VAS_290_Customer',
+                detailsKey: isAP ? 'VAS_290_VendorDetails' : 'VAS_290_CustomerDetails',
+                nameKey:    isAP ? 'VAS_290_VendorName'    : 'VAS_290_CustomerName'
             };
+        }
+
+        // Message key of the account type text; none when the server supplied its own label
+        function contractTypeKey(data) {
+            if (data.contractTypeLabel) return '';
+            return !isAPContract(data) ? 'VAS_290_AccountsReceivable' : 'VAS_290_AccountsPayable';
         }
 
         function toNum(v) { var n = Number(v); return isFinite(n) ? n : 0; }
@@ -233,7 +252,7 @@
 
         // ── Chip HTML ─────────────────────────────────────────────────────────
         function chip(labelKey, cls) {
-            return '<span class="vas_290_sc-chip ' + esc(cls) + '">' + esc(msg(labelKey)) + '</span>';
+            return '<span class="vas_290_sc-chip ' + esc(cls) + '"' + msgKeyAttr(labelKey) + '>' + esc(msg(labelKey)) + '</span>';
         }
 
         function chipLiteral(label, cls) {
@@ -335,26 +354,26 @@
                 if (btn) btn.addEventListener('click', function (e) { e.stopPropagation(); retryFn(); });
             }, 0);
             return '<div class="vas_290_sc-error" aria-live="polite">' +
-                '<span class="vas_290_sc-errtxt">' + esc(msg('VAS_290_LoadError')) + '</span>' +
-                '<button class="vas_290_sc-btn bg" id="' + btnId + '">' + esc(msg('VAS_290_Retry')) + '</button>' +
+                '<span class="vas_290_sc-errtxt" data-msgkey="VAS_290_LoadError">' + esc(msg('VAS_290_LoadError')) + '</span>' +
+                '<button class="vas_290_sc-btn bg" id="' + btnId + '" data-msgkey="VAS_290_Retry">' + esc(msg('VAS_290_Retry')) + '</button>' +
             '</div>';
         }
 
         // ── Empty state ───────────────────────────────────────────────────────
         function emptyState(msgKey) {
-            return '<div class="vas_290_sc-empty" aria-live="polite">' + esc(msg(msgKey)) + '</div>';
+            return '<div class="vas_290_sc-empty" aria-live="polite"' + msgKeyAttr(msgKey) + '>' + esc(msg(msgKey)) + '</div>';
         }
 
         // ── Field row helper ──────────────────────────────────────────────────
-        function frow(label, valueHtml, valueCls, mod) {
+        function frow(label, valueHtml, valueCls, mod, labelKey, valueKey) {
             return '<div class="vas_290_sc-frow' + (mod ? ' ' + mod : '') + '">' +
-                '<span class="vas_290_sc-f-label">' + esc(label) + '</span>' +
-                '<span class="vas_290_sc-f-value' + (valueCls ? ' ' + valueCls : '') + '">' + valueHtml + '</span>' +
+                '<span class="vas_290_sc-f-label"' + msgKeyAttr(labelKey) + '>' + esc(label) + '</span>' +
+                '<span class="vas_290_sc-f-value' + (valueCls ? ' ' + valueCls : '') + '"' + msgKeyAttr(valueKey) + '>' + valueHtml + '</span>' +
             '</div>';
         }
 
-        function frowPlain(label, value, valueCls, mod) {
-            return frow(label, esc(value || '—'), valueCls, mod);
+        function frowPlain(label, value, valueCls, mod, labelKey, valueKey) {
+            return frow(label, esc(value || '—'), valueCls, mod, labelKey, valueKey);
         }
 
         // ── Collapsible section HTML builder ──────────────────────────────────
@@ -367,7 +386,7 @@
                 '<button class="vas_290_sc-sec__head" id="' + headId + '" ' +
                         'aria-expanded="' + isOpen + '" ' +
                         'aria-controls="' + bodyId + '">' +
-                    '<span class="vas_290_sc-sec__title">' +
+                    '<span class="vas_290_sc-sec__title"' + msgKeyAttr(titleMsgKey) + '>' +
                         svgIcon(iconName) + esc(msg(titleMsgKey)) +
                     '</span>' +
                     '<span class="vas_290_sc-sec__right">' +
@@ -425,18 +444,21 @@
 
             // Validity in months from start/end dates
             var validityStr = '—';
+            var validityKey = '';
             var startDt = parseIsoDate(data.startDate);
             var endDt   = parseIsoDate(data.endDate);
             if (startDt && endDt) {
                 var mths = (endDt.getFullYear() - startDt.getFullYear()) * 12 + (endDt.getMonth() - startDt.getMonth());
                 if (endDt.getDate() >= startDt.getDate()) mths += 1;
                 validityStr = fmtInt(Math.max(0, mths)) + ' ' + msg('VAS_290_Months');
+                validityKey = 'VAS_290_Months';
             }
 
             // Single status chip driven by Processed: Drafted until processed, then Processed.
             // (The separate "Read Only" chip is dropped - Processed already implies it.)
             var statusLabel = esc(isProcessed ? msg('VAS_290_Processed') : msg('VAS_290_Drafted'));
             var statusCls   = isProcessed ? 'cs' : 'ci';
+            var statusKey   = isProcessed ? 'VAS_290_Processed' : 'VAS_290_Drafted';
 
             var contractTypeTxt = data.contractTypeLabel || (!isAPContract(data)   // VAI154: escaped once, by frowPlain
                 ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable'));
@@ -449,7 +471,7 @@
                     '<div class="vas_290_sc-hero-top">' +
                         '<div style="min-width:0;">' +
                             '<p class="vas_290_sc-hero-no">' + esc(data.documentNo || '') + '</p>' +
-                            '<p class="vas_290_sc-hero-ref">' +
+                            '<p class="vas_290_sc-hero-ref" data-msgkey="VAS_290_ContractReference">' +
                                 esc(msg('VAS_290_ContractReference')) + ': ' + esc(contractReferenceText(data) || '—') +
                                 (data.orderDocumentNo ? ' · ' + esc(data.orderDocumentNo) : '') +
                             '</p>' +
@@ -459,19 +481,19 @@
                             '</div>' +
                         '</div>' +
                         '<div>' +
-                            '<p class="vas_290_sc-hero-cust__lbl">' + esc(partnerLbl.role) + '</p>' +
+                            '<p class="vas_290_sc-hero-cust__lbl"' + msgKeyAttr(partnerLbl.roleKey) + '>' + esc(partnerLbl.role) + '</p>' +
                             '<p class="vas_290_sc-hero-cust__name" title="' + esc(data.bPartnerName || '') + '">' + esc(data.bPartnerName || '—') + '</p>' +
                             (customerLoc ? '<p class="vas_290_sc-hero-cust__loc">' + svgIcon('pin') + '<span>' + customerLoc + '</span></p>' : '') +
                         '</div>' +
                         '<div>' +
-                            '<span class="vas_290_sc-chip ' + statusCls + '">' + statusLabel + '</span>' +
+                            '<span class="vas_290_sc-chip ' + statusCls + '"' + msgKeyAttr(statusKey) + '>' + statusLabel + '</span>' +
                         '</div>' +
                     '</div>' +
                     '<div class="vas_290_sc-frows">' +
-                        frowPlain(msg('VAS_290_StartDate'),    fmtDate(data.startDate)) +
-                        frowPlain(msg('VAS_290_EndDate'),      fmtDate(data.endDate)) +
-                        frowPlain(msg('VAS_290_Validity'),     validityStr) +
-                        frowPlain(msg('VAS_290_ContractType'), contractTypeTxt) +
+                        frowPlain(msg('VAS_290_StartDate'),    fmtDate(data.startDate), '', '', 'VAS_290_StartDate') +
+                        frowPlain(msg('VAS_290_EndDate'),      fmtDate(data.endDate),   '', '', 'VAS_290_EndDate') +
+                        frowPlain(msg('VAS_290_Validity'),     validityStr,             '', '', 'VAS_290_Validity', validityKey) +
+                        frowPlain(msg('VAS_290_ContractType'), contractTypeTxt,         '', '', 'VAS_290_ContractType', contractTypeKey(data)) +
                     '</div>' +
                     actionButtonsHtml(data) +
                 '</div>';
@@ -531,6 +553,7 @@
 
             amtEl.textContent = displayAmt;
             lblEl.textContent = displayLabel;
+            lblEl.setAttribute('data-msgkey', 'VAS_290_TotalContractValue');
         }
 
         // ── Header actions: Generate Schedule / Generate Invoice / Renew ─────────
@@ -544,16 +567,16 @@
         function actionButtonsHtml(data) {
             var h = '';
             if (data.canGenerateSchedule) {
-                h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateSchedule">' +
+                h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateSchedule" data-msgkey="VAS_290_GenerateSchedule">' +
                         svgIcon('refresh') + esc(msg('VAS_290_GenerateSchedule')) +
                      '</button>';
             }
             if (data.canGenerateInvoice) {
-                h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateInvoice">' +
+                h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="GenerateInvoice" data-msgkey="VAS_290_GenerateInvoice">' +
                         svgIcon('file') + esc(msg('VAS_290_GenerateInvoice')) +
                      '</button>';
             }
-            h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="Renew"' +
+            h += '<button type="button" class="vas_290_sc-btn bs" data-sc-action="Renew" data-msgkey="VAS_290_Renew"' +
                     (data.canRenew ? '' : ' disabled aria-disabled="true"') + '>' +
                     svgIcon('cal') + esc(msg('VAS_290_Renew')) +
                  '</button>';
@@ -728,16 +751,19 @@
 
             // Section title was drawn before the data (and so the contract type) was known
             var titleEl = $root ? $root.find('#' + secHeadId('customer') + ' .vas_290_sc-sec__title')[0] : null;
-            if (titleEl) titleEl.innerHTML = svgIcon('user') + esc(partnerLbl.details);
+            if (titleEl) {
+                titleEl.innerHTML = svgIcon('user') + esc(partnerLbl.details);
+                titleEl.setAttribute('data-msgkey', partnerLbl.detailsKey);
+            }
 
             var body =
                 '<div class="vas_290_sc-frows">' +
-                    frowPlain(partnerLbl.name, data.bPartnerName) +
-                    frowPlain(msg('VAS_290_Location'),     data.billingLocationName || data.billingLocationAddress || '—') +
-                    frowPlain(msg('VAS_290_AccountType'),  data.contractTypeLabel || (!isAPContract(data) ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable'))) +
-                    frowPlain(msg('VAS_290_Currency'),     (data.currencyIsoCode ? data.currencyIsoCode + (data.currencySymbol ? ' (' + data.currencySymbol + ')' : '') : '—')) +
-                    frowPlain(msg('VAS_290_PaymentTerm'),  data.paymentTermName) +
-                    frowPlain(msg('VAS_290_PriceList'),    data.priceListName) +
+                    frowPlain(partnerLbl.name, data.bPartnerName, '', '', partnerLbl.nameKey) +
+                    frowPlain(msg('VAS_290_Location'),     data.billingLocationName || data.billingLocationAddress || '—', '', '', 'VAS_290_Location') +
+                    frowPlain(msg('VAS_290_AccountType'),  data.contractTypeLabel || (!isAPContract(data) ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable')), '', '', 'VAS_290_AccountType', contractTypeKey(data)) +
+                    frowPlain(msg('VAS_290_Currency'),     (data.currencyIsoCode ? data.currencyIsoCode + (data.currencySymbol ? ' (' + data.currencySymbol + ')' : '') : '—'), '', '', 'VAS_290_Currency') +
+                    frowPlain(msg('VAS_290_PaymentTerm'),  data.paymentTermName, '', '', 'VAS_290_PaymentTerm') +
+                    frowPlain(msg('VAS_290_PriceList'),    data.priceListName, '', '', 'VAS_290_PriceList') +
                 '</div>';
 
             setSecBodyHtml('customer', body);
@@ -751,13 +777,13 @@
 
             var body =
                 '<div class="vas_290_sc-frows">' +
-                    frowPlain(msg('VAS_290_ContractType'),      data.contractTypeLabel || (!isAPContract(data) ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable'))) +
-                    frowPlain(msg('VAS_290_ContractReference'),  refContractTxt) +
-                    frowPlain(msg('VAS_290_StartDate'),          fmtDate(data.startDate)) +
-                    frowPlain(msg('VAS_290_EndDate'),            fmtDate(data.endDate)) +
-                    frowPlain(msg('VAS_290_SourceOrder'),        data.orderDocumentNo) +
-                    frowPlain(msg('VAS_290_OrderLine'),          data.orderLineDisplay || (data.orderLineNo ? (data.orderLineNo + (data.orderDescription ? ' — ' + data.orderDescription : '')) : '—')) +
-                    frow(msg('VAS_290_Description'), esc(data.description || '—'), '', 'span-full stacked') +
+                    frowPlain(msg('VAS_290_ContractType'),      data.contractTypeLabel || (!isAPContract(data) ? msg('VAS_290_AccountsReceivable') : msg('VAS_290_AccountsPayable')), '', '', 'VAS_290_ContractType', contractTypeKey(data)) +
+                    frowPlain(msg('VAS_290_ContractReference'),  refContractTxt, '', '', 'VAS_290_ContractReference') +
+                    frowPlain(msg('VAS_290_StartDate'),          fmtDate(data.startDate), '', '', 'VAS_290_StartDate') +
+                    frowPlain(msg('VAS_290_EndDate'),            fmtDate(data.endDate), '', '', 'VAS_290_EndDate') +
+                    frowPlain(msg('VAS_290_SourceOrder'),        data.orderDocumentNo, '', '', 'VAS_290_SourceOrder') +
+                    frowPlain(msg('VAS_290_OrderLine'),          data.orderLineDisplay || (data.orderLineNo ? (data.orderLineNo + (data.orderDescription ? ' — ' + data.orderDescription : '')) : '—'), '', '', 'VAS_290_OrderLine') +
+                    frow(msg('VAS_290_Description'), esc(data.description || '—'), '', 'span-full stacked', 'VAS_290_Description') +
                 '</div>';
 
             setSecBodyHtml('contractDetails', body);
@@ -772,16 +798,16 @@
             // surcharge, i.e. the contract's grand total (the same figure as each schedule's Total).
             var body =
                 '<div class="vas_290_sc-frows">' +
-                    frowPlain(msg('VAS_290_Product'),        data.productName, '', 'span-full') +
-                    frowPlain(msg('VAS_290_UnitOfMeasure'),  data.uomName) +
-                    frowPlain(msg('VAS_290_Attribute'),      data.attributeDisplay) +
-                    frowPlain(msg('VAS_290_Price'),          fmtMoney(data.priceEntered,   ccy, prec)) +
-                    frowPlain(msg('VAS_290_ListPrice'),      fmtMoney(data.priceListAmount, ccy, prec)) +
-                    frowPlain(msg('VAS_290_Discount'),       (data.discount != null ? fmtPercent(data.discount) : '—')) +
-                    frowPlain(msg('VAS_290_LineNetAmount'),  fmtMoney(netLineAmount(data), ccy, prec)) +
-                    frowPlain(msg('VAS_290_TaxAmount'),      fmtMoney(data.taxAmt,         ccy, prec)) +
-                    frowPlain(msg('VAS_290_SurchargeAmount'), fmtMoney(data.surchargeAmt, ccy, prec)) +
-                    frowPlain(msg('VAS_290_PerScheduleContractValue'), fmtMoney(data.grandTotal, ccy, prec), 'va', 'span-full') +
+                    frowPlain(msg('VAS_290_Product'),        data.productName, '', 'span-full', 'VAS_290_Product') +
+                    frowPlain(msg('VAS_290_UnitOfMeasure'),  data.uomName, '', '', 'VAS_290_UnitOfMeasure') +
+                    frowPlain(msg('VAS_290_Attribute'),      data.attributeDisplay, '', '', 'VAS_290_Attribute') +
+                    frowPlain(msg('VAS_290_Price'),          fmtMoney(data.priceEntered,   ccy, prec), '', '', 'VAS_290_Price') +
+                    frowPlain(msg('VAS_290_ListPrice'),      fmtMoney(data.priceListAmount, ccy, prec), '', '', 'VAS_290_ListPrice') +
+                    frowPlain(msg('VAS_290_Discount'),       (data.discount != null ? fmtPercent(data.discount) : '—'), '', '', 'VAS_290_Discount') +
+                    frowPlain(msg('VAS_290_LineNetAmount'),  fmtMoney(netLineAmount(data), ccy, prec), '', '', 'VAS_290_LineNetAmount') +
+                    frowPlain(msg('VAS_290_TaxAmount'),      fmtMoney(data.taxAmt,         ccy, prec), '', '', 'VAS_290_TaxAmount') +
+                    frowPlain(msg('VAS_290_SurchargeAmount'), fmtMoney(data.surchargeAmt, ccy, prec), '', '', 'VAS_290_SurchargeAmount') +
+                    frowPlain(msg('VAS_290_PerScheduleContractValue'), fmtMoney(data.grandTotal, ccy, prec), 'va', 'span-full', 'VAS_290_PerScheduleContractValue') +
                 '</div>';
 
             setSecBodyHtml('productPricing', body);
@@ -810,10 +836,10 @@
 
             var body =
                 '<div class="vas_290_sc-frows">' +
-                    frowPlain(msg('VAS_290_BillingFrequency'), data.frequencyName || '—') +
-                    frowPlain(msg('VAS_290_NoOfSchedules'),    fmtInt(summary.count)) +
-                    frowPlain(msg('VAS_290_TotalInvoiced'),    invoicedTxt) +
-                    frow(msg('VAS_290_InvoiceStatus'), chip(summary.status, statusCls)) +
+                    frowPlain(msg('VAS_290_BillingFrequency'), data.frequencyName || '—', '', '', 'VAS_290_BillingFrequency') +
+                    frowPlain(msg('VAS_290_NoOfSchedules'),    fmtInt(summary.count), '', '', 'VAS_290_NoOfSchedules') +
+                    frowPlain(msg('VAS_290_TotalInvoiced'),    invoicedTxt, '', '', 'VAS_290_TotalInvoiced') +
+                    frow(msg('VAS_290_InvoiceStatus'), chip(summary.status, statusCls), '', '', 'VAS_290_InvoiceStatus') +
                 '</div>';
 
             setSecBodyHtml('billing', body);
@@ -825,6 +851,7 @@
             var pendingMonths = calculatePendingMonths(data.endDate);
             var pendingTxt = pendingMonths === null ? '—'
                 : fmtInt(pendingMonths) + ' ' + msg('VAS_290_Months');
+            var pendingKey = pendingMonths === null ? '' : 'VAS_290_Months';
 
             var renewalCls = (data.renewalTypeLabel || '').toLowerCase().indexOf('auto') >= 0 ? 'vs' : '';
 
@@ -834,9 +861,9 @@
 
             var body =
                 '<div class="vas_290_sc-frows">' +
-                    frow(msg('VAS_290_RenewalType'),    esc(data.renewalTypeLabel || data.renewalType || '—'), renewalCls) +
-                    frowPlain(msg('VAS_290_PendingMonths'),  pendingTxt) +
-                    (isManualRenewal ? '' : frowPlain(msg('VAS_290_NoticeDays'), data.cancelBeforeDays != null ? fmtInt(data.cancelBeforeDays) : '—')) +
+                    frow(msg('VAS_290_RenewalType'),    esc(data.renewalTypeLabel || data.renewalType || '—'), renewalCls, '', 'VAS_290_RenewalType') +
+                    frowPlain(msg('VAS_290_PendingMonths'),  pendingTxt, '', '', 'VAS_290_PendingMonths', pendingKey) +
+                    (isManualRenewal ? '' : frowPlain(msg('VAS_290_NoticeDays'), data.cancelBeforeDays != null ? fmtInt(data.cancelBeforeDays) : '—', '', '', 'VAS_290_NoticeDays')) +
                 '</div>';
 
             setSecBodyHtml('renewal', body);
@@ -872,7 +899,7 @@
             var surCls       = hasSurcharge ? ' vas_290_sc-dg--sur' : '';
 
             if (items.length === 0) {
-                setSecBodyHtml('schedule', '<div class="vas_290_sc-empty-row">' + esc(msg('VAS_290_NoSchedulesAvailable')) + '</div>');
+                setSecBodyHtml('schedule', '<div class="vas_290_sc-empty-row" data-msgkey="VAS_290_NoSchedulesAvailable">' + esc(msg('VAS_290_NoSchedulesAvailable')) + '</div>');
                 updateSectionSum('schedule', '');
                 // Refresh billing section status now that schedules are known
                 if (d) renderBillingSection(d);
@@ -896,13 +923,13 @@
             var head =
                 '<div class="vas_290_sc-dg-head' + surCls + '">' +
                     '<span class="vas_290_sc-cell"></span>' +
-                    '<span class="vas_290_sc-cell">' + esc(msg('VAS_290_PeriodStart')) + '</span>' +
-                    '<span class="vas_290_sc-cell">' + esc(msg('VAS_290_PeriodEnd')) + '</span>' +
-                    '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Amount')) + '</span>' +
-                    '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Tax')) + '</span>' +
-                    (hasSurcharge ? '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Surcharge')) + '</span>' : '') +
-                    '<span class="vas_290_sc-cell rt">' + esc(msg('VAS_290_Total')) + '</span>' +
-                    '<span class="vas_290_sc-cell">' + esc(msg('VAS_290_BillingStatus')) + '</span>' +
+                    '<span class="vas_290_sc-cell" data-msgkey="VAS_290_PeriodStart">' + esc(msg('VAS_290_PeriodStart')) + '</span>' +
+                    '<span class="vas_290_sc-cell" data-msgkey="VAS_290_PeriodEnd">' + esc(msg('VAS_290_PeriodEnd')) + '</span>' +
+                    '<span class="vas_290_sc-cell rt" data-msgkey="VAS_290_Amount">' + esc(msg('VAS_290_Amount')) + '</span>' +
+                    '<span class="vas_290_sc-cell rt" data-msgkey="VAS_290_Tax">' + esc(msg('VAS_290_Tax')) + '</span>' +
+                    (hasSurcharge ? '<span class="vas_290_sc-cell rt" data-msgkey="VAS_290_Surcharge">' + esc(msg('VAS_290_Surcharge')) + '</span>' : '') +
+                    '<span class="vas_290_sc-cell rt" data-msgkey="VAS_290_Total">' + esc(msg('VAS_290_Total')) + '</span>' +
+                    '<span class="vas_290_sc-cell" data-msgkey="VAS_290_BillingStatus">' + esc(msg('VAS_290_BillingStatus')) + '</span>' +
                 '</div>';
 
             // isSOTrx determined from header: AR contracts produce Sales Invoices, AP (ASP) ones
@@ -923,7 +950,7 @@
                 var isInvoiced  = (st === 'Invoiced' && r.cInvoiceId && +r.cInvoiceId > 0);
                 var rowLinkAttr = isInvoiced
                     ? ' data-open-invoice="' + esc(r.cInvoiceId) + '" data-sotrx="' + (r.invoiceIsSOTrx || hdrIsSOTrx) + '"' +
-                      ' tabindex="0" role="button" aria-label="' + esc(msg(lbl)) +
+                      ' tabindex="0" role="button"' + msgKeyAttr(lbl) + ' aria-label="' + esc(msg(lbl)) +
                       (r.invoiceDocumentNo ? ' ' + r.invoiceDocumentNo : '') + '"'
                     : '';
                 var rowCls = 'vas_290_sc-dg-row' + (isInvoiced ? ' vas_290_sc-dg-row--link' : '') + surCls;
@@ -936,14 +963,14 @@
 
                 body +=
                     '<div class="' + rowCls + '"' + rowLinkAttr + '>' +
-                        '<span class="vas_290_sc-cell ico ' + ico[1] + '" title="' + esc(msg(lbl)) + '">' + svgIcon(ico[0]) + '</span>' +
+                        '<span class="vas_290_sc-cell ico ' + ico[1] + '"' + msgKeyAttr(lbl) + ' title="' + esc(msg(lbl)) + '">' + svgIcon(ico[0]) + '</span>' +
                         '<span class="vas_290_sc-cell cp" title="' + esc(fmtDate(r.fromDate)) + '">' + esc(fmtDate(r.fromDate)) + '</span>' +
                         '<span class="vas_290_sc-cell" title="' + esc(fmtDate(r.endDate)) + '">'  + esc(fmtDate(r.endDate))  + '</span>' +
                         '<span class="vas_290_sc-cell rt" title="' + esc(fmtMoney(taxable, ccy, prec)) + '">' + esc(fmtMoney(taxable, ccy, prec)) + '</span>' +
                         '<span class="vas_290_sc-cell rt" title="' + esc(fmtMoney(r.taxAmt,     ccy, prec)) + '">' + esc(fmtMoney(r.taxAmt,     ccy, prec)) + '</span>' +
                         (hasSurcharge ? '<span class="vas_290_sc-cell rt" title="' + esc(fmtMoney(r.surchargeAmt, ccy, prec)) + '">' + esc(fmtMoney(r.surchargeAmt, ccy, prec)) + '</span>' : '') +
                         '<span class="vas_290_sc-cell rt ce" title="' + esc(fmtMoney(r.grandTotal, ccy, prec)) + '">' + esc(fmtMoney(r.grandTotal, ccy, prec)) + '</span>' +
-                        '<span class="vas_290_sc-cell chc" title="' + esc(msg(lbl)) + (r.invoiceDocumentNo ? ' · ' + r.invoiceDocumentNo : '') + '">' +
+                        '<span class="vas_290_sc-cell chc"' + msgKeyAttr(lbl) + ' title="' + esc(msg(lbl)) + (r.invoiceDocumentNo ? ' · ' + r.invoiceDocumentNo : '') + '">' +
                             chipHtml +
                         '</span>' +
                     '</div>';
@@ -951,7 +978,8 @@
 
             var foot =
                 '<div class="vas_290_sc-dg-foot">' +
-                    '<span class="vas_290_sc-dg-foot__lbl">' +
+                    '<span class="vas_290_sc-dg-foot__lbl"' +
+                        msgKeyAttr('VAS_290_Total', 'VAS_290_Schedules', 'VAS_290_Tax', hasSurcharge ? 'VAS_290_Surcharge' : '') + '>' +
                         esc(msg('VAS_290_Total')) + ' · ' + fmtInt(items.length) + ' ' + esc(msg('VAS_290_Schedules')) +
                         ' · ' + esc(msg('VAS_290_Tax')) + ' ' + esc(fmtMoney(tax, ccy, prec)) +
                         (hasSurcharge ? ' · ' + esc(msg('VAS_290_Surcharge')) + ' ' + esc(fmtMoney(surcharge, ccy, prec)) : '') +
@@ -965,17 +993,17 @@
                 var pgNextId = 'vas_290_sc_pgnext_' + widgetID;
                 pager =
                     '<div class="vas_290_sc-pager">' +
-                        '<span class="vas_290_sc-pager__info">' +
+                        '<span class="vas_290_sc-pager__info" data-msgkey="VAS_290_Showing, VAS_290_Of">' +
                             esc(msg('VAS_290_Showing')) + ' ' + fmtInt(from + 1) + '–' + fmtInt(from + slice.length) +
                             ' ' + esc(msg('VAS_290_Of')) + ' ' + fmtInt(items.length) +
                         '</span>' +
                         '<span class="vas_290_sc-pager__ctl">' +
-                            '<button class="vas_290_sc-pgbtn" id="' + pgPrevId + '" aria-label="' + esc(msg('VAS_290_PreviousPage')) + '"' +
+                            '<button class="vas_290_sc-pgbtn" id="' + pgPrevId + '" data-msgkey="VAS_290_PreviousPage" aria-label="' + esc(msg('VAS_290_PreviousPage')) + '"' +
                                     (schedPage === 0 ? ' disabled' : '') + '>' +
                                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + ICONS.chevL + '</svg>' +
                             '</button>' +
                             '<span>' + fmtInt(schedPage + 1) + ' / ' + fmtInt(pages) + '</span>' +
-                            '<button class="vas_290_sc-pgbtn" id="' + pgNextId + '" aria-label="' + esc(msg('VAS_290_NextPage')) + '"' +
+                            '<button class="vas_290_sc-pgbtn" id="' + pgNextId + '" data-msgkey="VAS_290_NextPage" aria-label="' + esc(msg('VAS_290_NextPage')) + '"' +
                                     (schedPage >= pages - 1 ? ' disabled' : '') + '>' +
                                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + ICONS.chevR + '</svg>' +
                             '</button>' +
@@ -990,17 +1018,20 @@
             }
 
             setSecBodyHtml('schedule', head + body + foot + pager);
-            updateSectionSum('schedule', (d && d.frequencyName ? d.frequencyName + ' · ' : '') + fmtInt(items.length) + ' ' + msg('VAS_290_Schedules'));
+            updateSectionSum('schedule', (d && d.frequencyName ? d.frequencyName + ' · ' : '') + fmtInt(items.length) + ' ' + msg('VAS_290_Schedules'), 'VAS_290_Schedules');
             // Update hero label/value with final schedule count (Monthly: count × lineNetAmt)
             refreshHeroContractValue();
         }
 
         // ── Update section summary text ───────────────────────────────────────
-        function updateSectionSum(name, text) {
+        function updateSectionSum(name, text, msgKey) {
             var headEl = $root ? $root.find('#' + secHeadId(name))[0] : null;
             if (!headEl) return;
             var sumEl = headEl.querySelector('.vas_290_sc-sec__sum');
-            if (sumEl) sumEl.textContent = text || '';
+            if (!sumEl) return;
+            sumEl.textContent = text || '';
+            if (msgKey) sumEl.setAttribute('data-msgkey', msgKey);
+            else sumEl.removeAttribute('data-msgkey');
         }
 
         // ── Build the static DOM skeleton ─────────────────────────────────────

@@ -25,6 +25,7 @@
  *  1 | New Customer     | VAS_121_NewCustomer
  *  2 | Add a customer   | VAS_121_AddCustomer
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -147,13 +148,13 @@
         function createWidget() {
             var title = lbl('VAS_121_NewCustomer', 'New Customer');
             var $card = $(
-                '<button type="button" class="vas121-card" aria-label="' + escapeHtml(title) + '">' +
+                '<button type="button" class="vas121-card" data-msgkey="VAS_121_NewCustomer" aria-label="' + escapeHtml(title) + '">' +
                     '<span class="vas121-well">' +
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>' +
                     '</span>' +
                     '<span class="vas121-text">' +
-                        '<span class="vas121-title">' + escapeHtml(title) + '</span>' +
-                        '<span class="vas121-sub">' + escapeHtml(lbl('VAS_121_AddCustomer', 'Add a customer')) + '</span>' +
+                        '<span class="vas121-title" data-msgkey="VAS_121_NewCustomer">' + escapeHtml(title) + '</span>' +
+                        '<span class="vas121-sub" data-msgkey="VAS_121_AddCustomer">' + escapeHtml(lbl('VAS_121_AddCustomer', 'Add a customer')) + '</span>' +
                     '</span>' +
                 '</button>'
             );
