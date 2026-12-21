@@ -127,6 +127,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function pick(obj, pascal, camel) {
             if (!obj) { return undefined; }
             if (typeof obj[pascal] !== "undefined") { return obj[pascal]; }
@@ -156,8 +160,14 @@
            widget — 6.20L, 1.20Cr, 25.5K. Falls back to the locale's full
            number for amounts < 1000. Negative values get a leading '-';
            positive/zero values show no sign. */
-        function formatCompactAmount(value, sym, stdPrecision) {
+        function formatCompactAmount(value, sym, stdPrecision, isoCode) {
             var num = Number(value || 0);
+            /* With an ISO code: browser culture + K/M/B (K/L/Cr only for Indian-numbering currencies). */
+            if (isoCode && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(num, isoCode, stdPrecision, { compact: true, symbol: sym });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
             var absVal = Math.abs(num);
             var sign = num < 0 ? '-' : '';
             var s = sym || '';
@@ -259,6 +269,13 @@
             var status = pick(data, "CollectionStatus", "collectionStatus") || statusFromPercent(percent);
             /* Base (accounting-schema) currency symbol returned by the server. */
             var curSymbol = pick(data, "CurSymbol", "curSymbol") || "";
+            /* ISO code and precision of the base currency (isoCode / stdPrecision in the KPI response).
+               Older servers send neither: then a 3-letter upper-case symbol (the server's ISO_Code
+               fallback) is used as the ISO code, else the old lakh/crore format stays. */
+            var curIso = pick(data, "IsoCode", "isoCode") || pick(data, "CurrencyIso", "currencyIso") ||
+                (/^[A-Z]{3}$/.test(curSymbol) ? curSymbol : "");
+            var curPrec = Number(pick(data, "StdPrecision", "stdPrecision"));
+            if (isNaN(curPrec) || curPrec < 0) { curPrec = 2; }
 
             updateDonut(percent, status);
 
@@ -267,7 +284,7 @@
                 $percentText.css("color", donutValueColor(status));
             }
 
-            $card.find('.vas-ce-on-time').text(statusLabel(status));
+            $card.find('.vas-ce-on-time').text(statusLabel(status)).attr("data-msgkey", statusLabelKey(status));
 
             if ($dsoText) {
                 $dsoText.html(
@@ -275,7 +292,7 @@
                     escapeHtml(String(dsoDays)) + ' ' +
                     escapeHtml(lbl("VAS_001_DaysTarget", " Target Days")) + ' ' +
                     escapeHtml(String(targetDays))
-                );
+                ).attr("data-msgkey", "VAS_001_DSO, VAS_001_DaysTarget");
             }
 
             if ($overdueText) {
@@ -283,10 +300,10 @@
                     ? lbl("VAS_001_Invoice", "invoice")
                     : lbl("VAS_001_Invoices", "invoices");
                 $overdueText.text(
-                    formatCompactAmount(overdueAmount, curSymbol, 2) + ' ' +
+                    formatCompactAmount(overdueAmount, curSymbol, curPrec, curIso) + ' ' +
                     lbl("VAS_001_OverdueDot", "overdue ·") + ' ' +
                     overdueInvoiceCount + ' ' + invLabel
-                );
+                ).attr("data-msgkey", msgKeys("VAS_001_OverdueDot", overdueInvoiceCount === 1 ? "VAS_001_Invoice" : "VAS_001_Invoices"));
             }
         }
 
@@ -294,6 +311,13 @@
             if (status === "ON-TIME") { return lbl("VAS_001_OnTimeCap", "ON-TIME"); }
             if (status === "WATCH") { return lbl("VAS_001_Watch", "WATCH"); }
             return lbl("VAS_001_Delayed", "DELAYED");
+        }
+
+        /* Message key behind statusLabel. */
+        function statusLabelKey(status) {
+            if (status === "ON-TIME") { return "VAS_001_OnTimeCap"; }
+            if (status === "WATCH") { return "VAS_001_Watch"; }
+            return "VAS_001_Delayed";
         }
 
         /* SVG donut — pathLength 100 lets stroke-dasharray work in percent. */
@@ -391,7 +415,7 @@
 
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
-                    '<tr><td class="vas-ce-d-empty" colspan="6">' +
+                    '<tr><td class="vas-ce-d-empty" colspan="6"' + mk("VAS_001_NoOverdueInvoices") + '>' +
                     escapeHtml(lbl("VAS_001_NoOverdueInvoices", "No overdue invoices")) +
                     '</td></tr>'
                 );
@@ -429,6 +453,16 @@
                 }
                 /* Title mirrors the full signed display string. */
                 var amtTitle = isIso ? (amtSign + amtMag + ' ' + sym) : (sym ? (amtSign + sym + amtMag) : (amtSign + amtMag));
+                /* Browser culture places sign, minus and the styled symbol span (VAS.formatAmountByBrowser). */
+                if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                    try {
+                        amtHtml = VAS.formatAmountByBrowser(rawAmt, iso, stdPrecision, {
+                            symbol: pick(row, "CurSymbol", "curSymbol") || "",
+                            symbolWrap: function (s) { return '<span class="vas-ce-cur-inline">' + escapeHtml(s) + '</span>'; }
+                        });
+                        amtTitle = VAS.formatAmountByBrowser(rawAmt, iso, stdPrecision, { symbol: pick(row, "CurSymbol", "curSymbol") || "" });
+                    } catch (e) { if (window.console) { console.log(e); } }
+                }
 
                 var chipCls = ageChipClass(ageDays);
                 var ageText = ageDays + ' ' + lbl("VAS_001_Days", "days");
@@ -443,7 +477,7 @@
                     '</td>' +
                     '<td class="vas-ce-d-td-date" title="' + escapeHtml(dueDate) + '">' + escapeHtml(dueDate) + '</td>' +
                     '<td class="vas-ce-d-td-age">' +
-                    '<span class="vas-ce-chip ' + chipCls + '" title="' + escapeHtml(ageText) + '">' + escapeHtml(ageText) + '</span>' +
+                    '<span class="vas-ce-chip ' + chipCls + '"' + mk("VAS_001_Days") + ' title="' + escapeHtml(ageText) + '">' + escapeHtml(ageText) + '</span>' +
                     '</td>' +
                     '<td class="vas-ce-d-td-cur" title="' + escapeHtml(iso) + '">' + escapeHtml(iso) + '</td>' +
                     '<td class="vas-ce-d-td-amount" title="' + escapeHtml(amtTitle) + '">' + amtHtml + '</td>' +
@@ -467,13 +501,13 @@
                         lbl("VAS_Showing", "Showing") + ' ' +
                         (from + 1) + '–' + to + ' ' +
                         lbl("VAS_Of", "of") + ' ' + totalRecords + ' ' + helperLabel
-                    );
+                    ).attr("data-msgkey", msgKeys("VAS_Showing", "VAS_Of", totalRecords === 1 ? "VAS_001_OverdueInvoiceLabel" : "VAS_001_OverdueInvoicesLabel"));
                 } else {
-                    $pagerHelper.text("");
+                    $pagerHelper.text("").removeAttr("data-msgkey");
                 }
             }
             if ($pagerText) {
-                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "");
+                $pagerText.text(totalPages > 0 ? (pageNo + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages) : "").attr("data-msgkey", totalPages > 0 ? "VAS_Of" : null);
             }
             if ($pagerPrev) { $pagerPrev.prop("disabled", rowsLoading || pageNo <= 1); }
             if ($pagerNext) { $pagerNext.prop("disabled", rowsLoading || totalPages <= 1 || pageNo >= totalPages); }
@@ -497,10 +531,10 @@
                 '<div class="vas-ce-dialog-header">' +
                 '<span class="vas-ce-dialog-hicon">' + clockIconSvg() + '</span>' +
                 '<div class="vas-ce-dialog-title-group">' +
-                '<div class="vas-ce-dialog-title">' + escapeHtml(lbl("VAS_001_OverdueInvoiceAging", "Overdue invoice aging")) + '</div>' +
-                '<div class="vas-ce-dialog-sub">' + escapeHtml(lbl("VAS_001_OpenPastDue", "Open invoices past their due date")) + '</div>' +
+                '<div class="vas-ce-dialog-title"' + mk("VAS_001_OverdueInvoiceAging") + '>' + escapeHtml(lbl("VAS_001_OverdueInvoiceAging", "Overdue invoice aging")) + '</div>' +
+                '<div class="vas-ce-dialog-sub"' + mk("VAS_001_OpenPastDue") + '>' + escapeHtml(lbl("VAS_001_OpenPastDue", "Open invoices past their due date")) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-ce-dialog-close" aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
+                '<button type="button" class="vas-ce-dialog-close"' + mk("VAS_Close") + ' aria-label="' + escapeHtml(lbl("VAS_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -509,12 +543,12 @@
                 '<div class="vas-ce-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="vas-ce-dialog-table">' +
                 '<thead><tr>' +
-                '<th class="vas-ce-d-th-doc">' + escapeHtml(lbl("VAS_001_InvoiceNo", "Invoice No.")) + '</th>' +
-                '<th class="vas-ce-d-th-cust">' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
-                '<th class="vas-ce-d-th-date">' + escapeHtml(lbl("VAS_001_DueDate", "Due Date")) + '</th>' +
-                '<th class="vas-ce-d-th-age">' + escapeHtml(lbl("VAS_001_Age", "Age")) + '</th>' +
-                '<th class="vas-ce-d-th-cur">' + escapeHtml(lbl("VAS_Currency", "Currency")) + '</th>' +
-                '<th class="vas-ce-d-th-amount">' + escapeHtml(lbl("VAS_001_OverdueAmount", "Overdue amount")) + '</th>' +
+                '<th class="vas-ce-d-th-doc"' + mk("VAS_001_InvoiceNo") + '>' + escapeHtml(lbl("VAS_001_InvoiceNo", "Invoice No.")) + '</th>' +
+                '<th class="vas-ce-d-th-cust"' + mk("VAS_Customer") + '>' + escapeHtml(lbl("VAS_Customer", "Customer")) + '</th>' +
+                '<th class="vas-ce-d-th-date"' + mk("VAS_001_DueDate") + '>' + escapeHtml(lbl("VAS_001_DueDate", "Due Date")) + '</th>' +
+                '<th class="vas-ce-d-th-age"' + mk("VAS_001_Age") + '>' + escapeHtml(lbl("VAS_001_Age", "Age")) + '</th>' +
+                '<th class="vas-ce-d-th-cur"' + mk("VAS_Currency") + '>' + escapeHtml(lbl("VAS_Currency", "Currency")) + '</th>' +
+                '<th class="vas-ce-d-th-amount"' + mk("VAS_001_OverdueAmount") + '>' + escapeHtml(lbl("VAS_001_OverdueAmount", "Overdue amount")) + '</th>' +
                 '</tr></thead>' +
                 '<tbody class="vas-ce-dialog-tbody"></tbody>' +
                 '</table>' +
@@ -525,11 +559,11 @@
                 '<div class="vas-ce-dialog-footer">' +
                 '<span class="vas-ce-pager-helper"></span>' +
                 '<div class="vas-ce-pager">' +
-                '<button type="button" class="vas-ce-pager-btn vas-ce-pager-prev" aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
+                '<button type="button" class="vas-ce-pager-btn vas-ce-pager-prev"' + mk("VAS_Previous") + ' aria-label="' + escapeHtml(lbl("VAS_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                 '</button>' +
                 '<span class="vas-ce-pager-text"></span>' +
-                '<button type="button" class="vas-ce-pager-btn vas-ce-pager-next" aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
+                '<button type="button" class="vas-ce-pager-btn vas-ce-pager-next"' + mk("VAS_Next") + ' aria-label="' + escapeHtml(lbl("VAS_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -574,11 +608,11 @@
                 '<div class="vas-ce-head-left">' +
                 '<span class="vas-ce-icon-wrap">' + clockIconSvg() + '</span>' +
                 '<div class="vas-ce-title-group">' +
-                '<div class="vas-ce-title">' + escapeHtml(lbl("VAS_001_CollectionEfficiency", "Collection efficiency")) + '</div>' +
-                '<div class="vas-ce-subtitle">' + escapeHtml(lbl("VAS_001_CollectionSubtitle", "DSO · last 30 days")) + '</div>' +
+                '<div class="vas-ce-title"' + mk("VAS_001_CollectionEfficiency") + '>' + escapeHtml(lbl("VAS_001_CollectionEfficiency", "Collection efficiency")) + '</div>' +
+                '<div class="vas-ce-subtitle"' + mk("VAS_001_CollectionSubtitle") + '>' + escapeHtml(lbl("VAS_001_CollectionSubtitle", "DSO · last 30 days")) + '</div>' +
                 '</div>' +
                 '</div>' +
-                '<span class="vas-ce-open-hint">' +
+                '<span class="vas-ce-open-hint"' + mk("VAS_001_Aging") + '>' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>' +
                 escapeHtml(lbl("VAS_001_Aging", "Aging")) +
                 '</span>' +
@@ -592,12 +626,12 @@
                 '</svg>' +
                 '<div class="vas-ce-donut-center">' +
                 '<span class="vas-ce-percent">0%</span>' +
-                '<span class="vas-ce-on-time">' + escapeHtml(lbl("VAS_001_OnTimeCap", "ON-TIME")) + '</span>' +
+                '<span class="vas-ce-on-time"' + mk("VAS_001_OnTimeCap") + '>' + escapeHtml(lbl("VAS_001_OnTimeCap", "ON-TIME")) + '</span>' +
                 '</div>' +
                 '</div>' +
                 '<div class="vas-ce-meta">' +
-                '<div class="vas-ce-dso">' + escapeHtml(lbl("VAS_001_DSO", "DSO")) + ' 0 ' + escapeHtml(lbl("VAS_001_DaysTarget", "days · target days")) + ' 0</div>' +
-                '<div class="vas-ce-overdue">0 ' + escapeHtml(lbl("VAS_001_OverdueDot", "overdue ·")) + ' 0 ' + escapeHtml(lbl("VAS_001_Invoices", "invoices")) + '</div>' +
+                '<div class="vas-ce-dso"' + mk("VAS_001_DSO", "VAS_001_DaysTarget") + '>' + escapeHtml(lbl("VAS_001_DSO", "DSO")) + ' 0 ' + escapeHtml(lbl("VAS_001_DaysTarget", "days · target days")) + ' 0</div>' +
+                '<div class="vas-ce-overdue"' + mk("VAS_001_OverdueDot", "VAS_001_Invoices") + '>0 ' + escapeHtml(lbl("VAS_001_OverdueDot", "overdue ·")) + ' 0 ' + escapeHtml(lbl("VAS_001_Invoices", "invoices")) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</div>'

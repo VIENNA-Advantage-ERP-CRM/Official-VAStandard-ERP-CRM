@@ -3,6 +3,7 @@
  * Purpose        : Create Opp Lines Bottom Panel — styles
  * Employee Code  : VAI154
  * Date           : 21-Aug-2026
+ * VAI052 08-Dec-2026 : two-line column headings and description (as VAS_074)
  * VAS_218_CreateOppLines — editable Invoice Lines grid
  * Port of the Onfinity "Invoice Lines & Summary" prototype:
  *   - editable lines table with selection + unsaved cue
@@ -182,11 +183,10 @@
     padding: 0 16px;
     /*border-bottom: 1px solid #D9E2EB;*/
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;        /* as VAS_107: buttons drop to the next line instead of being cut */
     align-items: center;
     justify-content: space-between;
     gap: 0.75em;
-    overflow: hidden;
 }
 
 .vas-ol-panel__title {
@@ -195,10 +195,6 @@
     font-weight: 700;
     letter-spacing: -0.01em;
     color: var(--cil-text-strong);
-    min-width: 0;           /* allow title to shrink so buttons never wrap */
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .vas-ol-panel__subtitle {
@@ -209,10 +205,9 @@
 
 .vas-ol-panel__actions {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.625em;
-    flex-shrink: 0;  /* actions block never shrinks — title yields first */
 }
 
 /* ---------- buttons ---------- */
@@ -341,7 +336,7 @@
     display: grid;
     /* 7 columns: checkbox | product | description | qty/uom | price | amount | undo.
        The last track holds the row Undo icon (same layout as the Create Order panel). */
-    grid-template-columns: 1.75em minmax(0, 1.9fr) minmax(0, 1.4fr) minmax(7em, 1fr) minmax(6em, 0.7fr) minmax(6.75em, 0.85fr) 3.5em;
+    grid-template-columns: 1.75em minmax(0, 1.9fr) minmax(0, 1.4fr) minmax(7em, 1fr) minmax(6em, 0.7fr) minmax(6.75em, 0.85fr) 1.75em;
     gap: 0.75em;
     align-items: center;
     padding: 0.75em 0;
@@ -365,8 +360,17 @@
         font-weight: 400;
         color: var(--cil-text);
         overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
+    }
+
+    /* Headings wrap to at most two lines, then "..." (full text in the title tooltip) */
+    .vas-ol-row--head .vas-ol-cell:not(.vas-ol-cell--check) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.35;
     }
 
 
@@ -721,6 +725,70 @@
 .vas-ol-cell-edit:has(input.vas-ol-cell-disp:disabled) {
     cursor: not-allowed;
 }
+/* Description at rest: wraps to two lines, then "..." (full text in the title tooltip).
+   Same look as the AP Invoice panel (VAS_074). */
+.vas-ol-cell-edit .vas-ol-cell-disp--clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-width: 0;
+    /* pre-line: keeps the user's line breaks (Shift+Enter), still wraps long lines */
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    padding: 0.1em 0;
+    border-bottom: 1px solid transparent;
+    line-height: 1.35;
+    font-weight: 500;
+    color: var(--cil-text);
+    cursor: pointer;
+}
+
+    .vas-ol-cell-edit .vas-ol-cell-disp--clamp:empty::before {
+        content: attr(data-placeholder);
+        color: var(--cil-text-disabled);
+    }
+
+/* Description while editing: a textarea that looks like the resting text. Height follows the
+   text (set in JS): one line, at most two, then it scrolls. */
+.vas-ol-cell-edit textarea.vas-ol-cell-edit__text {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: calc(1.35em + 0.2em + 1px);
+    max-height: calc(2.7em + 0.2em + 1px);
+    margin: 0;
+    padding: 0.1em 0;
+    border: none;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 1em;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--cil-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+    overflow-y: auto;
+    resize: none;
+    transition: border-color .12s;
+}
+
+    .vas-ol-cell-edit textarea.vas-ol-cell-edit__text:focus {
+        border-bottom-color: var(--cil-action-blue);
+    }
+
+    .vas-ol-cell-edit textarea.vas-ol-cell-edit__text::placeholder {
+        color: var(--cil-text-disabled);
+    }
+
 .vas-ol-cell-edit input.vas-ol-cell-disp--sub {
     font-size: 0.85em;
     font-weight: 500;
@@ -2001,7 +2069,7 @@
 /* ---------- responsive ---------- */
 @media (max-width: 60em) {
     .vas-ol-row {
-        grid-template-columns: 1.75em minmax(0, 1.6fr) 7em 6em 6em 3.5em;
+        grid-template-columns: 1.75em minmax(0, 1.6fr) 7em 6em 6em 1.75em;
     }
 
     /* Description (3) is hidden on narrow widths; Amount (6) stays visible beside the Undo cell (7). */

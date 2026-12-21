@@ -40,8 +40,8 @@ namespace VAS.Controllers
     ///               "co" with one row per contract (service-under-
     ///               contract.queries.md A.2/E). A row's detail (its Renew /
     ///               Generate invoice actions) reuses the already-built
-    ///               VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120 set with
     ///               VAS_126 and VAS_244/245/246/258/259/264 already reused
     ///               too. Read-only here; no writes.
@@ -278,12 +278,12 @@ namespace VAS.Controllers
                   FROM C_Contract co
                  WHERE " + LiveWithTicketWhereSql();
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
 
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, BuildPredicateParameters(ctx));
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, BuildPredicateParameters(ctx));
                 if (dr != null && dr.Read())
                 {
                     result.OpenTicketTotal = dr["Open_Ticket_Total"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Open_Ticket_Total"]);
@@ -322,7 +322,7 @@ namespace VAS.Controllers
                   LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
                  WHERE " + LiveWithTicketWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY Open_Ticket_Count DESC, co.EndDate ASC
@@ -337,7 +337,7 @@ namespace VAS.Controllers
                 parameters.Add(new SqlParameter("@Off", offset));
                 parameters.Add(new SqlParameter("@Lim", limit));
 
-                dr = DB.ExecuteReader(listSql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(listSql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     result.Rows.Add(new ServiceUnderContractDrillRow
@@ -358,7 +358,7 @@ namespace VAS.Controllers
             IDataReader countReader = null;
             try
             {
-                countReader = DB.ExecuteReader(countSql, BuildPredicateParameters(ctx));
+                countReader = VAS_ContractSqlCompat.ExecuteReader(countSql, BuildPredicateParameters(ctx));
                 if (countReader != null && countReader.Read())
                 {
                     result.Total = Util.GetValueOfInt(countReader["Total_Count"]);
@@ -390,7 +390,7 @@ namespace VAS.Controllers
                   FROM C_Contract co
                  WHERE " + LiveWithTicketWhereSql();
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
 
             sql += @"
                 ORDER BY Open_Ticket_Count DESC, co.EndDate ASC
@@ -402,7 +402,7 @@ namespace VAS.Controllers
                 List<SqlParameter> parameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 parameters.Add(new SqlParameter("@MaxIds", MaxZoomIds));
 
-                dr = DB.ExecuteReader(sql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     ids.Add(Util.GetValueOfInt(dr["Contract_Id"]));

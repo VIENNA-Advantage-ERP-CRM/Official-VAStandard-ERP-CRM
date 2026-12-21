@@ -22,6 +22,8 @@
  *                  PRC / PAQ): header flag IsBlanketPriceFixed locks a saved line's
  *                  price on the client, and a refused save reads "The price can't be
  *                  changed..." instead of the bare "[PriceCantChange]".
+ *   VAS163         08-Dec-2026 Order-line lookups (Blanket Order Line) list each line as the
+ *                  window's dropdown does: "<order no> - <date ordered>_<product>_<line>".
  ******************************************************/
 
 using System;
@@ -52,6 +54,63 @@ namespace VASLogic.Models.VAS_304
     /// </summary>
     public class VAS_304_SalesOrderBottomModel
     {
+        /// <summary>
+        /// The deleted lines of the order: rows of the order line history whose line no longer exists (C_OrderLine_ID is
+        /// empty). They are shown by the panel for viewing only.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">Session context (role access).</param>
+        /// <param name="C_Order_ID">Order shown by the panel.</param>
+        /// <returns>The deleted lines, newest first; empty when there are none or they cannot be read.</returns>
+        public List<OrderDeletedLine> LoadDeletedLines(Ctx ctx, int C_Order_ID)
+        {
+            List<OrderDeletedLine> list = new List<OrderDeletedLine>();
+            if (C_Order_ID <= 0) return list;
+            try
+            {
+                // the order is the main table, so the role access of the order applies to its history
+                StringBuilder sql = new StringBuilder();
+                sql.Append("SELECT TO_CHAR(olh.Updated, 'YYYY-MM-DD HH24:MI') AS ChangedOn, olh.Description AS Description,");
+                sql.Append(" COALESCE(olh.QtyEntered, olh.QtyOrdered) AS QtyEntered, olh.PriceEntered AS PriceEntered, olh.PriceActual AS PriceActual,");
+                sql.Append(" olh.LineNetAmt AS LineNetAmt, p.Value AS ProductValue, p.Name AS ProductName, ch.Name AS ChargeName,");
+                sql.Append(" u.Name AS UOMName, u.StdPrecision AS UOMPrecision, t.Name AS TaxName");
+                sql.Append(" FROM C_Order o");
+                sql.Append(" INNER JOIN C_OrderLineHistory olh ON (olh.C_Order_ID = o.C_Order_ID)");
+                sql.Append(" LEFT OUTER JOIN M_Product p ON (p.M_Product_ID = olh.M_Product_ID)");
+                sql.Append(" LEFT OUTER JOIN C_Charge ch ON (ch.C_Charge_ID = olh.C_Charge_ID)");
+                sql.Append(" LEFT OUTER JOIN C_UOM u ON (u.C_UOM_ID = olh.C_UOM_ID)");
+                sql.Append(" LEFT OUTER JOIN C_Tax t ON (t.C_Tax_ID = olh.C_Tax_ID)");
+                sql.Append(" WHERE o.C_Order_ID = @C_Order_ID AND olh.C_OrderLine_ID IS NULL");
+                string accessSql = MRole.GetDefault(ctx).AddAccessSQL(sql.ToString(), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                accessSql += " ORDER BY olh.Updated DESC";
+
+                DataSet ds = DB.ExecuteDataset(accessSql, new SqlParameter[] { new SqlParameter("@C_Order_ID", C_Order_ID) }, null);
+                if (ds == null || ds.Tables.Count == 0) return list;
+                foreach (DataRow row in ds.Tables[0].Rows)
+                {
+                    string productName = Util.GetValueOfString(row["ProductName"]);
+                    list.Add(new OrderDeletedLine
+                    {
+                        ChangedOn    = Util.GetValueOfString(row["ChangedOn"]),
+                        ProductValue = Util.GetValueOfString(row["ProductValue"]),
+                        Name         = productName.Length > 0 ? productName : Util.GetValueOfString(row["ChargeName"]),
+                        Description  = Util.GetValueOfString(row["Description"]),
+                        QtyEntered   = Util.GetValueOfDecimal(row["QtyEntered"]),
+                        UOMName      = Util.GetValueOfString(row["UOMName"]),
+                        UOMPrecision = Util.GetValueOfInt(row["UOMPrecision"]),
+                        Price        = row["PriceEntered"] != DBNull.Value ? Util.GetValueOfDecimal(row["PriceEntered"]) : Util.GetValueOfDecimal(row["PriceActual"]),
+                        TaxName      = Util.GetValueOfString(row["TaxName"]),
+                        LineNetAmt   = Util.GetValueOfDecimal(row["LineNetAmt"])
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                VLogger.GetVLogger(typeof(VAS_304_SalesOrderBottomModel).FullName).SaveError("VAS_304_SalesOrderBottomModel.LoadDeletedLines", ex.Message);
+            }
+            return list;
+        }
+
         private static VLogger log = VLogger.GetVLogger(typeof(VAS_304_SalesOrderBottomModel).FullName);
 
         /// <summary>First page size for the Product / Charge catalog search.</summary>
@@ -378,7 +437,7 @@ namespace VASLogic.Models.VAS_304
                                   COALESCE(c.IsMandatory, 'N')    AS IsMandatory,
                                   c.AD_Reference_ID,
                                   COALESCE(c.AD_Reference_Value_ID, 0) AS AD_Reference_Value_ID,
-                                  COALESCE(f.Name, c.Name, c.ColumnName) AS FieldName,
+                                  COALESCE(ft.Name, f.Name, c.Name, c.ColumnName) AS FieldName,
                                   COALESCE(c.IsUpdateable, 'Y')   AS IsUpdateable,
                                   COALESCE(c.FieldLength, 0)      AS FieldLength,
                                   " + roLogicExpr + @"  AS ReadOnlyLogic,
@@ -396,6 +455,7 @@ namespace VASLogic.Models.VAS_304
                            FROM AD_Field f
                            INNER JOIN AD_Tab t ON (f.AD_Tab_ID = t.AD_Tab_ID)
                            INNER JOIN AD_Column c ON (f.AD_Column_ID = c.AD_Column_ID)
+                           LEFT JOIN AD_Field_Trl ft ON (ft.AD_Field_ID = f.AD_Field_ID AND ft.AD_Language = @AD_Language)
                            LEFT JOIN AD_Val_Rule vr ON (c.AD_Val_Rule_ID = vr.AD_Val_Rule_ID
                                 AND vr.IsActive = 'Y')
                            LEFT JOIN AD_Image img ON (img.AD_Image_ID = f.AD_Image_ID
@@ -405,7 +465,8 @@ namespace VASLogic.Models.VAS_304
                              AND c.IsActive = 'Y'
                            ORDER BY t.SeqNo, f.SeqNo";
 
-            DataSet ds = DB.ExecuteDataset(sql);
+            DataSet ds = DB.ExecuteDataset(sql,
+                new SqlParameter[] { new SqlParameter("@AD_Language", ctx.GetAD_Language()) }, null);
             if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return false;
 
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -529,7 +590,7 @@ namespace VASLogic.Models.VAS_304
         private List<OrderUomItem> LoadUomList(Ctx ctx, int C_Order_ID, Dictionary<string, string> rowVars)
         {
             List<OrderUomItem> list = new List<OrderUomItem>();
-            string uomSql = @"SELECT u.C_UOM_ID, u.Name AS UOMName
+            string uomSql = @"SELECT u.C_UOM_ID, u.Name AS UOMName, u.StdPrecision
                               FROM C_UOM u
                               WHERE u.IsActive = 'Y'";
             string uomPred = GetValRulePredicate(ctx, "C_UOM_ID", "C_UOM", "u", C_Order_ID, rowVars);
@@ -542,7 +603,9 @@ namespace VASLogic.Models.VAS_304
                     list.Add(new OrderUomItem
                     {
                         C_UOM_ID = Util.GetValueOfInt(r["C_UOM_ID"]),
-                        Name = Util.GetValueOfString(r["UOMName"])
+                        Name = Util.GetValueOfString(r["UOMName"]),
+                        // VAI154: decimals of a quantity in this unit
+                        StdPrecision = r["StdPrecision"] == DBNull.Value ? (int?)null : Util.GetValueOfInt(r["StdPrecision"])
                     });
             return list;
         }
@@ -638,6 +701,12 @@ namespace VASLogic.Models.VAS_304
                     ps.Add(new SqlParameter("@kw", "%" + term.ToLower() + "%"));
                 }
                 Dictionary<string, string> rowVars = BuildRowVars(req.RowValues);
+                // VAS163 2026-12-04: Blanket Order Line's rule reads the HEADER's blanket (@C_Order_Blanket@), which
+                // is neither a line value nor in the session context here, so the rule was skipped and every order
+                // line was listed. The order's blanket is supplied (header column, else its lines' blanket); none ->
+                // 0, so a release without a blanket lists nothing rather than every line of the client.
+                if (!rowVars.ContainsKey("C_Order_Blanket"))
+                    rowVars["C_Order_Blanket"] = ResolveBlanketOrderId(req.C_Order_ID, parent).ToString(CultureInfo.InvariantCulture);
                 string pred = GetValRulePredicate(ctx, req.ColumnName, def.TableName, alias, req.C_Order_ID, rowVars);
                 if (pred.Length > 0) sql.Append(" AND (").Append(pred).Append(")");
             }
@@ -671,15 +740,23 @@ namespace VASLogic.Models.VAS_304
         /// <summary>
         /// Display expression for a lookup that points at C_OrderLine (blanket order line,
         /// quotation line). C_OrderLine has no identifier column, so the generic builder
-        /// would fall back to showing the raw id — name the line by its document instead:
-        /// "&lt;order DocumentNo&gt; - &lt;line no&gt;".
+        /// would fall back to showing the raw id — name the line as the window does:
+        /// "&lt;order DocumentNo&gt; - &lt;date ordered&gt;_&lt;product&gt;_&lt;line no&gt;".
         /// </summary>
         private string OrderLineDisplayExpr()
         {
-            const string docNo = "(SELECT o.DocumentNo FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
-            if (DB.IsPostgreSQL() || DB.IsOracle())
-                return docNo + " || ' - ' || {a}.Line";
-            return "CONCAT(" + docNo + ", ' - ', {a}.Line)";
+            // VAS163 2026-12-08: the same text the window's own Blanket Order Line dropdown shows (the framework's
+            // C_OrderLine identifier): "<order no> - <date ordered yyyy-MM-dd>_<product name>_<line no>", e.g.
+            // "71005 - 2026-12-08_Descaling chemicals_10". On PostgreSQL each part is COALESCEd, so a NULL part (a
+            // charge line has no product) leaves it empty instead of blanking the whole text; Oracle's || already
+            // skips a NULL, and COALESCE there would mix NVARCHAR names with a VARCHAR '' (ORA-12704).
+            const string order = "(SELECT o.DocumentNo || ' - ' || TO_CHAR(o.DateOrdered, 'YYYY-MM-DD') FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
+            const string product = "(SELECT p.Name FROM M_Product p WHERE p.M_Product_ID = {a}.M_Product_ID)";
+            if (DB.IsOracle())
+                return order + " || '_' || " + product + " || '_' || TO_CHAR({a}.Line)";
+            if (DB.IsPostgreSQL())
+                return "COALESCE(" + order + ", '') || '_' || COALESCE(" + product + ", '') || '_' || COALESCE(CAST({a}.Line AS VARCHAR(20)), '')";
+            return "CONCAT(COALESCE(" + order + ", ''), '_', COALESCE(" + product + ", ''), '_', COALESCE(CAST({a}.Line AS VARCHAR(20)), ''))";
         }
 
         private Dictionary<string, RefLookupDef> _refDefByColumn;
@@ -924,7 +1001,7 @@ namespace VASLogic.Models.VAS_304
                               o.DateOrdered,
                               o.DateAcct,
                               o.IsSOTrx,
-                              COALESCE(o.IsTaxIncluded, 'N') AS IsTaxIncluded,
+                              COALESCE(pl.IsTaxIncluded, 'N') AS IsTaxIncluded,
                               o.DocStatus,
                               COALESCE(o.Processed, 'N') AS Processed,
                               cur.StdPrecision  AS StdPrecision,
@@ -975,7 +1052,15 @@ namespace VASLogic.Models.VAS_304
             data.CurSymbol = Util.GetValueOfString(r["CurrencySymbol"]);
             data.CurISO = Util.GetValueOfString(r["CurrencyISOCode"]);
             data.IsProcessingByOther = IsProcessingByOtherUser(ctx, data.C_Order_ID);
-            data.IsEditable = !data.Processed && !data.IsProcessingByOther
+            // VAS163 2026-12-03: an order waiting on an approver is read-only (panel and SaveLines / DeleteLines).
+            data.IsAwaitingApproval = IsAwaitingApproval(ctx, data.C_Order_ID);
+            data.IsEditable = !data.Processed && !data.IsProcessingByOther && !data.IsAwaitingApproval
+                && data.DocStatus != "CO" && data.DocStatus != "CL"
+                && data.DocStatus != "VO" && data.DocStatus != "RE";
+            // VAS163 2026-12-04: while it waits on an approver only the lines' Description may change.
+            // The approval workflow itself keeps C_Order.Processing = 'Y', so IsProcessingByOther
+            // (true for every user but the submitter) must not block it here.
+            data.IsDescriptionEditable = data.IsAwaitingApproval && !data.Processed
                 && data.DocStatus != "CO" && data.DocStatus != "CL"
                 && data.DocStatus != "VO" && data.DocStatus != "RE";
             if (data.LogicContext.ContainsKey("C_Order_Blanket"))
@@ -1277,6 +1362,37 @@ namespace VASLogic.Models.VAS_304
             return userId != ctx.GetAD_User_ID();
         }
 
+        // VAS163 2026-12-03: approval lock - the order's document workflow waits on a person.
+        /// <summary>
+        /// True when the order has been submitted for approval and the approval is still
+        /// open: an active workflow activity on this C_Order record is Suspended ('OS' -
+        /// waiting on a person) inside a workflow process that is still Running / Suspended.
+        /// DocStatus alone cannot tell (an order in approval may read DR / IP, both editable).
+        /// Deliberately not wrapped in MRole.AddAccessSQL: the activity usually belongs to
+        /// the approver's organisation / role, and a lock check that the current user's
+        /// access rules can hide would let the lines be changed during approval.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <returns>true while an approval is pending</returns>
+        public bool IsAwaitingApproval(Ctx ctx, int C_Order_ID)
+        {
+            if (C_Order_ID <= 0) return false;
+            int tableId = MTable.Get_Table_ID("C_Order");
+            if (tableId <= 0) return false;
+            int cnt = Util.GetValueOfInt(DB.ExecuteScalar(@"SELECT COUNT(1) FROM AD_WF_Activity a
+                             INNER JOIN AD_WF_Process p ON (p.AD_WF_Process_ID = a.AD_WF_Process_ID)
+                             WHERE a.AD_Table_ID = @AD_Table_ID
+                               AND a.Record_ID = @Record_ID
+                               AND a.IsActive = 'Y'
+                               AND a.WFState = 'OS'
+                               AND p.IsActive = 'Y'
+                               AND p.WFState IN ('OR', 'OS')",
+                new SqlParameter[] { new SqlParameter("@AD_Table_ID", tableId),
+                                     new SqlParameter("@Record_ID", C_Order_ID) }, null));
+            return cnt > 0;
+        }
+
         /// <summary>
         /// Returns the aggregated per-tax breakdown for the whole order from C_OrderTax.
         /// C_OrderTax is updated by the framework whenever a C_OrderLine is saved, so
@@ -1316,7 +1432,7 @@ namespace VASLogic.Models.VAS_304
             // already read 300.00. Tax-inclusive: LineNetAmt - TaxAmt - SurchargeAmt;
             // tax-exclusive: LineNetAmt.
             string sql = @"SELECT t.Name AS TaxName, ot.TaxAmt, ot.TaxBaseAmt,
-                                  (SELECT COALESCE(SUM(CASE WHEN COALESCE(co.IsTaxIncluded, 'N') = 'Y'
+                                  (SELECT COALESCE(SUM(CASE WHEN COALESCE(pl.IsTaxIncluded, 'N') = 'Y'
                                                             THEN ol2.LineNetAmt - COALESCE(ol2.TaxAmt, 0) - COALESCE(ol2.SurchargeAmt, 0)
                                                             ELSE ol2.LineNetAmt END), 0)
                                    FROM C_OrderLine ol2
@@ -2622,7 +2738,11 @@ namespace VASLogic.Models.VAS_304
             }
             if (!ctxData.IsEditable)
             {
-                res.ErrorKey = "VAS_107_OrderNotEditable";
+                // VAS163 2026-12-04: awaiting approval - only the Description of saved lines is written.
+                if (ctxData.IsDescriptionEditable)
+                    return SaveDescriptionsOnly(ctx, C_Order_ID, AD_Window_ID, rows, page, ctxData);
+                // VAS163 2026-12-03: say why when the order is waiting on an approver.
+                res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable";
                 return res;
             }
 
@@ -2631,6 +2751,10 @@ namespace VASLogic.Models.VAS_304
             {
                 MOrder order = new MOrder(ctx, C_Order_ID, trx);
                 ShiftNewLinesToTop(C_Order_ID, rows, trx);
+                // Bulk mode: each line save skips the order tax / header total update; it runs
+                // once for the batch below (MOrder.FinishBulkLineUpdate). Needs order as every line's parent.
+                List<MOrderLine> savedLines = new List<MOrderLine>();
+                order.IsBulkLineUpdate = true;
                 foreach (OrderLineInput input in rows)
                 {
                     if (input.M_Product_ID <= 0 && input.C_Charge_ID <= 0)
@@ -2642,6 +2766,8 @@ namespace VASLogic.Models.VAS_304
 
                     if (input.C_OrderLine_ID <= 0)
                         line.SetOrder(order);
+                    else
+                        line.SetHeaderInfo(order);
 
                     // A saved line whose product / charge was swapped (a Drafted order keeps
                     // the cell editable): the previous product's attribute instance must not
@@ -2731,6 +2857,16 @@ namespace VASLogic.Models.VAS_304
                         line.SetPriceList(keptList);
                     }
 
+                    // VAI154: MOrderLine.BeforeSave recalculates TaxAmt / SurchargeAmt (and the line total) only when one of them
+                    // is 0 or the quantity changed, and ApplyExtraColumns writes back the amounts the client holds - those of an
+                    // earlier tax or price. Both are cleared so they are calculated from the line as saved.
+                    if (line.GetM_Product_ID() > 0 || line.GetC_Charge_ID() > 0)
+                    {
+                        line.SetTaxAmt(Env.ZERO);
+                        if (line.Get_ColumnIndex("SurchargeAmt") > 0)
+                            line.SetSurchargeAmt(Env.ZERO);
+                    }
+
                     bool lineSaved = line.Save();
                     if (!lineSaved)
                     {
@@ -2752,13 +2888,28 @@ namespace VASLogic.Models.VAS_304
                             Message = err
                         });
                     }
+                    else
+                    {
+                        savedLines.Add(line);
+                    }
                 }
+                order.IsBulkLineUpdate = false;
 
                 if (res.LineErrors.Count > 0)
                 {
                     trx.Rollback();
                     res.ErrorKey = "VAS_107_SaveFailed";
                     res.ErrorDetail = res.LineErrors[0].Message;
+                    return res;
+                }
+
+                // Order tax per tax rate and header totals - once for the batch
+                if (!order.FinishBulkLineUpdate(savedLines))
+                {
+                    trx.Rollback();
+                    ValueNamePair fp = VLogger.RetrieveError();
+                    res.ErrorKey = "VAS_107_SaveFailed";
+                    res.ErrorDetail = fp != null ? (string.IsNullOrEmpty(fp.GetName()) ? Msg.GetMsg(ctx, fp.GetValue()) : fp.GetName()) : "";
                     return res;
                 }
 
@@ -2785,6 +2936,84 @@ namespace VASLogic.Models.VAS_304
             // The lines this save created are numbered above every other line (ShiftNewLinesToTop),
             // so they sit on the FIRST page only. Saved from a later page they leave the page the
             // user is on - the page itself is kept (07-Oct-2026).
+            res.LinesTotal = total;
+            res.LinePage = page;
+            res.LinePageSize = LINE_PAGE_SIZE;
+            decimal soNet, soTax, soTcs;
+            ComputeOtherPageTotals(ctx, C_Order_ID, res.Lines, ctxData.IsTaxIncluded, out soNet, out soTax, out soTcs);
+            res.OtherPagesSubtotal = soNet; res.OtherPagesTax = soTax; res.OtherPagesTcs = soTcs;
+            return res;
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: save while the order waits on an approver. Only the Description of
+        /// lines already saved on this order is written; product, quantity, price, tax and every
+        /// other value sent are ignored, and a new line is refused. One transaction for the batch.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <param name="AD_Window_ID">hosting window (line tabs for the reload)</param>
+        /// <param name="rows">lines sent by the panel</param>
+        /// <param name="page">line page to return</param>
+        /// <param name="ctxData">parent context already loaded by SaveLines</param>
+        /// <returns>save result with the reloaded page</returns>
+        private OrderSaveResult SaveDescriptionsOnly(Ctx ctx, int C_Order_ID, int AD_Window_ID, List<OrderLineInput> rows, int page, CreateOrderPanelData ctxData)
+        {
+            OrderSaveResult res = new OrderSaveResult();
+            if (rows.Exists(r => r.C_OrderLine_ID <= 0))
+            {
+                res.ErrorKey = "VAS_107_DocAwaitingApproval";
+                return res;
+            }
+
+            Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS304Desc_" + C_Order_ID));
+            try
+            {
+                foreach (OrderLineInput input in rows)
+                {
+                    MOrderLine line = new MOrderLine(ctx, input.C_OrderLine_ID, trx);
+                    if (line.Get_ID() <= 0 || line.GetC_Order_ID() != C_Order_ID) continue;
+                    string desc = input.Description ?? "";
+                    if (string.Equals(line.GetDescription() ?? "", desc, StringComparison.Ordinal)) continue;
+                    line.SetDescription(desc);
+                    if (!line.Save())
+                    {
+                        ValueNamePair vp = VLogger.RetrieveError();
+                        res.LineErrors.Add(new OrderLineSaveError
+                        {
+                            RowKey = input.RowKey,
+                            C_OrderLine_ID = input.C_OrderLine_ID,
+                            Line = input.Line,
+                            Message = vp != null ? (string.IsNullOrEmpty(vp.GetName()) ? Msg.GetMsg(ctx, vp.GetValue()) : vp.GetName()) : ""
+                        });
+                    }
+                }
+                if (res.LineErrors.Count > 0)
+                {
+                    trx.Rollback();
+                    res.ErrorKey = "VAS_107_SaveFailed";
+                    res.ErrorDetail = res.LineErrors[0].Message;
+                    return res;
+                }
+                trx.Commit();
+            }
+            catch (Exception ex)
+            {
+                trx.Rollback();
+                log.Log(Level.SEVERE, "VAS_304 SaveDescriptionsOnly failed", ex);
+                res.ErrorKey = "VAS_107_SaveFailed";
+                res.ErrorDetail = ex.Message;
+                return res;
+            }
+            finally
+            {
+                trx.Close();
+            }
+
+            res.Success = true;
+            if (page < 0) page = 0;
+            int total;
+            res.Lines = LoadLines(ctx, C_Order_ID, ResolveOrderLineTabs(AD_Window_ID), page, IsRealOrder(ctxData), out total);
             res.LinesTotal = total;
             res.LinePage = page;
             res.LinePageSize = LINE_PAGE_SIZE;
@@ -2840,7 +3069,8 @@ namespace VASLogic.Models.VAS_304
             CreateOrderPanelData ctxData = new CreateOrderPanelData();
             LoadParentContext(ctx, C_Order_ID, ctxData);
             if (ctxData.C_Order_ID <= 0) { res.ErrorKey = "VAS_107_NoAccess"; return res; }
-            if (!ctxData.IsEditable) { res.ErrorKey = "VAS_107_OrderNotEditable"; return res; }
+            // VAS163 2026-12-03: say why when the order is waiting on an approver.
+            if (!ctxData.IsEditable) { res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable"; return res; }
 
             Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS304Delete_" + C_Order_ID));
             try
@@ -2976,6 +3206,11 @@ namespace VASLogic.Models.VAS_304
         public bool Processed { get; set; }
         /// <summary>C_Order.Processing = 'Y' by another user's document action - lines read-only.</summary>
         public bool IsProcessingByOther { get; set; }
+        // VAS163 2026-12-03: order submitted for approval (open, suspended workflow activity) - lines read-only.
+        /// <summary>The order's document workflow waits on an approver - lines read-only.</summary>
+        public bool IsAwaitingApproval { get; set; }
+        /// <summary>VAS163 2026-12-04: awaiting approval, yet the lines' Description may still be changed and saved.</summary>
+        public bool IsDescriptionEditable { get; set; }
         public bool IsEditable { get; set; }
         public int LinesTotal { get; set; }
         public int LinePage { get; set; }
@@ -3152,6 +3387,21 @@ namespace VASLogic.Models.VAS_304
         public OrderSaveLinesRequest() { Lines = new List<OrderLineInput>(); }
     }
 
+    /// <summary>VAI154: a deleted order line as the line history holds it (view only).</summary>
+    public class OrderDeletedLine
+    {
+        public string ChangedOn { get; set; }
+        public string ProductValue { get; set; }
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public decimal QtyEntered { get; set; }
+        public string UOMName { get; set; }
+        public int UOMPrecision { get; set; }
+        public decimal Price { get; set; }
+        public string TaxName { get; set; }
+        public decimal LineNetAmt { get; set; }
+    }
+
     /// <summary>POST body for the batch order-line delete.</summary>
     public class OrderDeleteLinesRequest
     {
@@ -3306,6 +3556,8 @@ namespace VASLogic.Models.VAS_304
     {
         public int C_UOM_ID { get; set; }
         public string Name { get; set; }
+        /// <summary>VAI154: C_UOM.StdPrecision; null = not known.</summary>
+        public int? StdPrecision { get; set; }
     }
 
     /// <summary>A tax entry (with rate) for the tax dropdown in the order panel grid.</summary>

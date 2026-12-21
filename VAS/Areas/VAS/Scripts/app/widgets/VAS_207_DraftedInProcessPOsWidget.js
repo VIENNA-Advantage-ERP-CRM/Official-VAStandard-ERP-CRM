@@ -4,6 +4,7 @@
  *               Read-only 3x1 glass KPI tile with drill-down modal work queue for
  *               Drafted ('DR') and In Progress ('IP') Purchase Orders.
  * Prefix      : VAS_207_
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  *
  * Summary Message Table:
  *  #  | Current Text                         | Message Key
@@ -20,7 +21,7 @@
  * 10  | Representative                       | VAS_Representative
  * 11  | Lines                                | VAS_Lines
  * 12  | Stage                                | VAS_207_Stage
- * 13  | drafted ·<br/>in process             | VAS_DraftedInProcessLabel
+ * 13  | drafted -<br/>in process             | VAS_DraftedInProcessLabel
  * 14  | Purchase order lines                 | VAS_207_POLines
  * 15  | Product                              | VAS_Product
  * 16  | Attribute                            | VAS_Attribute
@@ -98,6 +99,7 @@
         var linesCurrentPage = 0;
         var linesPageSize = 10;
         var linesRefit = null;
+        var mainRefit = null; // VAS163 2026-12-02: Sr 200 re-fit of the documents page on window resize
 
         function lbl(key, fallback) {
             return VIS.Msg.getMsg(key);
@@ -117,17 +119,14 @@
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
-        function formatCurrency(val, symbol, iso) {
+        // VAS163 2026-11-12: server ISO + precision through VAS.formatAmountByBrowser; the browser culture
+        // places the symbol and picks the compact form (was symbol + ' ' + number and INR-specific compact tiers).
+        // precision: the document currency's (lines) or, when omitted, the base currency's from the summary payload.
+        function formatCurrency(val, symbol, iso, precision) {
             var v = Number(val || 0);
-            var sym = symbol || iso || '';
-            var indian = VIS.Util.usesIndianNumbering(iso);
-            if (Math.abs(v) >= (indian ? 1e5 : 1e3)) {
-                return sym + ' ' + (v < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(v), iso || '', 2);
-            }
-            if (indian) {
-                return sym + ' ' + Math.round(v).toLocaleString(window.navigator.language);
-            }
-            return sym + ' ' + v.toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            var p = (typeof precision === 'number' && precision >= 0) ? precision
+                : ((cachedData && typeof cachedData.precision === 'number' && cachedData.precision >= 0) ? cachedData.precision : undefined);
+            return VAS.formatAmountByBrowser(v, iso || '', p, { compact: Math.abs(v) >= 1e5, symbol: symbol || '' });
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -169,17 +168,18 @@
             var titleText = lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs");
 
             $card = $(
-                '<button type="button" class="vas-207-card vas-207-border-info" aria-label="' + esc(titleText) + '">' +
-                    '<p class="vas-207-title">' + esc(titleText) + '</p>' +
+                '<button type="button" class="vas-207-card vas-207-border-info" data-msgkey="VAS_207_DraftedInProcessPOs" aria-label="' + esc(titleText) + '">' +
+                    '<p class="vas-207-title" data-msgkey="VAS_207_DraftedInProcessPOs">' + esc(titleText) + '</p>' +
                     '<div class="vas-207-kpi-row">' +
                         '<div class="vas-207-kpi-left">' +
                             '<p class="vas-207-kpi-val vas-207-val-info">—</p>' +
                             '<p class="vas-207-kpi-meta"></p>' +
                         '</div>' +
                         '<div class="vas-207-kpi-side">' +
-                            '<div class="vas-207-side-v">— · —</div>' +
-                            '<div class="vas-207-side-l">' +
-                                esc(lbl("VAS_Drafted", "drafted")) + ' ·<br/>' +
+                            // VAS163 2026-11-25: Sr 198 hyphen (not a dot) between the Drafted and In-Progress counts
+                            '<div class="vas-207-side-v">— - —</div>' +
+                            '<div class="vas-207-side-l" data-msgkey="VAS_Drafted, VAS_207_InProgress">' +
+                                esc(lbl("VAS_Drafted", "drafted")) + ' -<br/>' +
                                 esc(lbl("VAS_207_InProgress", "in process")) +
                             '</div>' +
                         '</div>' +
@@ -259,14 +259,24 @@
 
             if ($kpiMeta) {
                 var metaFormatted = formatCurrency(totalVal, sym, iso);
-                $kpiMeta.text(metaFormatted);
+                $kpiMeta.text(metaFormatted).removeAttr('data-msgkey');
                 $kpiMeta.attr('title', metaFormatted);
             }
 
             if ($kpiSplit) {
-                var splitText = formatNumber(drafted) + ' · ' + formatNumber(inProgress);
-                $kpiSplit.text(splitText);
-                $kpiSplit.attr('title', splitText);
+                // VAS163 2026-11-30: each status followed by its count, one per row, labels and counts aligned:
+                // "Drafted - 36" / "In Progress - 22" (as the Sales Order tile, Sr 310); replaces "36 - 22" over
+                // stacked labels. Same labels as the drill-down pop-up of this widget.
+                var draftedLabel = lbl("VAS_Drafted", "Drafted");
+                var inProgressLabel = lbl("VAS_207_InProgress", "In Progress");
+                if ($kpiSplitLabel) { $kpiSplitLabel.empty().removeAttr('data-msgkey'); }
+                $kpiSplit.removeAttr('title').html(
+                    '<span class="vas-207-st">' +
+                        '<span class="vas-207-st-l" data-msgkey="VAS_Drafted" title="' + esc(draftedLabel) + '">' + esc(draftedLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(drafted)) + '">' + esc(formatNumber(drafted)) + '</span>' +
+                        '<span class="vas-207-st-l" data-msgkey="VAS_207_InProgress" title="' + esc(inProgressLabel) + '">' + esc(inProgressLabel) + '</span><span class="vas-207-st-s">-</span>' +
+                        '<span class="vas-207-st-n" title="' + esc(formatNumber(inProgress)) + '">' + esc(formatNumber(inProgress)) + '</span>' +
+                    '</span>');
             }
 
             if ($card) {
@@ -282,11 +292,11 @@
             }
             if ($kpiMeta) {
                 var errText = lbl("VAS_CouldntLoad", "Couldn't load data");
-                $kpiMeta.text(errText);
+                $kpiMeta.text(errText).attr("data-msgkey", "VAS_CouldntLoad");
                 $kpiMeta.attr('title', errText);
             }
             if ($kpiSplit) {
-                $kpiSplit.text('— · —');
+                $kpiSplit.text('— - —'); // VAS163 2026-11-25: Sr 198
                 $kpiSplit.removeAttr('title');
             }
         }
@@ -320,16 +330,16 @@
             var $header = $(
                 '<div class="vas-207-modal-header">' +
                     '<div class="vas-207-head-left">' +
-                        '<button type="button" class="vas-207-xbtn vas-207-mback" aria-label="' + esc(lbl("VAS_Back", "Back")) + '" style="display:none;">' +
+                        '<button type="button" class="vas-207-xbtn vas-207-mback" data-msgkey="VAS_Back" aria-label="' + esc(lbl("VAS_Back", "Back")) + '" style="display:none;">' +
                             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>' +
                         '</button>' +
                         '<div class="vas-207-htxt">' +
-                            '<h2 class="vas-207-mtitle">' + esc(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")) + '</h2>' +
+                            '<h2 class="vas-207-mtitle" data-msgkey="VAS_207_DraftedInProcessPOs">' + esc(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")) + '</h2>' +
                             '<div class="vas-207-msub">' + esc(formattedTotal) + '</div>' +
                         '</div>' +
                     '</div>' +
                     '<div class="vas-207-hact">' +
-                        '<button type="button" class="vas-207-xbtn vas-207-mclose" aria-label="' + esc(lbl("VAS_Close", "Close")) + '">' +
+                        '<button type="button" class="vas-207-xbtn vas-207-mclose" data-msgkey="VAS_Close" aria-label="' + esc(lbl("VAS_Close", "Close")) + '">' +
                             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
                         '</button>' +
                     '</div>' +
@@ -346,8 +356,8 @@
                 '<div class="vas-207-modal-foot">' +
                     '<span class="vas-207-foot-note"></span>' +
                     '<span>' +
-                        '<button type="button" class="vas-207-btn vas-207-back-btn" style="display:none;">' + esc(lbl("VAS_Back", "Back")) + '</button> ' +
-                        '<button type="button" class="vas-207-btn vas-207-close-btn">' + esc(lbl("VAS_Close", "Close")) + '</button>' +
+                        '<button type="button" class="vas-207-btn vas-207-back-btn" data-msgkey="VAS_Back" style="display:none;">' + esc(lbl("VAS_Back", "Back")) + '</button> ' +
+                        '<button type="button" class="vas-207-btn vas-207-close-btn" data-msgkey="VAS_Close">' + esc(lbl("VAS_Close", "Close")) + '</button>' +
                     '</span>' +
                 '</div>'
             );
@@ -382,13 +392,14 @@
             renderMainTableView($dialog, $header, $body, $foot);
 
             // Dynamic Row Fitting
-            fitModalTableRows($dialog, $body);
+            // VAS163 2026-12-02: Sr 200 rows are fitted inside renderMainTableRows; a resize re-renders the page
+            // (the old fitModalTableRows only stored a new page size without re-rendering).
             $(window).off('resize.vas207modal').on('resize.vas207modal', function () {
                 if ($activeModalOverlay) {
                     if (linesRefit && $body.find('.vas-207-lines-grid')[0]) {
                         linesRefit();
-                    } else {
-                        fitModalTableRows($dialog, $body);
+                    } else if (mainRefit && $body.find('.vas-207-data-row')[0]) {
+                        mainRefit();
                     }
                 }
             });
@@ -409,7 +420,7 @@
                 .removeClass('vas-207-mtitle-link')
                 .removeAttr('title')
                 .off('click')
-                .text(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs"));
+                .text(lbl("VAS_207_DraftedInProcessPOs", "Drafted / In-Process POs")).attr("data-msgkey", "VAS_207_DraftedInProcessPOs");
             $header.find('.vas-207-msub').text(formattedTotal);
 
             $body.empty();
@@ -418,19 +429,19 @@
             var $statStrip = $(
                 '<div class="vas-207-mstats">' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_207_TotalDocuments", "Total documents")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_207_TotalDocuments">' + esc(lbl("VAS_207_TotalDocuments", "Total documents")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.totalDocuments) + '">' + formatNumber(cachedData.totalDocuments) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Drafted", "Drafted")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Drafted">' + esc(lbl("VAS_Drafted", "Drafted")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.draftedCount) + '">' + formatNumber(cachedData.draftedCount) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_207_InProgress", "In Progress")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_207_InProgress">' + esc(lbl("VAS_207_InProgress", "In Progress")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(cachedData.inProgressCount) + '">' + formatNumber(cachedData.inProgressCount) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Value", "Value")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Value">' + esc(lbl("VAS_Value", "Value")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + esc(formattedTotal) + '">' + esc(formattedTotal) + '</div>' +
                     '</div>' +
                 '</div>'
@@ -438,7 +449,7 @@
             $body.append($statStrip);
 
             // Section Header
-            $body.append('<div class="vas-207-msec">' + esc(lbl("VAS_207_Documents", "Documents")) + '</div>');
+            $body.append('<div class="vas-207-msec" data-msgkey="VAS_207_Documents">' + esc(lbl("VAS_207_Documents", "Documents")) + '</div>');
 
             // Table Wrapper
             var $tableWrap = $('<div class="vas-207-mtbl-wrap"></div>');
@@ -447,12 +458,16 @@
             renderMainTableRows($tableWrap, $dialog, $header, $body, $foot);
         }
 
-        function renderMainTableRows($tableWrap, $dialog, $header, $body, $foot) {
+        function renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, fitPass) {
             $tableWrap.empty();
+            // VAS163 2026-12-02: Sr 200 the documents page is re-fitted to the rows that really fit (as the lines view);
+            // the old fitter changed the page size only after rendering, so "Showing 1-10" counted clipped rows.
+            fitPass = fitPass || 0;
+            mainRefit = function () { renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, 0); };
 
             var records = cachedData.records || [];
             if (records.length === 0) {
-                $tableWrap.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_207_NoDraftedInProcessPOs", "No drafted or in-process purchase orders found.")) + '</div>');
+                $tableWrap.html('<div class="vas-207-empty-msg" data-msgkey="VAS_207_NoDraftedInProcessPOs">' + esc(lbl("VAS_207_NoDraftedInProcessPOs", "No drafted or in-process purchase orders found.")) + '</div>');
                 return;
             }
 
@@ -471,13 +486,13 @@
             var $thead = $(
                 '<div class="vas-207-mrow vas-207-mhead">' +
                     '<span class="vas-207-cell vas-207-w-icon"></span>' +
-                    '<span class="vas-207-cell vas-207-w-pono" title="' + esc(lbl("VAS_PONo", "PO No")) + '">' + esc(lbl("VAS_PONo", "PO No")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-date" title="' + esc(lbl("VAS_PODate", "PO date")) + '">' + esc(lbl("VAS_PODate", "PO date")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-vendor" title="' + esc(lbl("VAS_Vendor", "Vendor")) + '">' + esc(lbl("VAS_Vendor", "Vendor")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-rep" title="' + esc(lbl("VAS_Representative", "Representative")) + '">' + esc(lbl("VAS_Representative", "Representative")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-lines vas-207-right" title="' + esc(lbl("VAS_Lines", "Lines")) + '">' + esc(lbl("VAS_Lines", "Lines")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-val vas-207-right" title="' + esc(lbl("VAS_Value", "Value")) + '">' + esc(lbl("VAS_Value", "Value")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-w-stage" title="' + esc(lbl("VAS_207_Stage", "Stage")) + '">' + esc(lbl("VAS_207_Stage", "Stage")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-pono" data-msgkey="VAS_PONo" title="' + esc(lbl("VAS_PONo", "PO No")) + '">' + esc(lbl("VAS_PONo", "PO No")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-date" data-msgkey="VAS_PODate" title="' + esc(lbl("VAS_PODate", "PO date")) + '">' + esc(lbl("VAS_PODate", "PO date")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-vendor" data-msgkey="VAS_Vendor" title="' + esc(lbl("VAS_Vendor", "Vendor")) + '">' + esc(lbl("VAS_Vendor", "Vendor")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-rep" data-msgkey="VAS_Representative" title="' + esc(lbl("VAS_Representative", "Representative")) + '">' + esc(lbl("VAS_Representative", "Representative")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-lines vas-207-right" data-msgkey="VAS_Lines" title="' + esc(lbl("VAS_Lines", "Lines")) + '">' + esc(lbl("VAS_Lines", "Lines")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-val vas-207-right" data-msgkey="VAS_Value" title="' + esc(lbl("VAS_Value", "Value")) + '">' + esc(lbl("VAS_Value", "Value")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-w-stage" data-msgkey="VAS_207_Stage" title="' + esc(lbl("VAS_207_Stage", "Stage")) + '">' + esc(lbl("VAS_207_Stage", "Stage")) + '</span>' +
                 '</div>'
             );
             $table.append($thead);
@@ -493,17 +508,18 @@
                 // visible in orange color") - was the neutral gray chip.
                 var stageChipClass = r.DocStatus === 'DR' ? 'vas-207-chip-orange' : 'vas-207-chip-prop';
                 var stageText = r.DocStatus === 'DR' ? lbl("VAS_Drafted", "Drafted") : lbl("VAS_207_InProgress", "In Progress");
+                var stageKey = r.DocStatus === 'DR' ? "VAS_Drafted" : "VAS_207_InProgress";
                 var formattedVal = formatCurrency(r.ConvertedValue, sym, iso);
 
                 var $row = $(
                     '<div class="vas-207-mrow vas-207-data-row">' +
                         '<span class="vas-207-cell vas-207-w-icon vas-207-center">' +
-                            '<button type="button" class="vas-207-iconbtn vas-207-lines-btn" data-id="' + r.PurchaseOrderId + '" title="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '" aria-label="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '">' +
+                            '<button type="button" class="vas-207-iconbtn vas-207-lines-btn" data-id="' + r.PurchaseOrderId + '" data-msgkey="VAS_207_ViewLines" title="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '" aria-label="' + esc(lbl("VAS_207_ViewLines", "View lines")) + '">' +
                                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' +
                             '</button>' +
                         '</span>' +
                         '<span class="vas-207-cell vas-207-w-pono">' +
-                            '<button type="button" class="vas-207-lnk vas-207-pono-btn" data-id="' + r.PurchaseOrderId + '" title="' + esc(lbl("VAS_OpenRecord", "Open record") + ' ' + r.PurchaseOrderNumber) + '">' +
+                            '<button type="button" class="vas-207-lnk vas-207-pono-btn" data-id="' + r.PurchaseOrderId + '" data-msgkey="VAS_OpenRecord" title="' + esc(lbl("VAS_OpenRecord", "Open record") + ' ' + r.PurchaseOrderNumber) + '">' +
                                 esc(r.PurchaseOrderNumber) +
                             '</button>' +
                         '</span>' +
@@ -512,8 +528,8 @@
                         '<span class="vas-207-cell vas-207-w-rep vas-207-c-std" title="' + esc(r.RepresentativeName) + '">' + esc(r.RepresentativeName) + '</span>' +
                         '<span class="vas-207-cell vas-207-w-lines vas-207-right vas-207-c-std" title="' + formatNumber(r.LineCount) + '">' + formatNumber(r.LineCount) + '</span>' +
                         '<span class="vas-207-cell vas-207-w-val vas-207-right vas-207-c-emph" title="' + esc(formattedVal) + '">' + esc(formattedVal) + '</span>' +
-                        '<span class="vas-207-cell vas-207-w-stage" title="' + esc(stageText) + '">' +
-                            '<span class="vas-207-chip ' + stageChipClass + '">' + esc(stageText) + '</span>' +
+                        '<span class="vas-207-cell vas-207-w-stage" data-msgkey="' + stageKey + '" title="' + esc(stageText) + '">' +
+                            '<span class="vas-207-chip ' + stageChipClass + '" data-msgkey="' + stageKey + '">' + esc(stageText) + '</span>' +
                         '</span>' +
                     '</div>'
                 );
@@ -542,13 +558,13 @@
 
             var $tfoot = $(
                 '<div class="vas-207-mtfoot">' +
-                    '<span class="vas-207-helper">' + esc(helperText) + '</span>' +
+                    '<span class="vas-207-helper" data-msgkey="VAS_Showing, VAS_Of, VAS_207_NewestFirst">' + esc(helperText) + '</span>' +
                     '<span class="vas-207-pager">' +
-                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (modalCurrentPage === 0 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
+                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (modalCurrentPage === 0 ? 'disabled' : '') + ' data-msgkey="VAS_207_Previous" aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                         '</button>' +
-                        '<span class="vas-207-ptxt">' + (modalCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
-                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (modalCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
+                        '<span class="vas-207-ptxt" data-msgkey="VAS_Of">' + (modalCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
+                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (modalCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' data-msgkey="VAS_207_Next" aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                         '</button>' +
                     '</span>' +
@@ -574,6 +590,23 @@
             }
 
             $tableWrap.append($tfoot);
+
+            // VAS163 2026-12-02: Sr 200 the body clips (never scrolls): measure how many rows fit the body at
+            // this screen size / zoom and re-page by that count, so the visible rows and "Showing a-b of N" agree.
+            if (fitPass < 3 && $mbody[0].isConnected) {
+                var $firstRow = $mbody.find('.vas-207-data-row').first();
+                var rowH = $firstRow[0] ? $firstRow[0].getBoundingClientRect().height : 0;
+                // both measured with getBoundingClientRect: the opening scale animation shrinks both alike
+                var bodyH = $mbody[0].getBoundingClientRect().height;
+                if (rowH > 0 && bodyH > 0) {
+                    var fit = Math.max(1, Math.min(25, Math.floor(bodyH / rowH + 0.02)));
+                    if (fit !== modalPageSize) {
+                        modalPageSize = fit;
+                        modalCurrentPage = Math.floor(startIdx / fit);
+                        renderMainTableRows($tableWrap, $dialog, $header, $body, $foot, fitPass + 1);
+                    }
+                }
+            }
         }
 
         /* ============================================================
@@ -596,7 +629,7 @@
             var iso = cachedData.currencyIso || '';
             var formattedVal = formatCurrency(poRec.ConvertedValue, sym, iso);
 
-            $header.find('.vas-207-mtitle').text(lbl("VAS_Lines", "Lines") + ' · ' + poRec.PurchaseOrderNumber);
+            $header.find('.vas-207-mtitle').text(lbl("VAS_Lines", "Lines") + ' · ' + poRec.PurchaseOrderNumber).attr("data-msgkey", "VAS_Lines");
             $header.find('.vas-207-msub').text(poRec.VendorName + ' · ' + formatIsoDate(poRec.OrderDate) + ' · ' + poRec.DocStatusName);
 
             $body.empty();
@@ -617,14 +650,14 @@
                     }
 
                     if (!data || data.error) {
-                        $body.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
+                        $body.html('<div class="vas-207-empty-msg" data-msgkey="VAS_CouldntLoad">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
                         return;
                     }
 
                     renderLinesContent(poRec, data.lines || [], $dialog, $header, $body, $foot);
                 },
                 error: function () {
-                    $body.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
+                    $body.html('<div class="vas-207-empty-msg" data-msgkey="VAS_CouldntLoad">' + esc(lbl("VAS_CouldntLoad", "Couldn't load data")) + '</div>');
                 }
             });
         }
@@ -652,7 +685,8 @@
             }
             var sym = (lines[0] && lines[0].CurrencySymbol) || cachedData.currencySymbol || cachedData.currencyIso || ''; // VAS163 2026-11-10: browser locale (6-Nov retest2).
             var iso = (lines[0] && lines[0].CurrencyIso) || cachedData.currencyIso || '';
-            var formattedVal = formatCurrency(linesAmount, sym, iso);
+            var formattedVal = formatCurrency(linesAmount, sym, iso,
+                (lines[0] && typeof lines[0].CurrencyPrecision === 'number') ? lines[0].CurrencyPrecision : undefined); // VAS163 2026-11-12: document currency precision
 
             // The "Purchase order 800080 · date · status" link row that used to sit here
             // (2026-09-30 removed, user request: "Remove the highlighted details from the
@@ -661,7 +695,7 @@
             // verbatim. Its "open record" click-through now lives on the header title itself.
             $header.find('.vas-207-mtitle')
                 .addClass('vas-207-mtitle-link')
-                .attr('title', lbl("VAS_OpenRecord", "Open record"))
+                .attr('title', lbl("VAS_OpenRecord", "Open record")).attr("data-msgkey", "VAS_Lines, VAS_OpenRecord")
                 .off('click')
                 .on('click', function () { openPurchaseOrderRecord(poRec.PurchaseOrderId); });
 
@@ -669,19 +703,19 @@
             var $statStrip = $(
                 '<div class="vas-207-mstats">' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Lines", "Lines")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Lines">' + esc(lbl("VAS_Lines", "Lines")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(lines.length) + '">' + formatNumber(lines.length) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_Value", "PO value")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_Value">' + esc(lbl("VAS_Value", "PO value")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + esc(formattedVal) + '">' + esc(formattedVal) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_QtyOrdered", "Qty ordered")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_QtyOrdered">' + esc(lbl("VAS_QtyOrdered", "Qty ordered")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(totalOrderedQty) + '">' + formatNumber(totalOrderedQty) + '</div>' +
                     '</div>' +
                     '<div class="vas-207-mstat">' +
-                        '<div class="vas-207-stat-l">' + esc(lbl("VAS_QtyPending", "Qty pending")) + '</div>' +
+                        '<div class="vas-207-stat-l" data-msgkey="VAS_QtyPending">' + esc(lbl("VAS_QtyPending", "Qty pending")) + '</div>' +
                         '<div class="vas-207-stat-v" title="' + formatNumber(totalPendingQty) + '">' + formatNumber(totalPendingQty) + '</div>' +
                     '</div>' +
                 '</div>'
@@ -689,7 +723,7 @@
             $body.append($statStrip);
 
             // Section
-            $body.append('<div class="vas-207-msec">' + esc(lbl("VAS_207_POLines", "Purchase order lines")) + '</div>');
+            $body.append('<div class="vas-207-msec" data-msgkey="VAS_207_POLines">' + esc(lbl("VAS_207_POLines", "Purchase order lines")) + '</div>');
 
             // Table
             var $tableWrap = $('<div class="vas-207-mtbl-wrap"></div>');
@@ -705,7 +739,7 @@
             linesRefit = function () { renderLinesTableRows(poRec, lines, $tableWrap, 0); };
 
             if (!lines || lines.length === 0) {
-                $tableWrap.html('<div class="vas-207-empty-msg">' + esc(lbl("VAS_207_NoRecordsFound", "No line items found.")) + '</div>');
+                $tableWrap.html('<div class="vas-207-empty-msg" data-msgkey="VAS_207_NoRecordsFound">' + esc(lbl("VAS_207_NoRecordsFound", "No line items found.")) + '</div>');
                 return;
             }
 
@@ -724,15 +758,15 @@
             var $thead = $(
                 '<div class="vas-207-mrow vas-207-mhead vas-207-lines-head">' +
                     '<span class="vas-207-cell vas-207-lh-num vas-207-right" title="#">#</span>' +
-                    '<span class="vas-207-cell vas-207-lh-prod" title="' + esc(lbl("VAS_Product", "Product")) + '">' + esc(lbl("VAS_Product", "Product")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-attr" title="' + esc(lbl("VAS_Attribute", "Attribute")) + '">' + esc(lbl("VAS_Attribute", "Attribute")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-uom" title="' + esc(lbl("VAS_UOM", "UoM")) + '">' + esc(lbl("VAS_UOM", "UoM")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-ord vas-207-right" title="' + esc(lbl("VAS_Ordered", "Ordered")) + '">' + esc(lbl("VAS_Ordered", "Ordered")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-rec vas-207-right" title="' + esc(lbl("VAS_Received", "Received")) + '">' + esc(lbl("VAS_Received", "Received")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-pend vas-207-right" title="' + esc(lbl("VAS_Pending", "Pending")) + '">' + esc(lbl("VAS_Pending", "Pending")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-rate vas-207-right" title="' + esc(lbl("VAS_Rate", "Rate")) + '">' + esc(lbl("VAS_Rate", "Rate")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-amt vas-207-right" title="' + esc(lbl("VAS_Amount", "Amount")) + '">' + esc(lbl("VAS_Amount", "Amount")) + '</span>' +
-                    '<span class="vas-207-cell vas-207-lh-stat" title="' + esc(lbl("VAS_LineStatus", "Line status")) + '">' + esc(lbl("VAS_LineStatus", "Line status")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-prod" data-msgkey="VAS_Product" title="' + esc(lbl("VAS_Product", "Product")) + '">' + esc(lbl("VAS_Product", "Product")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-attr" data-msgkey="VAS_Attribute" title="' + esc(lbl("VAS_Attribute", "Attribute")) + '">' + esc(lbl("VAS_Attribute", "Attribute")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-uom" data-msgkey="VAS_UOM" title="' + esc(lbl("VAS_UOM", "UoM")) + '">' + esc(lbl("VAS_UOM", "UoM")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-ord vas-207-right" data-msgkey="VAS_Ordered" title="' + esc(lbl("VAS_Ordered", "Ordered")) + '">' + esc(lbl("VAS_Ordered", "Ordered")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-rec vas-207-right" data-msgkey="VAS_Received" title="' + esc(lbl("VAS_Received", "Received")) + '">' + esc(lbl("VAS_Received", "Received")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-pend vas-207-right" data-msgkey="VAS_Pending" title="' + esc(lbl("VAS_Pending", "Pending")) + '">' + esc(lbl("VAS_Pending", "Pending")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-rate vas-207-right" data-msgkey="VAS_Rate" title="' + esc(lbl("VAS_Rate", "Rate")) + '">' + esc(lbl("VAS_Rate", "Rate")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-amt vas-207-right" data-msgkey="VAS_Amount" title="' + esc(lbl("VAS_Amount", "Amount")) + '">' + esc(lbl("VAS_Amount", "Amount")) + '</span>' +
+                    '<span class="vas-207-cell vas-207-lh-stat" data-msgkey="VAS_LineStatus" title="' + esc(lbl("VAS_LineStatus", "Line status")) + '">' + esc(lbl("VAS_LineStatus", "Line status")) + '</span>' +
                 '</div>'
             );
             $table.append($thead);
@@ -741,6 +775,7 @@
             // Line rates / amounts are in the order's own currency
             var sym = (lines[0] && lines[0].CurrencySymbol) || cachedData.currencySymbol || cachedData.currencyIso || ''; // VAS163 2026-11-10: browser locale (6-Nov retest2).
             var iso = (lines[0] && lines[0].CurrencyIso) || cachedData.currencyIso || '';
+            var linePrec = (lines[0] && typeof lines[0].CurrencyPrecision === 'number') ? lines[0].CurrencyPrecision : undefined; // VAS163 2026-11-12: server precision
 
             for (var i = 0; i < pageRows.length; i++) {
                 var l = pageRows[i];
@@ -748,8 +783,9 @@
                 if (l.LineStatus === 'Received') { chipClass = 'vas-207-chip-ok'; }
                 else if (l.LineStatus === 'Partial received') { chipClass = 'vas-207-chip-warn'; }
 
-                var formattedRate = sym + ' ' + Number(l.PriceActual || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // VAS163 2026-11-10: browser locale (6-Nov retest2).
-                var formattedAmount = formatCurrency(l.LineNetAmt, sym, iso);
+                // VAS163 2026-11-12: rate in the document currency with its server precision (was symbol + ' ' + 2 decimals).
+                var formattedRate = VAS.formatAmountByBrowser(Number(l.PriceActual || 0), iso, linePrec, { symbol: sym });
+                var formattedAmount = formatCurrency(l.LineNetAmt, sym, iso, linePrec);
 
                 var $row = $(
                     '<div class="vas-207-mrow vas-207-lines-row">' +
@@ -779,13 +815,13 @@
 
             var $tfoot = $(
                 '<div class="vas-207-mtfoot">' +
-                    '<span class="vas-207-helper">' + esc(helperText) + '</span>' +
+                    '<span class="vas-207-helper" data-msgkey="VAS_Showing, VAS_Of, VAS_LinesOf">' + esc(helperText) + '</span>' +
                     '<span class="vas-207-pager">' +
-                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (linesCurrentPage === 0 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
+                        '<button type="button" class="vas-207-pbtn vas-207-prev-btn" ' + (linesCurrentPage === 0 ? 'disabled' : '') + ' data-msgkey="VAS_207_Previous" aria-label="' + esc(lbl("VAS_207_Previous")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                         '</button>' +
-                        '<span class="vas-207-ptxt">' + (linesCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
-                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (linesCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
+                        '<span class="vas-207-ptxt" data-msgkey="VAS_Of">' + (linesCurrentPage + 1) + ' ' + lbl("VAS_Of", "of") + ' ' + totalPages + '</span>' +
+                        '<button type="button" class="vas-207-pbtn vas-207-next-btn" ' + (linesCurrentPage >= totalPages - 1 ? 'disabled' : '') + ' data-msgkey="VAS_207_Next" aria-label="' + esc(lbl("VAS_207_Next")) + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                         '</button>' +
                     '</span>' +
@@ -866,46 +902,15 @@
                 };
                 $self.widgetFirevalueChanged(windowParam);
             } else {
-                VAS.ZoomUtil.zoomToRecord("C_Order_ID", orderId, poZoomWindowId, "VAS_PurchaseOrder", "")
+                VAS.ZoomUtil.zoomToRecord("C_Order_ID", orderId, poZoomWindowId, "VAS_PurchaseOrder", "Purchase Order") /* VAS163 2026-11-12: old window name passed so the util can fall back */
                     .done(function (id) {
                         if (id > 0) { poZoomWindowId = id; }
                     });
             }
         }
 
-        /* ============================================================
-           DYNAMIC TABLE ROW FITTER
-           ============================================================ */
-
-        function fitModalTableRows($dialog, $body) {
-            if (!$body || !$body[0]) { return; }
-            var $mtwrap = $body.find('.vas-207-mtbl-wrap');
-            if (!$mtwrap[0]) { return; }
-
-            var availHeight = $mtwrap.innerHeight() || ($body.innerHeight() - 140);
-            if (availHeight < 60) { return; }
-
-            var $head = $mtwrap.find('.vas-207-mhead');
-            var $foot = $mtwrap.find('.vas-207-mtfoot');
-            var $row = $mtwrap.find('.vas-207-data-row, .vas-207-lines-row').first();
-
-            var headH = $head[0] ? $head.outerHeight() : 34;
-            var footH = $foot[0] ? $foot.outerHeight() : 40;
-            var rowH = $row[0] ? $row.outerHeight() : 36;
-
-            var calculated = Math.floor((availHeight - headH - footH) / rowH);
-            var clamped = Math.max(2, Math.min(10, calculated));
-
-            if ($mtwrap.find('.vas-207-lines-grid')[0]) {
-                if (clamped !== linesPageSize && clamped >= 2) {
-                    linesPageSize = clamped;
-                }
-            } else {
-                if (clamped !== modalPageSize && clamped >= 2) {
-                    modalPageSize = clamped;
-                }
-            }
-        }
+        /* VAS163 2026-12-02: Sr 200 fitModalTableRows removed - it only stored a page size after the page was
+           rendered; both views now fit their rows in renderMainTableRows / renderLinesTableRows. */
 
         /* ============================================================
            PUBLIC WIDGET INTERFACES
@@ -974,3 +979,78 @@
     }
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

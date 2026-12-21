@@ -43,6 +43,26 @@ namespace VAS.Controllers
             return Json(retJSON, JsonRequestBehavior.AllowGet);
         }
 
+        // VAS163 2026-12-03: approval lock check, polled when the hosting tab's data status changes.
+        /// <summary>
+        /// Whether the requisition is waiting on an approver (open, suspended workflow
+        /// activity) - the tab's DocStatus does not say so.
+        /// </summary>
+        /// <param name="M_Requisition_ID">requisition shown by the panel</param>
+        /// <returns>{ Approval: true / false }</returns>
+        [AjaxAuthorizeAttribute]
+        [AjaxSessionFilterAttribute]
+        public JsonResult GetApprovalLock(int M_Requisition_ID)
+        {
+            bool approval = false;
+            if (Session["ctx"] != null)
+            {
+                Ctx ctx = Session["ctx"] as Ctx;
+                approval = new VAS_240_RequisitionBottomPanelModel().IsAwaitingApproval(ctx, M_Requisition_ID);
+            }
+            return Json(new { Approval = approval }, JsonRequestBehavior.AllowGet);
+        }
+
         /// <summary>Paged Product / Charge catalog search (50 rows + scroll paging).</summary>
         /// <param name="M_Requisition_ID">parent requisition (client scope)</param>
         /// <param name="query">typed keyword</param>

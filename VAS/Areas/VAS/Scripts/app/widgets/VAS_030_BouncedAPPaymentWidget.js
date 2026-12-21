@@ -91,6 +91,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /**
          * Widget initialization.
          */
@@ -142,7 +146,7 @@
                     'VAS_030_MessageBounced',
                     'Bounced'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_030_MessageBounced');
 
             var $sub = $(
                 '<div class="vas-bounced-ap-payment-sub">'
@@ -151,7 +155,7 @@
                     'VAS_030_MessageChequesDishonored',
                     'Cheques Dishonored'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_030_MessageChequesDishonored');
 
             /* The title and its subtitle stack in a box of their own so the
                icon stays centred against the pair rather than against the
@@ -191,7 +195,7 @@
                     'VAS_030_MessageNeedReissue',
                     'Need re-issue'
                 )
-            );
+            ).attr('data-msgkey', 'VAS_030_MessageNeedReissue');
 
             $footer.append($description);
 
@@ -281,7 +285,8 @@
                             lbl(
                                 'VAS_ErrorLoading',
                                 'Could not load data'
-                            )
+                            ),
+                            'VAS_ErrorLoading'
                         );
 
                         return;
@@ -290,7 +295,8 @@
                     if (isErrorResponse(data)) {
                         showState(
                             true,
-                            getErrorText(data)
+                            getErrorText(data),
+                            getErrorTextKey(data)
                         );
 
                         return;
@@ -322,7 +328,8 @@
 
                     showState(
                         true,
-                        getAjaxErrorText(xhr)
+                        getAjaxErrorText(xhr),
+                        getAjaxErrorTextKey(xhr)
                     );
                 },
 
@@ -489,6 +496,22 @@
             return fallback;
         }
 
+        /* Key shown by getErrorText (empty when the server's errorText is shown). */
+        function getErrorTextKey(data) {
+            return getResponseValue(data, 'errorText', 'ErrorText', null) !== null ? '' : 'VAS_ErrorLoading';
+        }
+
+        /* Key shown by getAjaxErrorText (empty when server text is shown). */
+        function getAjaxErrorTextKey(xhr) {
+            if (!xhr) { return 'VAS_ErrorLoading'; }
+            if (xhr.responseJSON && xhr.responseJSON.errorText) { return ''; }
+            if (xhr.responseText) {
+                var response = normalizeResponse(xhr.responseText);
+                if (response) { return getErrorTextKey(response); }
+            }
+            return 'VAS_ErrorLoading';
+        }
+
         /**
          * Escapes HTML values.
          */
@@ -557,7 +580,7 @@
                 $description &&
                 description
             ) {
-                $description.text(description);
+                $description.text(description).removeAttr('data-msgkey');
             }
         }
 
@@ -591,10 +614,11 @@
         /**
          * Shows widget state message.
          */
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state) {
                 $state
                     .text(message || '')
+                    .attr('data-msgkey', messageKey || null)
                     .toggleClass(
                         'is-visible',
                         !!show
@@ -933,7 +957,8 @@
                         totalPages = 0;
 
                         renderErrorRow(
-                            lbl('VAS_030_ErrorInvalidResponse', 'Invalid response from server')
+                            lbl('VAS_030_ErrorInvalidResponse', 'Invalid response from server'),
+                            'VAS_030_ErrorInvalidResponse'
                         );
 
                         return;
@@ -953,7 +978,8 @@
                         );
 
                         renderErrorRow(
-                            serverError
+                            serverError,
+                            getErrorTextKey(data)
                         );
 
                         return;
@@ -1078,7 +1104,7 @@
                         }
                     );
 
-                    renderErrorRow(message);
+                    renderErrorRow(message, getAjaxErrorTextKey(xhr));
                 },
 
                 complete: function () {
@@ -1103,7 +1129,7 @@
                 '<tr>' +
                 '<td ' +
                 'class="vas-bounced-ap-payment-dialog-empty" ' +
-                'colspan="8">' +
+                'colspan="8"' + mk('VAS_030_MessageLoading') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_MessageLoading',
@@ -1118,7 +1144,7 @@
         /**
          * Renders error row.
          */
-        function renderErrorRow(message) {
+        function renderErrorRow(message, messageKey) {
             if (!$dialogTbody) {
                 return;
             }
@@ -1127,7 +1153,7 @@
                 '<tr>' +
                 '<td ' +
                 'class="vas-bounced-ap-payment-dialog-empty" ' +
-                'colspan="8">' +
+                'colspan="8"' + mk(message ? messageKey : 'VAS_ErrorLoading') + '>' +
                 escapeHtml(
                     message ||
                     lbl(
@@ -1158,7 +1184,7 @@
                     '<tr>' +
                     '<td ' +
                     'class="vas-bounced-ap-payment-dialog-empty" ' +
-                    'colspan="8">' +
+                    'colspan="8"' + mk('VAS_030_MessageNoData') + '>' +
                     escapeHtml(
                         lbl(
                             'VAS_030_MessageNoData',
@@ -1410,6 +1436,24 @@
                         escapeHtml(amountText)
                         : escapeHtml(amountSign + amountText);
 
+                var amountTitle =
+                    amountSign +
+                    (currencySymbol ? currencySymbol : '') +
+                    amountText;
+
+                // browser culture places sign, styled symbol and separators
+                if (currency && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                    try {
+                        amountTitle = VAS.formatAmountByBrowser(amountValue, currency, precision, { symbol: currencySymbol });
+                        amountHtml = VAS.formatAmountByBrowser(amountValue, currency, precision, {
+                            symbol: currencySymbol,
+                            symbolWrap: function (s) {
+                                return '<span class="vas-bounced-ap-payment-currency-inline">' + escapeHtml(s) + '</span>';
+                            }
+                        });
+                    } catch (e) { if (window.console) { console.log(e); } }
+                }
+
                 var statusHtml =
                     status
                         ? '<span class="' +
@@ -1479,15 +1523,7 @@
                     '<td ' +
                     'class="vas-bounced-ap-payment-td-amount" ' +
                     'title="' +
-                    escapeHtml(
-                        amountSign +
-                        (
-                            currencySymbol
-                                ? currencySymbol
-                                : ''
-                        ) +
-                        amountText
-                    ) +
+                    escapeHtml(amountTitle) +
                     '">' +
                     amountHtml +
                     '</td>' +
@@ -1534,10 +1570,10 @@
                         ) +
                         ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', msgKeys('VAS_Showing', 'VAS_Of'));
                 }
                 else {
-                    $pagerHelper.text('');
+                    $pagerHelper.text('').removeAttr('data-msgkey');
                 }
             }
 
@@ -1555,7 +1591,7 @@
                     ) +
                     ' ' +
                     Math.max(1, totalPages)
-                );
+                ).attr('data-msgkey', 'VAS_Of');
             }
 
             if ($pagerPrev) {
@@ -1639,7 +1675,7 @@
                 'vas-bounced-ap-payment-dialog-title-group">' +
 
                 '<div class="' +
-                'vas-bounced-ap-payment-dialog-title">' +
+                'vas-bounced-ap-payment-dialog-title"' + mk('VAS_030_MessageBouncedAPPayments') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_MessageBouncedAPPayments',
@@ -1649,7 +1685,7 @@
                 '</div>' +
 
                 '<div class="' +
-                'vas-bounced-ap-payment-dialog-subtitle">' +
+                'vas-bounced-ap-payment-dialog-subtitle"' + mk('VAS_030_MessageNeedReissue') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_MessageNeedReissue',
@@ -1663,7 +1699,7 @@
                 '<button ' +
                 'type="button" ' +
                 'class="' +
-                'vas-bounced-ap-payment-dialog-close" ' +
+                'vas-bounced-ap-payment-dialog-close"' + mk('VAS_Close') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(
@@ -1710,7 +1746,7 @@
                 '<thead>' +
                 '<tr>' +
 
-                '<th>' +
+                '<th' + mk('VAS_030_MessagePaymentNo') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_MessagePaymentNo',
@@ -1719,7 +1755,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_Date') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_Date',
@@ -1728,7 +1764,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_Vendor') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_Vendor',
@@ -1737,7 +1773,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_BankAccount') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_BankAccount',
@@ -1746,7 +1782,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_PaymentCurrency') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_PaymentCurrency',
@@ -1756,7 +1792,7 @@
                 '</th>' +
 
 
-                '<th>' +
+                '<th' + mk('VAS_030_Method') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_Method',
@@ -1765,7 +1801,7 @@
                 ) +
                 '</th>' +
 
-                '<th>' +
+                '<th' + mk('VAS_030_Status') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_030_Status',
@@ -1776,7 +1812,7 @@
 
 
                 '<th class="' +
-                'vas-bounced-ap-payment-th-amount">' +
+                'vas-bounced-ap-payment-th-amount"' + mk('VAS_Amount') + '>' +
                 escapeHtml(
                     lbl(
                         'VAS_Amount',
@@ -1809,7 +1845,7 @@
                 'type="button" ' +
                 'class="' +
                 'vas-bounced-ap-payment-pager-btn ' +
-                'vas-bounced-ap-payment-pager-prev" ' +
+                'vas-bounced-ap-payment-pager-prev"' + mk('VAS_Previous') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(
@@ -1829,7 +1865,7 @@
                 'type="button" ' +
                 'class="' +
                 'vas-bounced-ap-payment-pager-btn ' +
-                'vas-bounced-ap-payment-pager-next" ' +
+                'vas-bounced-ap-payment-pager-next"' + mk('VAS_Next') + ' ' +
                 'aria-label="' +
                 escapeHtml(
                     lbl(

@@ -374,11 +374,16 @@
 ///                        on stage 2, so the panel captions the Completed stage
 ///                        "In progress" instead of "Pending" while the window says
 ///                        In Progress.
+///   VAS163   2026-12-07  Blanket Order chip missing on PostgreSQL: LoadBlanketOrigin no
+///                        longer CASTs the VARCHAR C_Order_Blanket in SQL (fails on '' /
+///                        non-numeric text); it is read and parsed in code, and one bad
+///                        order no longer switches the lookup off for all of them.
 /// </summary>
 
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Data.SqlClient;
 using System.Net;
 using System.Text;
@@ -927,11 +932,9 @@ namespace VASLogic.Models
                 //  dropped by the INNER JOIN, and every non-item product type
                 //  (service / expense / resource / online) is excluded by the
                 //  CASE, so the card reflects goods quantities alone. The
-                //  deliverable / fully-received line counts stay narrower
-                //  (stockable items, IsStocked = 'Y') because only stocked lines
-                //  ever receive a QtyDelivered from a goods receipt; that keeps the
-                //  "fully received" determination correct without letting a non-
-                //  stocked item hold the card below 100%.
+                //  deliverable / fully-received line counts use the same Item
+                //  filter (VAS163 2026-12-03: no longer IsStocked = 'Y' only - a
+                //  non-stocked item is received through the GRN as well).
                 //
                 //  Quantities are reported in the line's ENTERED (selected) unit of
                 //  measure — C_OrderLine.QtyEntered — which is what the line rows
@@ -944,14 +947,15 @@ namespace VASLogic.Models
                 //  order shares one unit (they match) or mixes several (they do
                 //  not) — a mixed order shows no unit label.
                 //  A line counts when it is an Item product (stocked or not - the
-                //  Stocked flag no longer drops it) or a charge line; every other
-                //  product type is left out. Item lines are received through the
-                //  GRN (QtyDelivered); a non-stocked item or a charge line may
-                //  instead be fulfilled by invoicing, so for those the larger of
-                //  delivered / invoiced is the received figure.
-                string inc = "(p.ProductType = 'I' OR (ol.M_Product_ID IS NULL AND COALESCE(ol.C_Charge_ID, 0) > 0))";
-                string recv = "CASE WHEN p.ProductType = 'I' AND p.IsStocked = 'Y' THEN ol.QtyDelivered "
-                            + "WHEN ol.QtyDelivered >= ol.QtyInvoiced THEN ol.QtyDelivered ELSE ol.QtyInvoiced END";
+                //  Stocked flag no longer drops it); charge lines and every other
+                //  product type are left out. Item lines are received through the
+                //  GRN (QtyDelivered).
+                // VAS163 2026-12-03: Received card counts every Item product line (stocked or not) and
+                // nothing else - charge lines and non-item product types are excluded. Received = the
+                // GRN-updated QtyDelivered only (a non-stocked item is received through the GRN too), so
+                // an invoice no longer marks a line received before any GRN is completed.
+                string inc = "(p.ProductType = 'I')";
+                string recv = "ol.QtyDelivered";
                 string sql = @"SELECT
                                   COALESCE(SUM(CASE WHEN " + inc + @"
                                                THEN ol.QtyEntered   ELSE 0 END), 0) AS TotalQtyOrdered,
@@ -1369,26 +1373,18 @@ namespace VASLogic.Models
             // The header reference first — it names the blanket outright.
             if (_blanketLookupUsable != false)
             {
+                // VAS163 2026-12-07: C_Order_Blanket is a VARCHAR column (Search reference). The join used
+                // CAST(o.C_Order_Blanket AS INTEGER): Oracle stores '' as NULL, but PostgreSQL keeps '' (and any
+                // non-numeric text) and the cast fails - and that one failure switched this lookup off for every
+                // order until the app restarted. The column is now read as it is and parsed here; only a missing
+                // column (the read itself failing) turns the lookup off. Same fix as VAS_106.
+                string raw = null;
                 try
                 {
-                    // COALESCE, not NVL: this statement has to read the same on
-                    // Oracle and PostgreSQL.
-                    string sql = @"SELECT bo.C_Order_ID AS BlanketId,
-                                          bo.DocumentNo AS BlanketNo
-                                     FROM C_Order o
-                                    INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = o.C_Order_Blanket)
-                                    WHERE o.C_Order_ID = @C_Order_ID
-                                      AND COALESCE(bo.IsActive, 'Y') = 'Y'";
-                    DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
+                    object v = DB.ExecuteScalar("SELECT C_Order_Blanket FROM C_Order WHERE C_Order_ID = @C_Order_ID",
+                        OrderParam(C_Order_ID), null);
                     _blanketLookupUsable = true;
-                    if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
-                    {
-                        DataRow r = ds.Tables[0].Rows[0];
-                        d.BlanketOrderId = Util.GetValueOfInt(r["BlanketId"]);
-                        d.BlanketOrderNo = Util.GetValueOfString(r["BlanketNo"]);
-                        return;
-                    }
+                    raw = v == null || v == DBNull.Value ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
                 }
                 catch (Exception ex)
                 {
@@ -1396,6 +1392,36 @@ namespace VASLogic.Models
                     // blanket module. Recorded so the next order skips the attempt.
                     _blanketLookupUsable = false;
                     _log.Severe("LoadBlanketOrigin/header (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
+                }
+
+                decimal parsed;
+                int blanketId = !string.IsNullOrWhiteSpace(raw)
+                    && decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out parsed)
+                    && parsed > 0m && parsed <= int.MaxValue ? (int)parsed : 0;
+                if (blanketId > 0 && blanketId != C_Order_ID)
+                {
+                    try
+                    {
+                        // COALESCE, not NVL: this statement has to read the same on
+                        // Oracle and PostgreSQL.
+                        DataSet ds = DB.ExecuteDataset(@"SELECT bo.C_Order_ID AS BlanketId,
+                                                                 bo.DocumentNo AS BlanketNo
+                                                            FROM C_Order bo
+                                                           WHERE bo.C_Order_ID = @Blanket_ID
+                                                             AND COALESCE(bo.IsActive, 'Y') = 'Y'",
+                            new SqlParameter[] { new SqlParameter("@Blanket_ID", blanketId) }, null);
+                        if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                        {
+                            DataRow r = ds.Tables[0].Rows[0];
+                            d.BlanketOrderId = Util.GetValueOfInt(r["BlanketId"]);
+                            d.BlanketOrderNo = Util.GetValueOfString(r["BlanketNo"]);
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Severe("LoadBlanketOrigin/blanket (C_Order_ID=" + C_Order_ID + ", blanket=" + blanketId + "): " + ex.Message);
+                    }
                 }
             }
 

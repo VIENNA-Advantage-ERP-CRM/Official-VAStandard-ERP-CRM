@@ -81,6 +81,10 @@ namespace VAS.Controllers
     ///   Read-only here; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-14 Created
+    ///   VAS163      2026-12-04 Sr 313 Outstanding / Overdue invoices columns removed from the held-orders
+    ///                          list (still computed, they decide the Hold reason).
+    ///   VAS163      2026-12-09 Order value without tax by the Sales Order window's Sub Total rule (was
+    ///                          TotalLines); Blocked value converted to the base currency per order.
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_275_SOsOnCreditHoldWidgetController : Controller
@@ -194,14 +198,21 @@ namespace VAS.Controllers
             // Drafted orders only ('DR'), as the 11-Nov sheet rows 63-65 specify.
             // Credit_Level / Bpartner_Location_Id let the list compute Outstanding and
             // Overdue invoices for the row's own customer or location.
+            // VAS163 2026-12-09: Order_Value is the value without tax by the Sales Order window's Sub Total
+            // rule (was TotalLines, the gross on a tax-included order); accounting date, conversion type,
+            // client and org carried for the base-currency Blocked value.
             return @"
                 SELECT o.C_Order_ID AS C_Order_ID,
                        o.DocumentNo AS Document_No,
                        o.DateOrdered AS Date_Ordered,
                        o.C_BPartner_ID AS Bpartner_Id,
                        o.C_BPartner_Location_ID AS Bpartner_Location_Id,
-                       o.TotalLines AS Order_Value,
+                       " + OrderValueExclTaxSql + @" AS Order_Value,
                        o.C_Currency_ID AS Currency_Id,
+                       COALESCE(o.DateAcct, o.DateOrdered) AS Date_Acct,
+                       o.C_ConversionType_ID AS Conversion_Type_Id,
+                       o.AD_Client_ID AS Client_Id,
+                       o.AD_Org_ID AS Org_Id,
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        CASE WHEN bp.CreditStatusSettingOn = 'CL' THEN 'CL' ELSE 'CH' END AS Credit_Level,
                        CASE
@@ -233,6 +244,24 @@ namespace VAS.Controllers
                        ) IN ('A', 'D', 'E')";
         }
 
+        /// <summary>
+        /// VAS163 2026-12-09: 'Y' when the order's prices include tax - the order's own IsTaxIncluded
+        /// flag, the flag the Sales Order window's Sub Total uses (VAS_304 LoadGrandTotals, as VAS_268 / VAS_281).
+        /// </summary>
+        private const string TaxIncludedSql = "COALESCE(o.IsTaxIncluded, 'N')";
+
+        /// <summary>
+        /// VAS163 2026-12-09: SO value WITHOUT tax = the Sales Order window's Sub Total (as VAS_268 /
+        /// VAS_281): order IsTaxIncluded = Y -> SUM over the active lines of (LineNetAmt - TaxAmt -
+        /// SurchargeAmt), else TotalLines. Scalar sub-select in the SELECT list, so the main WHERE is
+        /// untouched for AddAccessSQL.
+        /// </summary>
+        private const string OrderValueExclTaxSql =
+            "CASE WHEN " + TaxIncludedSql + " = 'Y' " +
+            "THEN (SELECT COALESCE(SUM(COALESCE(olx.LineNetAmt, 0) - COALESCE(olx.TaxAmt, 0) - COALESCE(olx.SurchargeAmt, 0)), 0) " +
+            "FROM C_OrderLine olx WHERE olx.C_Order_ID = o.C_Order_ID AND olx.IsActive = 'Y') " +
+            "ELSE COALESCE(o.TotalLines, 0) END";
+
         private SummaryResult GetSummaryData(Ctx ctx)
         {
             SummaryResult result = new SummaryResult();
@@ -242,11 +271,21 @@ namespace VAS.Controllers
             // base_orders body (single FROM, plain JOINs) BEFORE it is embedded below.
             string baseOrdersSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseOrdersSql(), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-12-09: the Blocked value card is in the base (accounting-schema) currency: each
+            // order's value in another currency is converted with the configured rates (currencyConvert,
+            // arguments as VAS_271 / VAS_281) before summing - it used to add document-currency amounts.
+            // The id is an int read from the DB, inlined like VAS_271 (positional binding).
+            int baseCurrencyId = GetBaseCurrencyId(ctx);
+            string blockedValueSql = baseCurrencyId > 0
+                ? "ROUND(SUM(CASE WHEN Currency_Id IS NULL OR Currency_Id = " + baseCurrencyId + " THEN COALESCE(Order_Value, 0) " +
+                  "ELSE COALESCE(currencyConvert(COALESCE(Order_Value, 0), Currency_Id, " + baseCurrencyId + ", Date_Acct, Conversion_Type_Id, Client_Id, Org_Id), 0) END), 6)"
+                : "SUM(COALESCE(Order_Value, 0))";
+
             string sql = @"
                 WITH base_orders AS (" + baseOrdersSql + @")
                 SELECT
                     COUNT(1) AS Held_Count,
-                    SUM(COALESCE(Order_Value, 0)) AS Blocked_Value,
+                    " + blockedValueSql + @" AS Blocked_Value,
                     COUNT(DISTINCT Bpartner_Id) AS Customer_Count,
                     CAST(DAYSBETWEEN(CURRENT_DATE, MIN(Date_Ordered)) AS INTEGER) AS Oldest_Held_So_Days
                   FROM base_orders";
@@ -343,7 +382,6 @@ namespace VAS.Controllers
                         oi.C_BPartner_Location_ID AS C_BPartner_Location_ID,
                         SUM(oi.Open_Amount) AS Open_Amount,
                         SUM(CASE WHEN oi.Due_Date < @Today THEN 1 ELSE 0 END) AS Overdue_Invoice_Count,
-                        SUM(CASE WHEN oi.Due_Date < @Today THEN oi.Open_Amount ELSE 0 END) AS Overdue_Amount,
                         SUM(CASE WHEN oi.Due_Date <= @Overdue_60_Cutoff THEN 1 ELSE 0 END) AS Overdue_60_Count,
                         SUM(CASE WHEN oi.Due_Date <= @Overdue_30_Cutoff THEN 1 ELSE 0 END) AS Overdue_30_Count
                       FROM open_inv oi
@@ -354,7 +392,6 @@ namespace VAS.Controllers
                         il0.C_BPartner_ID AS C_BPartner_ID,
                         SUM(il0.Open_Amount) AS Open_Amount,
                         SUM(il0.Overdue_Invoice_Count) AS Overdue_Invoice_Count,
-                        SUM(il0.Overdue_Amount) AS Overdue_Amount,
                         SUM(il0.Overdue_60_Count) AS Overdue_60_Count,
                         SUM(il0.Overdue_30_Count) AS Overdue_30_Count
                       FROM inv_loc il0
@@ -386,7 +423,6 @@ namespace VAS.Controllers
                     cur.StdPrecision AS Currency_Precision,
                     bo.Advance_Term_Flag AS Advance_Term_Flag,
                     COALESCE(il.Overdue_Invoice_Count, ib.Overdue_Invoice_Count, 0) AS Overdue_Invoice_Count,
-                    COALESCE(il.Overdue_Amount, ib.Overdue_Amount, 0) AS Overdue_Amount,
                     COALESCE(il.Overdue_60_Count, ib.Overdue_60_Count, 0) AS Overdue_60_Count,
                     COALESCE(il.Overdue_30_Count, ib.Overdue_30_Count, 0) AS Overdue_30_Count,
                     COALESCE(rc.Receipt_Count, 0) AS Receipt_Count,
@@ -410,14 +446,14 @@ namespace VAS.Controllers
                 // VAS163 2026-11-11: positional order after the rows 15/62-68 rework:
                 // base_orders client, open_inv base currency x2 + client, inv_loc
                 // today x2 + 60d + 30d cutoffs, order_receipt client, paging.
+                // VAS163 2026-12-04: Sr 313 inv_loc now uses @Today once (the overdue amount was dropped).
                 dr = DB.ExecuteReader(sql, new[]
                 {
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
                     new SqlParameter("@Base_Currency_ID", baseCurrencyId),
                     new SqlParameter("@Base_Currency_ID", baseCurrencyId),
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@Today", today),
-                    new SqlParameter("@Today", today),
+                    new SqlParameter("@Today", today), // VAS163 2026-12-04: Sr 313 one @Today (overdue amount no longer selected)
                     new SqlParameter("@Overdue_60_Cutoff", overdue60Cutoff),
                     new SqlParameter("@Overdue_30_Cutoff", overdue30Cutoff),
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
@@ -484,13 +520,12 @@ namespace VAS.Controllers
                         SalesOrderDate = dateOrdered.HasValue ? dateOrdered.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         CustomerName = Util.GetValueOfString(dr["Customer_Name"]),
                         CreditLimit = creditLimit,
-                        Outstanding = outstanding,
+                        // VAS163 2026-12-04: Sr 313 Outstanding / overdue invoices are no longer sent (columns removed);
+                        // they still decide the Hold reason above.
                         OrderValue = dr["Order_Value"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Order_Value"]),
                         CurrencySymbol = rowCurSymbol,
                         CurrencyIso = rowCurIso,
                         CurrencyPrecision = dr["Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Currency_Precision"]),
-                        OverdueInvoiceCount = overdueCount,
-                        OverdueAmount = dr["Overdue_Amount"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Overdue_Amount"]),
                         HoldReason = GetText(ctx, holdReasonKey, holdReasonFallback)
                     });
                 }
@@ -518,11 +553,15 @@ namespace VAS.Controllers
                        o.DateOrdered AS Date_Ordered,
                        o.DatePromised AS Date_Promised,
                        o.DocStatus AS Doc_Status_Code,
-                       o.TotalLines AS Order_Value,
+                       " + OrderValueExclTaxSql + @" AS Order_Value,
+                       " + TaxIncludedSql + @" AS Tax_Included,
                        o.DeliveryViaRule AS Delivery_Via_Rule,
                        o.M_Warehouse_ID AS Warehouse_Id,
                        COALESCE(bp.Name, N'') AS Customer_Name,
-                       COALESCE(w.Name, N'') AS Warehouse_Name
+                       COALESCE(w.Name, N'') AS Warehouse_Name,
+                       (SELECT hc.ISO_Code FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Code,
+                       (SELECT hc.CurSymbol FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Symbol,
+                       (SELECT hc.StdPrecision FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Precision
                   FROM C_Order o
                   INNER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = o.C_BPartner_ID )
                   LEFT OUTER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = o.M_Warehouse_ID )
@@ -534,6 +573,7 @@ namespace VAS.Controllers
 
             string docStatusCode = "";
             int warehouseId = 0;
+            bool taxIncluded = false; // VAS163 2026-12-09: line amounts without tax (Sub Total rule)
 
             IDataReader dr = null;
             try
@@ -548,11 +588,16 @@ namespace VAS.Controllers
 
                 docStatusCode = Util.GetValueOfString(dr["Doc_Status_Code"]);
                 warehouseId = dr["Warehouse_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Warehouse_Id"]);
+                taxIncluded = Util.GetValueOfString(dr["Tax_Included"]) == "Y";
                 DateTime? dateOrdered = dr["Date_Ordered"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["Date_Ordered"]);
                 DateTime? datePromised = dr["Date_Promised"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["Date_Promised"]);
 
                 result.Order = new OrderHeader
                 {
+                    // VAS163 2026-11-12: order (document) currency of OrderValue / line amounts.
+                    CurrencyIso = (Util.GetValueOfString(dr["Header_Currency_Code"]) ?? "").Trim(),
+                    CurrencySymbol = (Util.GetValueOfString(dr["Header_Currency_Symbol"]) ?? "").Trim(),
+                    CurrencyPrecision = dr["Header_Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Header_Currency_Precision"]),
                     SalesOrderId = Util.GetValueOfInt(dr["Order_Id"]),
                     SalesOrderNumber = Util.GetValueOfString(dr["Document_No"]),
                     SalesOrderDate = dateOrdered.HasValue ? dateOrdered.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
@@ -572,7 +617,7 @@ namespace VAS.Controllers
 
             if (result.Order == null) { return result; }
 
-            LoadOrderLines(ctx, result, orderId, warehouseId);
+            LoadOrderLines(ctx, result, orderId, warehouseId, taxIncluded);
 
             bool anyDelivered = false, allDelivered = true;
             bool hasLines = result.Lines.Count > 0;
@@ -606,8 +651,9 @@ namespace VAS.Controllers
         /// widget's cohort is always DocStatus='CO', so line status only ever
         /// distinguishes fully/partly delivered from still-in-process.
         /// </summary>
-        private void LoadOrderLines(Ctx ctx, OrderDetailResult result, int orderId, int headerWarehouseId)
+        private void LoadOrderLines(Ctx ctx, OrderDetailResult result, int orderId, int headerWarehouseId, bool taxIncluded)
         {
+            // VAS163 2026-12-09: line TaxAmt / SurchargeAmt for the Sales Order window's Sub Total rule.
             string sql = @"
                 SELECT ol.C_OrderLine_ID AS Line_Id,
                        ol.Line AS Line_No,
@@ -616,6 +662,8 @@ namespace VAS.Controllers
                        ol.QtyDelivered AS Qty_Delivered,
                        ol.PriceActual AS Price_Actual,
                        ol.LineNetAmt AS Line_Net_Amt,
+                       ol.TaxAmt AS Line_Tax_Amt,
+                       ol.SurchargeAmt AS Line_Surcharge_Amt,
                        ol.M_AttributeSetInstance_ID AS Asi_Id,
                        ol.C_UOM_ID AS Uom_Id,
                        ol.M_Warehouse_ID AS Line_Warehouse_Id,
@@ -648,6 +696,24 @@ namespace VAS.Controllers
                     int lineWarehouseId = dr["Line_Warehouse_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Line_Warehouse_Id"]);
                     int warehouseId = lineWarehouseId > 0 ? lineWarehouseId : headerWarehouseId;
 
+                    // VAS163 2026-12-09: line amount without tax by the Sales Order window's Sub Total rule
+                    // (as VAS_281 BaseLineExTaxSql): on a tax-included order LineNetAmt - line TaxAmt -
+                    // SurchargeAmt, else LineNetAmt; the tax-included price is restated with the same
+                    // proportion (as VAS_270-274), so the lines add up to the header SO value.
+                    decimal lineGross = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"]);
+                    decimal lineAmt = lineGross;
+                    decimal rate = dr["Price_Actual"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Price_Actual"]);
+                    if (taxIncluded)
+                    {
+                        decimal lineTax = dr["Line_Tax_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Tax_Amt"]);
+                        decimal lineSurcharge = dr["Line_Surcharge_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Surcharge_Amt"]);
+                        lineAmt = lineGross - lineTax - lineSurcharge;
+                        if (lineGross != 0m)
+                        {
+                            rate = Math.Round(rate * lineAmt / lineGross, 6, MidpointRounding.AwayFromZero);
+                        }
+                    }
+
                     result.Lines.Add(new OrderLineRow
                     {
                         LineNo = Util.GetValueOfInt(dr["Line_No"]),
@@ -659,8 +725,8 @@ namespace VAS.Controllers
                         QtyPending = qtyOrdered - qtyDelivered,
                         // VAS163 2026-11-11: row 58 In stock never negative - show 0.
                         FreeStock = Math.Max(0m, ResolveFreeStock(ctx, productId, warehouseId)),
-                        Rate = dr["Price_Actual"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Price_Actual"]),
-                        Amount = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"])
+                        Rate = rate,
+                        Amount = lineAmt
                     });
                 }
             }
@@ -680,9 +746,10 @@ namespace VAS.Controllers
         {
             if (productId <= 0 || warehouseId <= 0) { return 0m; }
 
+            // VAS163 2026-11-13: rows 1029/1064 one In-stock definition in every SO lines pop-up (same as VAS_270/271/272):
+            // on-hand of the order's warehouse in the base UOM (the reservation already holds this order), clamped at 0 by the caller.
             string sql = @"
-                SELECT COALESCE(SUM(COALESCE(s.QtyOnHand, 0) - COALESCE(s.QtyReserved, 0)
-                              - COALESCE(s.QtyDedicated, 0) - COALESCE(s.QtyAllocated, 0)), 0) AS Free_Stock
+                SELECT COALESCE(SUM(COALESCE(s.QtyOnHand, 0)), 0) AS Free_Stock
                   FROM M_Storage s
                   INNER JOIN M_Locator loc ON ( loc.M_Locator_ID = s.M_Locator_ID )
                  WHERE s.M_Product_ID = @M_Product_ID
@@ -898,14 +965,12 @@ namespace VAS.Controllers
             public string SalesOrderDate { get; set; }
             public string CustomerName { get; set; }
             public decimal CreditLimit { get; set; }
-            public decimal Outstanding { get; set; }
+            // VAS163 2026-12-04: Sr 313 Outstanding / OverdueInvoiceCount / OverdueAmount removed with their columns.
             public decimal OrderValue { get; set; }
             /// <summary>VAS163 2026-11-11: Row 93 - document (price list) currency of OrderValue.</summary>
             public string CurrencySymbol { get; set; }
             public string CurrencyIso { get; set; }
             public int CurrencyPrecision { get; set; }
-            public int OverdueInvoiceCount { get; set; }
-            public decimal OverdueAmount { get; set; }
             public string HoldReason { get; set; }
         }
 
@@ -917,6 +982,10 @@ namespace VAS.Controllers
 
         private class OrderHeader
         {
+            // VAS163 2026-11-12: order (document) currency.
+            public string CurrencyIso { get; set; }
+            public string CurrencySymbol { get; set; }
+            public int CurrencyPrecision { get; set; }
             public int SalesOrderId { get; set; }
             public string SalesOrderNumber { get; set; }
             public string SalesOrderDate { get; set; }

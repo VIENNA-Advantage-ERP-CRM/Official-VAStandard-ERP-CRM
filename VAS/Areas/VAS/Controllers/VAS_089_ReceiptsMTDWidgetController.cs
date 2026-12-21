@@ -3,6 +3,7 @@ using System;
 using System.Data;
 using System.Data.SqlClient;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -23,7 +24,9 @@ namespace VIS.Controllers
     ///   &lt;EmpCode&gt;   2026-06-18 Created
     ///   2026-09-15 QA sheet GRN #3: calendar months instead of the financial calendar (C_Period);
     ///              one bind per placeholder occurrence, in order of appearance
+    ///   VAS163     2026-12-07 Performance: read-only session, so this KPI no longer queues behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_089_ReceiptsMTDWidgetController : Controller
     {
         /// <summary>

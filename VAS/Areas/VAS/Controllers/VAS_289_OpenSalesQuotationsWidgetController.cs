@@ -21,6 +21,7 @@ using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
 using VIS.Filters;
+using VASLogic.Classes;
 
 namespace VAS.Controllers
 {
@@ -87,11 +88,29 @@ namespace VAS.Controllers
     ///                          warehouses/doc types, SO price lists, sales reps, SO taxes),
     ///                          customer search + customer defaults, mandatory/date checks,
     ///                          editable rate, Drafted/Completed document status.
+    ///   VAS163      2026-11-20 Sr 216 list pending qty in the line UOM; Sr 218 created SO line
+    ///                          PriceActual per selected UOM; Sr 219 status label via VAS_PartlyOrdered.
+    ///   VAS163      2026-12-09 Order creation serialised: the controller keeps its read-only session (the
+    ///                          list calls must not wait on the user's session lock), so CreateSalesOrder runs
+    ///                          one at a time per quotation through QuotationLocks; a double click, a second tab
+    ///                          or another user re-reads the pending quantity after the first order committed.
+    ///   VAS163      2026-12-14 Status labels "Accepted" / "Awaiting approval" from AD_Message
+    ///                          (VAS_289_StatusAccepted / VAS_289_StatusAwaitingApproval), like VAS_PartlyOrdered;
+    ///                          representative shown with first and last name (VAS_UserNameSql.FullName).
+    ///                          Message keys returned with server texts for data-msgkey: StatusMsgKey on the
+    ///                          status label, ErrorKey on error responses, CompleteErrorKey on the completion error.
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_289_OpenSalesQuotationsWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_289_OpenSalesQuotationsWidgetController).FullName);
+
+        /// <summary>
+        /// VAS163 2026-12-09: one gate per quotation id - CreateSalesOrder for the same quotation runs one at a
+        /// time on this application server (double click, two tabs or two users), so the pending-quantity
+        /// re-check inside the transaction always sees the order the previous request committed.
+        /// </summary>
+        private static readonly ConcurrentDictionary<int, object> QuotationLocks = new ConcurrentDictionary<int, object>();
 
         private const int DefaultPageSize = 6;
         private const int MaxPageSize = 10;
@@ -169,6 +188,9 @@ namespace VAS.Controllers
 
             string baseQuotationsSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseQuotationsSql(), "q", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-11-20: Sr 216 Pending_Qty in each quotation line's selected UOM: the base-UOM
+            // balance (QtyOrdered - already ordered) scaled by the line's QtyEntered / QtyOrdered (as the
+            // line-selection step shows it); ROUND keeps the PostgreSQL quotient inside System.Decimal.
             string sql = @"
                 WITH base_quotations AS (" + baseQuotationsSql + @"),
                 " + LinkedOrdersCte + @",
@@ -178,8 +200,10 @@ namespace VAS.Controllers
                            SUM(COALESCE(ql.QtyOrdered, 0)) AS Quoted_Qty,
                            SUM(COALESCE(lo.Already_Ordered_Qty, 0)) AS Already_Ordered_Qty,
                            SUM(
-                               CASE WHEN COALESCE(ql.QtyOrdered, 0) > COALESCE(lo.Already_Ordered_Qty, 0)
-                                    THEN COALESCE(ql.QtyOrdered, 0) - COALESCE(lo.Already_Ordered_Qty, 0)
+                               CASE WHEN COALESCE(ql.QtyOrdered, 0) > 0
+                                     AND COALESCE(ql.QtyOrdered, 0) > COALESCE(lo.Already_Ordered_Qty, 0)
+                                    THEN ROUND((COALESCE(ql.QtyOrdered, 0) - COALESCE(lo.Already_Ordered_Qty, 0))
+                                               * COALESCE(ql.QtyEntered, ql.QtyOrdered) / ql.QtyOrdered, 6)
                                     ELSE 0
                                END
                            ) AS Pending_Qty
@@ -233,9 +257,9 @@ namespace VAS.Controllers
                     decimal pendingQty = dr["Pending_Qty"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Pending_Qty"]);
                     DateTime? validTill = dr["Valid_Till_Date"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["Valid_Till_Date"]);
 
-                    string statusLabel, statusChip;
+                    string statusLabel, statusMsgKey, statusChip;
                     bool convertible;
-                    ClassifyQuotationStatus(docStatusCode, alreadyOrdered, out statusLabel, out statusChip, out convertible);
+                    ClassifyQuotationStatus(ctx, docStatusCode, alreadyOrdered, out statusLabel, out statusMsgKey, out statusChip, out convertible);
 
                     result.Rows.Add(new QuotationRow
                     {
@@ -247,6 +271,7 @@ namespace VAS.Controllers
                         ValidTillDate = validTill.HasValue ? validTill.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null,
                         DocStatus = docStatusCode,
                         StatusLabel = statusLabel,
+                        StatusMsgKey = statusMsgKey,
                         StatusChipClass = statusChip,
                         IsConvertible = convertible
                     });
@@ -263,19 +288,27 @@ namespace VAS.Controllers
         }
 
         /// <summary>Quotation-specific status vocabulary matches 22-open-sales-quotations.html verbatim (confirmed by the user over the dev prompt's schema-label correction) - "Accepted"/"Partly ordered"/"Awaiting approval" are UI workflow labels, never written back to C_Order.DocStatus.</summary>
-        private static void ClassifyQuotationStatus(string docStatus, decimal alreadyOrdered, out string label, out string chipClass, out bool convertible)
+        private static void ClassifyQuotationStatus(Ctx ctx, string docStatus, decimal alreadyOrdered, out string label, out string msgKey, out string chipClass, out bool convertible)
         {
+            // VAS163 2026-12-14: "Awaiting approval" / "Accepted" come from AD_Message like "Partly ordered"
+            // (VAS_289_StatusAwaitingApproval / VAS_289_StatusAccepted); the English text stays as the fallback.
+            // msgKey is the AD_Message search key, sent to the client for the data-msgkey attribute.
             if (docStatus == "IP")
             {
-                label = "Awaiting approval"; chipClass = "neutral"; convertible = false;
+                msgKey = "VAS_289_StatusAwaitingApproval";
+                label = GetMsgTextOrDefault(ctx, msgKey, "Awaiting approval"); chipClass = "neutral"; convertible = false;
                 return;
             }
             if (alreadyOrdered > 0)
             {
-                label = "Partly ordered"; chipClass = "warn"; convertible = true;
+                // VAS163 2026-11-20: Sr 219 the label comes from the existing message VAS_PartlyOrdered
+                // (also used by VAS_217 Open Requisitions); the current text stays as the fallback.
+                msgKey = "VAS_PartlyOrdered";
+                label = GetMsgTextOrDefault(ctx, msgKey, "Partly ordered"); chipClass = "warn"; convertible = true;
                 return;
             }
-            label = "Accepted"; chipClass = "ok"; convertible = true;
+            msgKey = "VAS_289_StatusAccepted";
+            label = GetMsgTextOrDefault(ctx, msgKey, "Accepted"); chipClass = "ok"; convertible = true;
         }
 
         #endregion
@@ -462,9 +495,10 @@ namespace VAS.Controllers
             result.Quotation.QuotedQty = result.Lines.Sum(l => l.QuotedQty);
             result.Quotation.AlreadyOrderedQty = result.Lines.Sum(l => l.AlreadyOrderedQty);
             result.Quotation.PendingQty = result.Lines.Sum(l => l.PendingQty);
-            string statusLabel, statusChip; bool convertible;
-            ClassifyQuotationStatus(result.Quotation.DocStatus, result.Quotation.AlreadyOrderedQty, out statusLabel, out statusChip, out convertible);
+            string statusLabel, statusMsgKey, statusChip; bool convertible;
+            ClassifyQuotationStatus(ctx, result.Quotation.DocStatus, result.Quotation.AlreadyOrderedQty, out statusLabel, out statusMsgKey, out statusChip, out convertible);
             result.Quotation.StatusLabel = statusLabel;
+            result.Quotation.StatusMsgKey = statusMsgKey;
             result.Quotation.StatusChipClass = statusChip;
 
             return result;
@@ -583,12 +617,14 @@ namespace VAS.Controllers
 
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "s", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
-            return Util.GetValueOfDecimal(DB.ExecuteScalar(sql, new[]
+            // VAS163 2026-11-13: row 1029 stock is never shown negative (e.g. -6 for Mobile Phone) - 0
+            // when the warehouse has no free quantity (lines pop-up and GetFreeStock both use this).
+            return Math.Max(0m, Util.GetValueOfDecimal(DB.ExecuteScalar(sql, new[]
             {
                 new SqlParameter("@M_Product_ID", productId),
                 new SqlParameter("@M_Warehouse_ID", warehouseId),
                 new SqlParameter("@Asi_Id", attributeSetInstanceId)
-            }, null));
+            }, null)));
         }
 
         #endregion
@@ -645,7 +681,7 @@ namespace VAS.Controllers
                        bp.Name AS Business_Partner,
                        loc.Name AS Location_Name,
                        usr.Name AS Contact_Name,
-                       rep.Name AS Sales_Rep_Name
+                       " + VAS_UserNameSql.FullName("rep") + @" AS Sales_Rep_Name
                   FROM C_Order q
                   INNER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = q.C_BPartner_ID )
                   LEFT OUTER JOIN C_BPartner_Location loc ON ( loc.C_BPartner_Location_ID = q.C_BPartner_Location_ID )
@@ -967,10 +1003,11 @@ namespace VAS.Controllers
                 role.AddAccessSQL("SELECT wh.M_Warehouse_ID AS Id, wh.Name AS Name FROM M_Warehouse wh WHERE wh.IsActive='Y' AND wh.AD_Client_ID = @c AND wh.AD_Org_ID = @o", "wh", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO)
                 + " ORDER BY wh.Name", clientId, orgId);
             options.SalesReps = LoadOptionList(
-                role.AddAccessSQL(@"SELECT usr.AD_User_ID AS Id, usr.Name AS Name FROM AD_User usr
+                // VAS163 2026-12-14: sales representatives listed with first and last name.
+                role.AddAccessSQL(@"SELECT usr.AD_User_ID AS Id, " + VAS_UserNameSql.FullName("usr") + @" AS Name FROM AD_User usr
                                      WHERE usr.IsActive='Y' AND usr.AD_Client_ID = @c
                                        AND EXISTS (SELECT 1 FROM C_BPartner sbp WHERE sbp.C_BPartner_ID = usr.C_BPartner_ID AND sbp.IsSalesRep = 'Y')", "usr", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO)
-                + " ORDER BY usr.Name", clientId, orgId);
+                + " ORDER BY " + VAS_UserNameSql.FullName("usr"), clientId, orgId);
             options.Taxes = LoadTaxOptions(
                 role.AddAccessSQL("SELECT tx.C_Tax_ID AS Id, tx.Name AS Name, tx.Rate AS Rate FROM C_Tax tx WHERE tx.IsActive='Y' AND COALESCE(tx.IsSurcharge,'N')='N' AND COALESCE(tx.Parent_Tax_ID, 0)=0 AND tx.AD_Client_ID IN (0, @c) AND tx.AD_Org_ID IN (0, @o)", "tx", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO)
                 + " ORDER BY tx.Name", clientId, orgId);
@@ -1093,14 +1130,15 @@ namespace VAS.Controllers
         private List<CurrencyOption> LoadCurrencyOptions(int clientId)
         {
             List<CurrencyOption> list = new List<CurrencyOption>();
-            string sql = "SELECT C_Currency_ID AS Id, ISO_Code AS Code, CurSymbol AS Symbol FROM C_Currency WHERE IsActive='Y' ORDER BY ISO_Code";
+            // VAS163 2026-11-12: StdPrecision added so the wizard totals use the currency's precision.
+            string sql = "SELECT C_Currency_ID AS Id, ISO_Code AS Code, CurSymbol AS Symbol, StdPrecision AS Cur_Precision FROM C_Currency WHERE IsActive='Y' ORDER BY ISO_Code";
             IDataReader dr = null;
             try
             {
                 dr = DB.ExecuteReader(sql, new SqlParameter[0]);
                 while (dr != null && dr.Read())
                 {
-                    list.Add(new CurrencyOption { Id = Util.GetValueOfInt(dr["Id"]), Code = Util.GetValueOfString(dr["Code"]), Symbol = Util.GetValueOfString(dr["Symbol"]) });
+                    list.Add(new CurrencyOption { Id = Util.GetValueOfInt(dr["Id"]), Code = Util.GetValueOfString(dr["Code"]), Symbol = Util.GetValueOfString(dr["Symbol"]), Precision = dr["Cur_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Cur_Precision"]) });
                 }
             }
             finally { CloseReader(dr); }
@@ -1164,18 +1202,18 @@ namespace VAS.Controllers
 
             if (request == null || request.QuotationId <= 0 || request.Lines == null || request.Lines.Count == 0)
             {
-                return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_SelectLinesRequired") ?? "Select at least one line to order.", null);
+                return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_SelectLinesRequired") ?? "Select at least one line to order.", null, "VAS_289_SelectLinesRequired");
             }
             if (request.WarehouseId <= 0)
             {
-                return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_WarehouseRequired") ?? "A ship-from warehouse is required.", null);
+                return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_WarehouseRequired") ?? "A ship-from warehouse is required.", null, "VAS_289_WarehouseRequired");
             }
             // QA 8.64: mandatory header fields are re-checked here, never only trusted from the client.
             if (request.BusinessPartnerId <= 0 || request.LocationId <= 0 || request.SalesRepId <= 0 || request.PaymentTermId <= 0
                 || request.PriceListId <= 0 || string.IsNullOrEmpty(request.PriorityRule) || string.IsNullOrEmpty(request.DeliveryRule)
                 || string.IsNullOrEmpty(request.DeliveryViaRule) || string.IsNullOrEmpty(request.DateOrdered) || string.IsNullOrEmpty(request.DatePromised))
             {
-                return ConflictResult(ctx, GetMsgOrDefault(ctx, "VAS_289_FillMandatory", "Please fill the mandatory fields:"), null);
+                return ConflictResult(ctx, GetMsgOrDefault(ctx, "VAS_289_FillMandatory", "Please fill the mandatory fields:"), null, "VAS_289_FillMandatory");
             }
 
             // QA 8.49/8.68: Date Promised (header and every line) may not be before Date Ordered.
@@ -1195,12 +1233,16 @@ namespace VAS.Controllers
             });
             if (requestDatePromised.Date < requestDateOrdered.Date || lineDateBeforeOrdered)
             {
-                return ConflictResult(ctx, GetMsgOrDefault(ctx, "VAS_289_DatePromisedBeforeOrdered", "Error: Date Promised should be greater than or equal to Date Ordered"), null);
+                return ConflictResult(ctx, GetMsgOrDefault(ctx, "VAS_289_DatePromisedBeforeOrdered", "Error: Date Promised should be greater than or equal to Date Ordered"), null, "VAS_289_DatePromisedBeforeOrdered");
             }
 
             Trx trx = null;
+            // VAS163 2026-12-09: serialise the conversion per quotation (see QuotationLocks).
+            object quotationGate = QuotationLocks.GetOrAdd(request.QuotationId, id => new object());
+            bool gateTaken = false;
             try
             {
+                System.Threading.Monitor.Enter(quotationGate, ref gateTaken);
                 trx = Trx.Get("VAS_289_Convert_" + DateTime.Now.Ticks);
 
                 // 1) Quotation must still exist, be active, a quotation, firm, and not expired.
@@ -1220,7 +1262,7 @@ namespace VAS.Controllers
                 if (qds == null || qds.Tables.Count == 0 || qds.Tables[0].Rows.Count == 0)
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationNotFound") ?? "The quotation could not be found.", null);
+                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationNotFound") ?? "The quotation could not be found.", null, "VAS_289_QuotationNotFound");
                 }
 
                 DataRow qRow = qds.Tables[0].Rows[0];
@@ -1231,12 +1273,12 @@ namespace VAS.Controllers
                 if (quotationDocStatus != "CO")
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationNotReady") ?? "This quotation is awaiting approval and cannot be converted yet.", null);
+                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationNotReady") ?? "This quotation is awaiting approval and cannot be converted yet.", null, "VAS_289_QuotationNotReady");
                 }
                 if (validTill.HasValue && validTill.Value.Date < DateTime.Today)
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationExpired") ?? "This quotation has expired.", null);
+                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_QuotationExpired") ?? "This quotation has expired.", null, "VAS_289_QuotationExpired");
                 }
 
                 // 2) Revalidate every selected line's CURRENT pending quantity, fresh, inside this transaction.
@@ -1334,7 +1376,7 @@ namespace VAS.Controllers
                 if (conflicts.Count > 0)
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_LinesChanged") ?? "Some selected lines changed since this screen loaded. Please review and try again.", conflicts);
+                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_LinesChanged") ?? "Some selected lines changed since this screen loaded. Please review and try again.", conflicts, "VAS_289_LinesChanged");
                 }
 
                 // 3) Create the Sales Order header. A client-supplied doc type is revalidated against
@@ -1345,7 +1387,7 @@ namespace VAS.Controllers
                 if (docTypeId <= 0)
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_NoDocType") ?? "No Sales Order document type is configured for this client.", null);
+                    return ConflictResult(ctx, Msg.GetMsg(ctx, "VAS_289_NoDocType") ?? "No Sales Order document type is configured for this client.", null, "VAS_289_NoDocType");
                 }
 
                 MOrder newOrder = new MOrder(ctx, 0, trx);
@@ -1403,7 +1445,8 @@ namespace VAS.Controllers
                 if (!newOrder.Save(trx))
                 {
                     trx.Rollback();
-                    return ConflictResult(ctx, GetSaveError(ctx, "VAS_289_OrderNotSaved", "The Sales Order could not be saved."), null);
+                    string saveKey; string saveError = GetSaveError(ctx, "VAS_289_OrderNotSaved", "The Sales Order could not be saved.", out saveKey);
+                    return ConflictResult(ctx, saveError, null, saveKey);
                 }
 
                 // 4) Create the Sales Order lines - source product/quotation reference are fixed.
@@ -1419,11 +1462,15 @@ namespace VAS.Controllers
                     ol.SetM_Product_ID(snap.ProductId);
                     if (snap.AsiId > 0) { ol.SetM_AttributeSetInstance_ID(snap.AsiId); }
                     ol.SetC_UOM_ID(snap.UomId);
-                    // Qty/rate are in the line UOM (QtyEntered/PriceEntered); QtyOrdered/PriceActual in the base UOM.
+                    // Qty/rate are in the line UOM (QtyEntered/PriceEntered); QtyOrdered in the base UOM.
+                    // VAS163 2026-11-20: Sr 218 PriceActual is the price per SELECTED UOM as well - the
+                    // platform's MOrderLine.SetLineNetAmt() (run in BeforeSave) computes LineNetAmt =
+                    // PriceActual x QtyEntered, so both must be in the same UOM. The former base-UOM
+                    // price (rate x QtyEntered / QtyOrdered) gave 1,000 ml x 400/l = 4,00,000 instead of 400.
                     ol.SetQtyEntered(snap.Qty);
                     ol.SetQtyOrdered(snap.QtyBase);
                     ol.SetPriceEntered(snap.Rate);
-                    ol.SetPriceActual(snap.QtyBase != 0 ? (snap.Rate * snap.Qty / snap.QtyBase) : snap.Rate);
+                    ol.SetPriceActual(snap.Rate);
                     if (snap.TaxId > 0) { ol.SetC_Tax_ID(snap.TaxId); }
                     ol.SetDatePromised(snap.DatePromised ?? newOrder.GetDatePromised());
                     if (!string.IsNullOrEmpty(snap.Description)) { ol.SetDescription(snap.Description); }
@@ -1443,7 +1490,8 @@ namespace VAS.Controllers
                     if (!ol.Save(trx))
                     {
                         trx.Rollback();
-                        return ConflictResult(ctx, GetSaveError(ctx, "VAS_289_LineNotSaved", "A Sales Order line could not be saved."), null);
+                        string lineSaveKey; string lineSaveError = GetSaveError(ctx, "VAS_289_LineNotSaved", "A Sales Order line could not be saved.", out lineSaveKey);
+                        return ConflictResult(ctx, lineSaveError, null, lineSaveKey);
                     }
                 }
 
@@ -1459,6 +1507,9 @@ namespace VAS.Controllers
                 // window's Complete button) on the committed draft; a failure leaves the order Drafted
                 // and the reason is reported back to the user.
                 string completeError = null;
+                // VAS163 2026-12-14: AD_Message key of completeError (data-msgkey on the client); null when the
+                // text comes from the document engine or an exception.
+                string completeErrorKey = null;
                 if (request.DocStatus == MOrder.DOCSTATUS_Completed)
                 {
                     try
@@ -1466,9 +1517,15 @@ namespace VAS.Controllers
                         int docActionProcessId = Util.GetValueOfInt(DB.ExecuteScalar(
                             @"SELECT c.AD_Process_ID FROM AD_Column c INNER JOIN AD_Table t ON ( t.AD_Table_ID = c.AD_Table_ID )
                                WHERE t.TableName = 'C_Order' AND c.ColumnName = 'DocAction' AND c.IsActive = 'Y'", null, null));
-                        completeError = docActionProcessId > 0
-                            ? VAdvantage.Process.DocumentEngine.CompleteOrReverse(ctx, "C_Order", newOrder.Get_Table_ID(), salesOrderId, docActionProcessId, MOrder.DOCACTION_Complete)
-                            : Msg.GetMsg(ctx, "DocNotCompleted");
+                        if (docActionProcessId > 0)
+                        {
+                            completeError = VAdvantage.Process.DocumentEngine.CompleteOrReverse(ctx, "C_Order", newOrder.Get_Table_ID(), salesOrderId, docActionProcessId, MOrder.DOCACTION_Complete);
+                        }
+                        else
+                        {
+                            completeErrorKey = "DocNotCompleted";
+                            completeError = Msg.GetMsg(ctx, completeErrorKey);
+                        }
                     }
                     catch (Exception cex)
                     {
@@ -1483,7 +1540,8 @@ namespace VAS.Controllers
                 if (request.DocStatus == MOrder.DOCSTATUS_Completed && string.IsNullOrEmpty(completeError)
                     && finalDocStatus != MOrder.DOCSTATUS_Completed)
                 {
-                    completeError = Msg.GetMsg(ctx, "DocNotCompleted");
+                    completeErrorKey = "DocNotCompleted";
+                    completeError = Msg.GetMsg(ctx, completeErrorKey);
                 }
 
                 return Json(JsonConvert.SerializeObject(new
@@ -1493,6 +1551,7 @@ namespace VAS.Controllers
                     SalesOrderNumber = documentNo,
                     DocStatus = finalDocStatus,
                     CompleteError = string.IsNullOrEmpty(completeError) ? null : completeError,
+                    CompleteErrorKey = string.IsNullOrEmpty(completeError) ? null : completeErrorKey,
                     BusinessPartnerName = request.BusinessPartnerName,
                     LineCount = request.Lines.Count,
                     OrderTotal = orderTotal
@@ -1502,26 +1561,37 @@ namespace VAS.Controllers
             {
                 if (trx != null) { trx.Rollback(); }
                 Log.Log(Level.SEVERE, "VAS_289_OpenSalesQuotationsWidget.CreateSalesOrder", ex);
-                return ConflictResult(ctx, Msg.GetMsg(ctx, "Error") ?? "Error", null);
+                return ConflictResult(ctx, Msg.GetMsg(ctx, "Error") ?? "Error", null, "Error");
             }
             finally
             {
                 if (trx != null) { trx.Close(); }
+                if (gateTaken) { System.Threading.Monitor.Exit(quotationGate); }
             }
         }
 
-        private string GetSaveError(Ctx ctx, string fallbackKey, string fallback)
+        /// <summary>
+        /// Save error text: the logged error, else the message of the logged error's value, else fallbackKey.
+        /// VAS163 2026-12-14: msgKey returns the AD_Message key the text belongs to (the logged error's value,
+        /// or fallbackKey) for the client's data-msgkey attribute.
+        /// </summary>
+        private string GetSaveError(Ctx ctx, string fallbackKey, string fallback, out string msgKey)
         {
             ValueNamePair pp = VLogger.RetrieveError();
+            msgKey = pp != null && !string.IsNullOrEmpty(pp.GetValue()) ? pp.GetValue() : fallbackKey;
             string error = pp != null ? pp.GetName() : "";
             if (string.IsNullOrEmpty(error)) { error = pp != null ? Msg.GetMsg(ctx, pp.GetValue()) : ""; }
-            if (string.IsNullOrEmpty(error)) { error = Msg.GetMsg(ctx, fallbackKey); }
+            if (string.IsNullOrEmpty(error)) { msgKey = fallbackKey; error = Msg.GetMsg(ctx, fallbackKey); }
             return string.IsNullOrEmpty(error) ? fallback : error;
         }
 
-        private JsonResult ConflictResult(Ctx ctx, string message, List<ConflictLine> conflicts)
+        /// <summary>
+        /// Error response. VAS163 2026-12-14: ErrorKey carries the AD_Message key of the text (null when the
+        /// text is not an AD_Message) for the client's data-msgkey attribute.
+        /// </summary>
+        private JsonResult ConflictResult(Ctx ctx, string message, List<ConflictLine> conflicts, string msgKey = null)
         {
-            string json = JsonConvert.SerializeObject(new { Error = message, Conflicts = conflicts });
+            string json = JsonConvert.SerializeObject(new { Error = message, ErrorKey = msgKey, Conflicts = conflicts });
             return Json(json, JsonRequestBehavior.AllowGet);
         }
 
@@ -1562,10 +1632,27 @@ namespace VAS.Controllers
             return (string.IsNullOrEmpty(text) || text == key) ? fallback : text;
         }
 
+        /// <summary>
+        /// VAS163 2026-11-20: Sr 219 text-only message (3-arg GetMsg, no tooltip appended); the English
+        /// fallback when the key is not defined (GetMsg echoes the key, bare or as "[KEY]").
+        /// </summary>
+        /// <param name="ctx">Context.</param>
+        /// <param name="key">AD_Message value.</param>
+        /// <param name="fallback">English text used when the key is missing.</param>
+        /// <returns>Message text or fallback.</returns>
+        private static string GetMsgTextOrDefault(Ctx ctx, string key, string fallback)
+        {
+            if (ctx == null) { return fallback; }
+            string text = Msg.GetMsg(ctx, key, true);
+            string trimmed = (text ?? string.Empty).Trim();
+            if (trimmed.Length == 0 || trimmed == key || trimmed == "[" + key + "]") { return fallback; }
+            return text;
+        }
+
         private JsonResult ErrorResult(Ctx ctx)
         {
             string message = Msg.GetMsg(ctx, "Error") ?? "Error";
-            string json = JsonConvert.SerializeObject(new { Error = message });
+            string json = JsonConvert.SerializeObject(new { Error = message, ErrorKey = "Error" });
             return Json(json, JsonRequestBehavior.AllowGet);
         }
 
@@ -1590,6 +1677,8 @@ namespace VAS.Controllers
             public string ValidTillDate { get; set; }
             public string DocStatus { get; set; }
             public string StatusLabel { get; set; }
+            /// <summary>AD_Message key of StatusLabel (data-msgkey on the client).</summary>
+            public string StatusMsgKey { get; set; }
             public string StatusChipClass { get; set; }
             public bool IsConvertible { get; set; }
         }
@@ -1611,6 +1700,8 @@ namespace VAS.Controllers
             public string ValidTillDate { get; set; }
             public string DocStatus { get; set; }
             public string StatusLabel { get; set; }
+            /// <summary>AD_Message key of StatusLabel (data-msgkey on the client).</summary>
+            public string StatusMsgKey { get; set; }
             public string StatusChipClass { get; set; }
             public int LineCount { get; set; }
             public decimal QuotedQty { get; set; }
@@ -1737,6 +1828,8 @@ namespace VAS.Controllers
             public int Id { get; set; }
             public string Code { get; set; }
             public string Symbol { get; set; }
+            /// <summary>VAS163 2026-11-12: C_Currency.StdPrecision for amount display.</summary>
+            public int Precision { get; set; }
         }
 
         private class CreateOrderRequest

@@ -625,9 +625,56 @@ namespace VAdvantage.Model
             }
         }
 
+        /// <summary>
+        /// Re-price the line from the given price list (used when the invoice header's price list
+        /// is changed while lines exist). Prices are looked up in the line's UOM and attribute set
+        /// instance on the invoice date. When the product has no price on that list, the line keeps
+        /// its current prices and nothing is changed.
+        /// </summary>
+        /// <param name="M_PriceList_ID">price list to price from</param>
+        /// <param name="C_BPartner_ID">business partner</param>
+        /// <returns>true when a price was found and set on the line</returns>
+        public bool SetPriceFromPriceList(int M_PriceList_ID, int C_BPartner_ID)
+        {
+            if (GetM_Product_ID() == 0 || IsDescription() || M_PriceList_ID == 0)
+                return false;
+            MProductPricing pp = new MProductPricing(GetAD_Client_ID(), GetAD_Org_ID(),
+                GetM_Product_ID(), C_BPartner_ID, GetQtyInvoiced(), _IsSOTrx);
+            pp.SetM_PriceList_ID(M_PriceList_ID);
+            pp.SetPriceDate(_DateInvoiced);
+            pp.SetM_AttributeSetInstance_ID(GetM_AttributeSetInstance_ID());
+            pp.SetC_UOM_ID(GetC_UOM_ID());
+            if (!pp.CalculatePrice())
+            {
+                log.Fine("No price on M_PriceList_ID=" + M_PriceList_ID + " for M_Product_ID=" + GetM_Product_ID() + " - price kept");
+                return false;
+            }
+            SetPriceActual(pp.GetPriceStd());
+            SetPriceList(pp.GetPriceList());
+            SetPriceLimit(pp.GetPriceLimit());
+            // price is already in the line UOM (see SetPrice)
+            SetPriceEntered(pp.GetPriceStd());
+            _priceSet = true;
+            return true;
+        }
+
+        /// <summary>
+        /// The invoice moved to a price list in another currency and the product has no price on it:
+        /// the old price means nothing in the new currency, so all prices become 0. Marked as priced so
+        /// BeforeSave does not look a price up again (SetPrice would fall back to the base price list).
+        /// </summary>
+        internal void SetPriceZeroNotOnPriceList()
+        {
+            SetPriceEntered(Env.ZERO);
+            SetPriceActual(Env.ZERO);
+            SetPriceList(Env.ZERO);
+            SetPriceLimit(Env.ZERO);
+            _priceSet = true;
+        }
+
         /**
          * 	Set Price Entered/Actual.
-         * 	Use this Method if the Line UOM is the Product UOM 
+         * 	Use this Method if the Line UOM is the Product UOM
          *	@param PriceActual price
          */
         public void SetPrice(Decimal priceActual)
@@ -4453,6 +4500,20 @@ namespace VAdvantage.Model
                     !(!String.IsNullOrEmpty(inv.GetConditionalFlag()) &&
                     (inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_Reversal) || inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_PrepareIt))))
                 {
+                    // Old tax is a SUMMARY tax (e.g. GST 5 % = SGST 2.5 % + CGST 2.5 %): its amounts live on the
+                    // child-tax rows only (CalculateChildTax deletes the summary row), so MInvoiceTax.Get(old) finds
+                    // nothing and recalculated the CURRENT tax instead - the child rows kept the old amounts and the
+                    // invoice total stayed too high (line changed from GST 5 % to 0 %: 3,000 + 50). Recalculate the
+                    // child rows from the lines that still carry the old summary tax.
+                    int oldTaxId = Util.GetValueOfInt(Get_ValueOld("C_Tax_ID"));
+                    MTax oldTaxRate = oldTaxId > 0 ? MTax.Get(GetCtx(), oldTaxId) : null;
+                    if (oldTaxRate != null && oldTaxRate.IsSummary())
+                    {
+                        if (!RecalculateOldSummaryTax(inv, oldTaxRate))
+                            return false;
+                    }
+                    else
+                    {
                     //	Recalculate Tax for old Tax
                     MInvoiceTax tax = MInvoiceTax.Get(this, GetPrecision(),
                         true, Get_TrxName());	//	old Tax
@@ -4463,16 +4524,17 @@ namespace VAdvantage.Model
                         if (!tax.Save(Get_TrxName()))
                             return true;
                     }
+                    }
 
                     // if Surcharge Tax is selected then calculate Tax for this Surcharge Tax.
                     if (Get_ColumnIndex("SurchargeAmt") > 0)
                     {
-                        tax = MInvoiceTax.GetSurcharge(this, GetPrecision(), true, Get_TrxName());  //	old Tax
-                        if (tax != null)
+                        MInvoiceTax surTax = MInvoiceTax.GetSurcharge(this, GetPrecision(), true, Get_TrxName());  //	old Tax
+                        if (surTax != null)
                         {
-                            if (!tax.CalculateSurchargeFromLines())
+                            if (!surTax.CalculateSurchargeFromLines())
                                 return false;
-                            if (!tax.Save(Get_TrxName()))
+                            if (!surTax.Save(Get_TrxName()))
                                 return false;
                         }
                     }
@@ -4509,7 +4571,7 @@ namespace VAdvantage.Model
 
                 // when purchase order having setting as "Hold payment" then need to set "Hold payment" on Invoice header also.
                 // calling - when IsHoldPayment column exist, Purchase side record, not in processing (like prepareit, completeit..) , not a hold payment Invoice
-                if (!((!String.IsNullOrEmpty(inv.GetConditionalFlag()) && inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_Reversal))
+                if (!inv.IsBulkLineUpdate && !((!String.IsNullOrEmpty(inv.GetConditionalFlag()) && inv.GetConditionalFlag().Equals(MInvoice.CONDITIONALFLAG_Reversal))
                     || IsReversal()) && inv.Get_ColumnIndex("IsHoldPayment") > 0 && !inv.IsSOTrx() && !inv.IsProcessing() && !inv.IsHoldPayment())
                 {
                     if (!UpdateHoldPayment())
@@ -4533,6 +4595,12 @@ namespace VAdvantage.Model
             catch (Exception ex)
             {
                 // MessageBox.Show("MInvoiceLine--AfterSave");
+            }
+
+            // The header is re-pricing all its lines: it recalculates the invoice tax and totals once at the end
+            if (inv != null && inv.IsBulkLineUpdate)
+            {
+                return true;
             }
 
             if (!(!String.IsNullOrEmpty(inv.GetConditionalFlag()) &&
@@ -4896,7 +4964,7 @@ namespace VAdvantage.Model
          *	Update Tax & Header
          *	@return true if header updated with tax
          */
-        private bool UpdateHeaderTax(MInvoice invoice)
+        internal bool UpdateHeaderTax(MInvoice invoice)
         {
             try
             {
@@ -5031,14 +5099,32 @@ namespace VAdvantage.Model
         /// Update Invoice as Hold Payment or not based on order selected on respective Invoice
         /// </summary>
         /// <returns>True, In case when record updated successfully or when no record found as Hold payment Order</returns>
+        /// <summary>
+        /// Hold payment flag on the invoice header from the order lines of this invoice - run once by
+        /// MInvoice.FinishBulkLineUpdate after a bulk line save (the per-line save skips it then).
+        /// </summary>
+        /// <returns>false when the header could not be updated</returns>
+        internal bool UpdateHoldPaymentForInvoice()
+        {
+            if (!UpdateHoldPayment())
+            {
+                log.SaveWarning("", Msg.GetMsg(GetCtx(), "VIS_HoldPaymentNotUpdated"));
+                return false;
+            }
+            return true;
+        }
+
         private bool UpdateHoldPayment()
         {
             String sql = @"SELECT DISTINCT COALESCE(SUM(
                           CASE WHEN IsHoldPayment!= 'N' THEN 1 ELSE 0 END) , 0) AS IsHoldPayment
                         FROM C_InvoiceLine INNER JOIN C_OrderLine ON C_InvoiceLine.C_OrderLine_ID=C_OrderLine.C_OrderLine_ID
                         INNER JOIN C_Order ON C_OrderLine.C_Order_ID = C_Order.C_Order_ID
-                        WHERE C_InvoiceLine.C_Invoice_ID =  " + GetC_Invoice_ID();
-            int no = DataBase.DB.GetSQLValue(Get_Trx(), sql);
+                        WHERE C_InvoiceLine.C_Invoice_ID = @param1";
+            // bind the invoice: passing null here picked the string overload, which sent an untyped null
+            // @param1 - PostgreSQL (Npgsql) rejects that, the query failed and returned -1, so the hold
+            // payment of the order was never copied to the invoice
+            int no = DataBase.DB.GetSQLValue(Get_Trx(), sql, GetC_Invoice_ID());
             if (no > 0)
             {
                 no = DB.ExecuteQuery("UPDATE C_Invoice SET IsHoldPayment = 'Y' WHERE C_Invoice_ID = " + GetC_Invoice_ID(), null, Get_Trx());
@@ -5238,6 +5324,78 @@ namespace VAdvantage.Model
             if (!iTax.Delete(true, Get_TrxName()))
                 return false;
 
+            return true;
+        }
+
+        /// <summary>
+        /// Recalculate the child-tax rows (C_InvoiceTax) of a summary tax that this line no longer uses (its
+        /// C_Tax_ID changed away from the summary tax). The base is taken from the invoice lines that still carry
+        /// the summary tax (0 when none is left), and each child row gets the same base and its own tax - the way
+        /// CalculateChildTax builds them for the current tax. No summary-level row is saved.
+        /// </summary>
+        /// <param name="invoice">invoice header</param>
+        /// <param name="summaryTax">the old summary tax</param>
+        /// <returns>true when all child rows were saved</returns>
+        private bool RecalculateOldSummaryTax(MInvoice invoice, MTax summaryTax)
+        {
+            // Transient summary-level tax line, only to total the remaining lines; never saved.
+            MInvoiceTax sumTax = new MInvoiceTax(GetCtx(), 0, Get_TrxName());
+            sumTax.SetClientOrg(this);
+            sumTax.SetC_Invoice_ID(GetC_Invoice_ID());
+            sumTax.SetC_Tax_ID(summaryTax.GetC_Tax_ID());
+            sumTax.SetPrecision(GetPrecision());
+            // Tax-included from the header price list, as MInvoiceTax.Get does
+            bool isTaxIncluded = Util.GetValueOfString(DB.ExecuteScalar("SELECT IsTaxIncluded FROM M_PriceList WHERE M_PriceList_ID = "
+                + invoice.GetM_PriceList_ID(), null, Get_TrxName())) == "Y";
+            sumTax.SetIsTaxIncluded(isTaxIncluded);
+            if (!sumTax.CalculateTaxFromLines(null))
+                return false;
+
+            MTax[] cTaxes = summaryTax.GetChildTaxes(false);
+            for (int j = 0; j < cTaxes.Length; j++)
+            {
+                MTax cTax = cTaxes[j];
+                MInvoiceTax childTax = null;
+                String sql = "SELECT * FROM C_InvoiceTax WHERE C_Invoice_ID=" + GetC_Invoice_ID() + " AND C_Tax_ID=" + cTax.GetC_Tax_ID();
+                try
+                {
+                    DataSet ds = DataBase.DB.ExecuteDataset(sql, null, Get_TrxName());
+                    if (ds != null && ds.Tables.Count > 0)
+                    {
+                        foreach (DataRow dr in ds.Tables[0].Rows)
+                        {
+                            childTax = new MInvoiceTax(GetCtx(), dr, Get_TrxName());
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    _log.Log(Level.SEVERE, sql, e);
+                }
+                // No row for this child -> nothing left over to correct
+                if (childTax == null)
+                    continue;
+
+                Decimal taxAmt = cTax.CalculateTax(sumTax.GetTaxBaseAmt(), false, GetPrecision());
+                childTax.Set_TrxName(Get_TrxName());
+                childTax.SetPrecision(GetPrecision());
+                childTax.SetIsTaxIncluded(isTaxIncluded);
+                childTax.SetTaxBaseAmt(sumTax.GetTaxBaseAmt());
+                childTax.SetTaxAmt(taxAmt);
+                if (childTax.Get_ColumnIndex("TaxBaseCurrencyAmt") > 0)
+                {
+                    decimal? baseTaxAmt = taxAmt;
+                    int primaryAcctSchemaCurrency = GetCtx().GetContextAsInt("$C_Currency_ID");
+                    if (invoice.GetC_Currency_ID() != primaryAcctSchemaCurrency)
+                    {
+                        baseTaxAmt = MConversionRate.Convert(GetCtx(), taxAmt, primaryAcctSchemaCurrency, invoice.GetC_Currency_ID(),
+                            invoice.GetDateAcct(), invoice.GetC_ConversionType_ID(), GetAD_Client_ID(), GetAD_Org_ID());
+                    }
+                    childTax.Set_Value("TaxBaseCurrencyAmt", baseTaxAmt);
+                }
+                if (!childTax.Save(Get_TrxName()))
+                    return false;
+            }
             return true;
         }
 

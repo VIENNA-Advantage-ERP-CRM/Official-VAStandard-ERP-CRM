@@ -245,7 +245,7 @@ namespace ModelLibrary.Process
                 {
                     ol = new MOrderLine(order);
                     ol.SetLine(lines[i].GetLine());
-                    ol.SetDescription(lines[i].GetDescription());
+                    ol.SetDescription(GetLineDescription(lines[i]));
                     if (lines[i].GetC_Charge_ID() > 0)
                     {
                         ol.SetC_Charge_ID(lines[i].GetC_Charge_ID());
@@ -323,6 +323,28 @@ namespace ModelLibrary.Process
             else
                 msg = Msg.GetMsg(GetCtx(), "NoLines");
             return msg;
+        }
+
+        /// <summary>
+        /// Description for the quotation line: the opportunity line's own Description; when that is empty, the
+        /// Description of its product (M_Product). A charge line keeps its own (possibly empty) Description.
+        /// Cut to 255 characters, the length of C_OrderLine.Description (M_Product.Description holds 500).
+        /// </summary>
+        /// <param name="oppLine">Opportunity line</param>
+        /// <returns>Description for the quotation line, null when there is none</returns>
+        private string GetLineDescription(MVASOppLines oppLine)
+        {
+            string description = oppLine.GetDescription();
+            if (string.IsNullOrWhiteSpace(description) && oppLine.GetC_Charge_ID() == 0 && oppLine.GetM_Product_ID() > 0)
+            {
+                MProduct product = MProduct.Get(GetCtx(), oppLine.GetM_Product_ID());
+                description = product != null ? product.GetDescription() : null;
+            }
+            if (string.IsNullOrWhiteSpace(description))
+            {
+                return null;
+            }
+            return description.Length > 255 ? description.Substring(0, 255) : description;
         }
     }
 }

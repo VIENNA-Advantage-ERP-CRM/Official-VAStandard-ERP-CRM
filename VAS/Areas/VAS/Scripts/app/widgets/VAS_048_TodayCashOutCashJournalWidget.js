@@ -81,6 +81,7 @@
         var totalAmount = 0;
         var dialogPrecision = 2;
         var dialogCurrencyLabel = '';
+        var dialogCurrencyISO = '';
         var rowsLoading = false;
         var eventNamespace = '';
 
@@ -114,18 +115,21 @@
         }
 
         /*
-         * KPI hero value — compact, locale-aware magnitude via
-         * VIS.Util.formatCompactAmount (K/L/Cr or M/B tiers by base currency).
-         * The formatter returns a non-negative magnitude, so we compose the
-         * final string ourselves: sign, then currency, then magnitude — a
-         * negative renders as e.g. -$200.56 (leading minus, before the symbol).
+         * KPI hero value — compact amount (K/L/Cr or M/B tiers by base currency)
+         * composed by VAS.formatAmountByBrowser: the browser culture places the
+         * minus and the currency sign; falls back to sign + currency + magnitude.
          */
         function renderCurrencyAmount($target, value, currencySymbol, currencyISO, precision) {
             var numericValue = Number(value) || 0;
-            var sign = numericValue < 0 ? '-' : '';
             var currency = getCurrencyLabel(currencySymbol, currencyISO);
-            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
 
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                $target.text(VAS.formatAmountByBrowser(numericValue, currencyISO, getPrecision(precision), { compact: true, symbol: currency }));
+                return;
+            }
+
+            var sign = numericValue < 0 ? '-' : '';
+            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
             $target.text(sign + currency + magnitude);
         }
 
@@ -164,7 +168,14 @@
             });
         }
 
-        function formatDialogAmountWithCurrency(value, precision, currencyLabel) {
+        /* Full amount (dialog rows + their hover): browser culture places sign and currency via VAS.formatAmountByBrowser. */
+        function formatDialogAmountWithCurrency(value, precision, currencyLabel, currencyISO) {
+            if (currencyISO && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(safeNumber(value), currencyISO, getPrecision(precision), { symbol: currencyLabel });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+
             var amount = formatDialogAmount(value, precision);
             return currencyLabel ? currencyLabel + amount : amount;
         }
@@ -193,9 +204,9 @@
             }
         }
 
-        function renderDialogMessage(message) {
+        function renderDialogMessage(message, msgKey) {
             $dialogTbody.html(
-                '<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7">' +
+                '<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7"' + (msgKey ? ' data-msgkey="' + escapeHtml(msgKey) + '"' : '') + '>' +
                 escapeHtml(message) +
                 '</td></tr>'
             );
@@ -205,7 +216,7 @@
             $dialogTbody.empty();
 
             if (!rows || rows.length === 0) {
-                renderDialogMessage(lbl('VAS_048_NoData', 'No data'));
+                renderDialogMessage(lbl('VAS_048_NoData', 'No data'), 'VAS_048_NoData');
                 return;
             }
 
@@ -216,7 +227,7 @@
                 var charge = row.chargeName || '-';
                 var cashBook = row.cashBookName || '-';
                 var description = row.description || '-';
-                var amountWithCurrency = formatDialogAmountWithCurrency(row.amount, row.stdPrecision, dialogCurrencyLabel);
+                var amountWithCurrency = formatDialogAmountWithCurrency(row.amount, row.stdPrecision, dialogCurrencyLabel, dialogCurrencyISO);
 
                 $dialogTbody.append(
                     '<tr>' +
@@ -236,18 +247,19 @@
             var from = totalRecords > 0 ? ((pageNo - 1) * pageSize) + 1 : 0;
             var to = Math.min(pageNo * pageSize, totalRecords);
 
+            var disbKey = totalRecords === 1 ? 'VAS_048_Disbursement' : 'VAS_048_Disbursements';
             if ($pagerHelper) {
                 $pagerHelper.text(totalRecords > 0
                     ? lbl('VAS_048_Showing', 'Showing') + ' ' + from + '\u2013' + to + ' ' +
                         lbl('VAS_048_Of', 'of') + ' ' + totalRecords + ' ' +
                         lbl(totalRecords === 1 ? 'VAS_048_Disbursement' : 'VAS_048_Disbursements', totalRecords === 1 ? 'disbursement' : 'disbursements')
-                    : '');
+                    : '').attr('data-msgkey', totalRecords > 0 ? 'VAS_048_Showing, VAS_048_Of, ' + disbKey : null);
             }
 
             if ($pagerText) {
                 $pagerText.text(totalPages > 0
                     ? pageNo + ' ' + lbl('VAS_048_Of', 'of') + ' ' + totalPages
-                    : '');
+                    : '').attr('data-msgkey', totalPages > 0 ? 'VAS_048_Of' : null);
             }
 
             $pagerPrev.prop('disabled', rowsLoading || pageNo <= 1);
@@ -334,17 +346,17 @@
                 data: { pageNo: pageNo, pageSize: pageSize },
                 success: function (data) {
                     if (!data || typeof data !== 'object') {
-                        renderDialogMessage(lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                        renderDialogMessage(lbl('VAS_048_LoadError', 'Unable to load cash out'), 'VAS_048_LoadError');
                         return;
                     }
 
                     if (data.error === 'VAS_048_SessionExpired') {
-                        renderDialogMessage(lbl('VAS_048_SessionExpired', 'Session Expired'));
+                        renderDialogMessage(lbl('VAS_048_SessionExpired', 'Session Expired'), 'VAS_048_SessionExpired');
                         return;
                     }
 
                     if (data.success === false || data.error) {
-                        renderDialogMessage(data.error || lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                        renderDialogMessage(data.error || lbl('VAS_048_LoadError', 'Unable to load cash out'), data.error ? null : 'VAS_048_LoadError');
                         return;
                     }
 
@@ -356,7 +368,7 @@
                     renderDialogRows(data.rows || []);
                 },
                 error: function () {
-                    renderDialogMessage(lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                    renderDialogMessage(lbl('VAS_048_LoadError', 'Unable to load cash out'), 'VAS_048_LoadError');
                 },
                 complete: function () {
                     rowsLoading = false;
@@ -398,23 +410,23 @@
                 '<div class="VAS-047-cash-in-dialog-card">' +
                 '<div class="VAS-047-cash-in-dialog-header">' +
                 '<div class="VAS-047-cash-in-dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2V2l-2 2-2-2-2 2-2-2-2 2-2-2-2 2-2-2Z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg></div>' +
-                '<div class="VAS-047-cash-in-dialog-title-group"><div class="VAS-047-cash-in-dialog-title" id="' + titleId + '">' + escapeHtml(lbl('VAS_048_DialogTitle', "Today's Cash Disbursements")) + '</div><div class="VAS-047-cash-in-dialog-subtitle">' + escapeHtml(lbl('VAS_048_DialogSubtitle', 'Disbursements completed today')) + '</div></div>' +
-                '<button type="button" class="VAS-047-cash-in-dialog-close" aria-label="' + escapeHtml(lbl('VAS_048_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
+                '<div class="VAS-047-cash-in-dialog-title-group"><div class="VAS-047-cash-in-dialog-title" id="' + titleId + '" data-msgkey="VAS_048_DialogTitle">' + escapeHtml(lbl('VAS_048_DialogTitle', "Today's Cash Disbursements")) + '</div><div class="VAS-047-cash-in-dialog-subtitle" data-msgkey="VAS_048_DialogSubtitle">' + escapeHtml(lbl('VAS_048_DialogSubtitle', 'Disbursements completed today')) + '</div></div>' +
+                '<button type="button" class="VAS-047-cash-in-dialog-close" data-msgkey="VAS_048_Close" aria-label="' + escapeHtml(lbl('VAS_048_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
                 '</div>' +
                 '<div class="VAS-047-cash-in-dialog-body"><div class="VAS-047-cash-in-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="VAS-047-cash-in-dialog-table"><thead><tr>' +
-                '<th class="VAS-047-cash-in-th-document" style="text-align:left">' + escapeHtml(lbl('VAS_048_DocumentNo', 'Document No.')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-date" style="text-align:left">' + escapeHtml(lbl('VAS_048_Date', 'Date')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-type" style="text-align:left">' + escapeHtml(lbl('VAS_048_CashType', 'Cash Type')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-charge" style="text-align:left">' + escapeHtml(lbl('VAS_048_Charge', 'Charge')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-book" style="text-align:left">' + escapeHtml(lbl('VAS_048_CashBook', 'Cash Book')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-amount" style="text-align:right">' + escapeHtml(lbl('VAS_048_Amount', 'Amount')) + '</th>' +
-                '<th class="VAS-047-cash-in-th-description" style="text-align:left">' + escapeHtml(lbl('VAS_048_DialogDescription', 'Description')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-document" style="text-align:left" data-msgkey="VAS_048_DocumentNo">' + escapeHtml(lbl('VAS_048_DocumentNo', 'Document No.')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-date" style="text-align:left" data-msgkey="VAS_048_Date">' + escapeHtml(lbl('VAS_048_Date', 'Date')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-type" style="text-align:left" data-msgkey="VAS_048_CashType">' + escapeHtml(lbl('VAS_048_CashType', 'Cash Type')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-charge" style="text-align:left" data-msgkey="VAS_048_Charge">' + escapeHtml(lbl('VAS_048_Charge', 'Charge')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-book" style="text-align:left" data-msgkey="VAS_048_CashBook">' + escapeHtml(lbl('VAS_048_CashBook', 'Cash Book')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-amount" style="text-align:right" data-msgkey="VAS_048_Amount">' + escapeHtml(lbl('VAS_048_Amount', 'Amount')) + '</th>' +
+                '<th class="VAS-047-cash-in-th-description" style="text-align:left" data-msgkey="VAS_048_DialogDescription">' + escapeHtml(lbl('VAS_048_DialogDescription', 'Description')) + '</th>' +
                 '</tr></thead><tbody class="VAS-047-cash-in-dialog-tbody"></tbody></table></div>' +
                 '<div class="VAS-047-cash-in-dialog-footer"><span class="VAS-047-cash-in-pager-helper"></span><div class="VAS-047-cash-in-dialog-actions"><div class="VAS-047-cash-in-pager">' +
-                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" aria-label="' + escapeHtml(lbl('VAS_048_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>' +
+                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" data-msgkey="VAS_048_Previous" aria-label="' + escapeHtml(lbl('VAS_048_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>' +
                 '<span class="VAS-047-cash-in-pager-text"></span>' +
-                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" aria-label="' + escapeHtml(lbl('VAS_048_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>' +
+                '<button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" data-msgkey="VAS_048_Next" aria-label="' + escapeHtml(lbl('VAS_048_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>' +
                 '</div></div></div>' +
                 '</div></div>'
             );
@@ -451,6 +463,7 @@
                 'class': 'VAS_today-cash-out-cash-journal-card',
                 'role': 'button',
                 'tabindex': '0',
+                'data-msgkey': 'VAS_048_DialogTitle',
                 'aria-label': lbl('VAS_048_DialogTitle', "Today's Cash Disbursements")
             });
 
@@ -473,6 +486,7 @@
             var $title = $('<span>', {
                 'class': 'VAS_today-cash-out-cash-journal-label',
                 'id': 'VAS_048_today-cash-out-title-' + widgetId,
+                'data-msgkey': 'VAS_048_CashOut',
                 'text': lbl('VAS_048_CashOut', 'Cash out'),
                 'title': lbl('VAS_048_CashOut', 'Cash out')
             });
@@ -480,6 +494,7 @@
             var $date = $('<span>', {
                 'class': 'VAS_today-cash-out-cash-journal-date',
                 'id': 'VAS_048_today-cash-out-date-' + widgetId,
+                'data-msgkey': 'VAS_048_DialogSubtitle',
                 'text': lbl('VAS_048_DialogSubtitle', 'Disbursements completed today'),
                 'title': lbl('VAS_048_DialogSubtitle', 'Disbursements completed today')
             });
@@ -514,6 +529,7 @@
             var $description = $('<span>', {
                 'class': 'VAS_today-cash-out-cash-journal-description',
                 'id': 'VAS_048_today-cash-out-description-' + widgetId,
+                'data-msgkey': 'VAS_048_VsSevenDayAvg, VAS_048_Disbursements',
                 'text': lbl('VAS_048_VsSevenDayAvg', 'vs 7-day avg') + ' · 0 ' + lbl('VAS_048_Disbursements', 'disbursements')
             });
 
@@ -547,13 +563,14 @@
             });
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
 
             $root.find('#VAS_048_today-cash-out-state-' + $self.AD_UserHomeWidgetID)
                 .text(message || '')
+                .attr('data-msgkey', msgKey || null)
                 .addClass('is-visible');
 
             $root.find('#VAS_048_today-cash-out-value-' + $self.AD_UserHomeWidgetID)
@@ -565,7 +582,8 @@
 
             $root.find('#VAS_048_today-cash-out-description-' + $self.AD_UserHomeWidgetID)
                 .text('')
-                .attr('title', '');
+                .attr('title', '')
+                .attr('data-msgkey', null);
 
             $root.find('.VAS_today-cash-out-cash-journal-footer').hide();
         }
@@ -581,15 +599,16 @@
             var deltaPercent = safeNumber(data.deltaPercent);
             var disbursementCount = safeNumber(data.disbursementCount);
             dialogCurrencyLabel = getCurrencyLabel(data.currencySymbol, data.currencyISO);
+            dialogCurrencyISO = data.currencyISO || '';
             var footerText = lbl('VAS_048_VsSevenDayAvg', 'vs 7-day avg') + ' · ' + disbursementCount.toLocaleString(window.navigator.language) + ' ' + lbl('VAS_048_Disbursements', 'disbursements');
 
-            $root.find('#VAS_048_today-cash-out-state-' + widgetId).removeClass('is-visible').text('');
-            $root.find('#VAS_048_today-cash-out-title-' + widgetId).text(title).attr('title', title);
+            $root.find('#VAS_048_today-cash-out-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
+            $root.find('#VAS_048_today-cash-out-title-' + widgetId).text(title).attr('title', title).attr('data-msgkey', data.title ? null : 'VAS_048_CashOut');
             renderCurrencyAmount($root.find('#VAS_048_today-cash-out-value-' + widgetId), amount, data.currencySymbol, data.currencyISO, data.stdPrecision);
             $root.find('#VAS_048_today-cash-out-value-' + widgetId).show();
             $root.find('.VAS_today-cash-out-cash-journal-footer').show();
             $root.find('#VAS_048_today-cash-out-delta-text-' + widgetId).text(formatPercent(deltaPercent));
-            $root.find('#VAS_048_today-cash-out-description-' + widgetId).text(footerText).attr('title', footerText);
+            $root.find('#VAS_048_today-cash-out-description-' + widgetId).text(footerText).attr('title', footerText).attr('data-msgkey', 'VAS_048_VsSevenDayAvg, VAS_048_Disbursements');
 
             var $delta = $root.find('#VAS_048_today-cash-out-delta-' + widgetId);
             $delta.removeClass('VAS_today-cash-out-cash-journal-delta-up VAS_today-cash-out-cash-journal-delta-down');
@@ -623,22 +642,22 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                        setState(lbl('VAS_048_LoadError', 'Unable to load cash out'), 'VAS_048_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_048_SessionExpired') {
-                        setState(lbl('VAS_048_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_048_SessionExpired', 'Session Expired'), 'VAS_048_SessionExpired');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                        setState(response.error || lbl('VAS_048_LoadError', 'Unable to load cash out'), response.error ? null : 'VAS_048_LoadError');
                         return;
                     }
 
                     if (response.hasData === false) {
-                        setState(lbl('VAS_048_NoData', 'No data'));
+                        setState(lbl('VAS_048_NoData', 'No data'), 'VAS_048_NoData');
                         return;
                     }
 
@@ -646,7 +665,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_048_LoadError', 'Unable to load cash out'));
+                        setState(lbl('VAS_048_LoadError', 'Unable to load cash out'), 'VAS_048_LoadError');
                     }
                 },
                 complete: function () {

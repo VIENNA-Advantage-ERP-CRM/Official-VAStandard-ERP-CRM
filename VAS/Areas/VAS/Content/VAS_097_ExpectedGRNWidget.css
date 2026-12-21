@@ -101,28 +101,31 @@
 
 /* document list (design .dl) - flat rows separated by dividers */
 .vas-egrn-rows {
+    /* VAS163 2026-11-13: rows 558/599 - row text uses the same anchor as Receipt Queue / Receipt Aging /
+       QA Holds cards (.vas-rq-card etc.) so the em sizes below give the same px (13.5 / 12.4 at 1440). */
+    font-size: clamp(16px, calc(var(--dash-inline-size, 100vw) * .0125), 32px);
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden; /* VAS163 2026-12-02: Sr GRN a row that does not fit is clipped whole, never drawn over the footer */
 }
 
 .vas-egrn-row {
-    /* The card always renders exactly CARD_ROWS (4) rows, so each row takes an equal share of the
-       list height. That makes the 4 lines fill the card at any size instead of clustering at the
-       top, and every child inside the row is sized in em off the card anchor, so the whole line -
-       text, chips, numbers, padding - shrinks and grows together with the widget. */
-    flex: 1 1 0;
-    /* QA sheet GRN #17 / Pending GRN #49: with only 1-2 records the rows keep their normal height
-       and stack from the top instead of stretching over (and centring in) the whole list. */
-    max-height: 25%;
-    min-height: 2.6em;
+    /* VAS163 2026-12-02: Sr GRN (Pending GRN / Expected GRN) rows overlapped: a fixed 4 rows shared the list
+       height (flex 1 1 0, max-height 25%, min-height 2.6em), so on a short tile each row got less height than
+       its three text lines and the text ran into the next row. Each row now keeps its natural height (all
+       three lines) and the widget JS (VAS_093 / VAS_097 measurePageSize) pages by the number of whole rows
+       that fit the list height, recomputed on resize. Rows stack from the top (QA sheet GRN #17 / #49). */
+    flex: 0 0 auto;
+    line-height: 1.25;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: .55em;
     width: 100%;
     text-align: left;
-    padding: .2em .3em;
+    padding: .35em .3em; /* VAS163 2026-12-02: Sr GRN was .2em - a little air between the rows */
     border: 0;
     border-bottom: 1px solid #EDF2F6;
     border-radius: 8px;
@@ -175,7 +178,7 @@
 }
 
 .vas-egrn-no {
-    font-size: .64em;
+    font-size: .75em; /* VAS163 2026-11-13: rows 558/599 was .64em (= .vas-rq-cell .75em) */
     font-weight: 700;
     color: #102C3F;
     overflow: hidden;
@@ -186,7 +189,7 @@
 /* line count - plain bold dark text (design .dl-qty), no badge/circle */
 .vas-egrn-qty {
     flex: 0 0 auto;
-    font-size: .64em;
+    font-size: .75em; /* VAS163 2026-11-13: rows 558/599 was .64em */
     font-weight: 700;
     color: #102C3F;
 }
@@ -200,7 +203,7 @@
 }
 
 .vas-egrn-party {
-    font-size: .58em;
+    font-size: .6875em; /* VAS163 2026-11-13: rows 558/599 was .58em (= Receipt Queue secondary text) */
     color: #5F7283;
     flex: 1 1 auto;
     min-width: 0;
@@ -217,7 +220,7 @@
 }
 
 .vas-egrn-addr {
-    font-size: .54em;
+    font-size: .6875em; /* VAS163 2026-11-13: rows 558/599 was .54em */
     color: #748494;
     flex: 1 1 auto;
     min-width: 0;
@@ -227,14 +230,14 @@
 }
 
 .vas-egrn-wh {
-    font-size: .54em;
+    font-size: .6875em; /* VAS163 2026-11-13: rows 558/599 was .54em */
     color: #748494;
     flex: 0 0 auto;
     white-space: nowrap;
 }
 
 .vas-egrn-val {
-    font-size: .58em;
+    font-size: .6875em; /* VAS163 2026-11-13: rows 558/599 was .58em */
     font-weight: 700;
     color: #0083DA;
     flex: 0 0 auto;

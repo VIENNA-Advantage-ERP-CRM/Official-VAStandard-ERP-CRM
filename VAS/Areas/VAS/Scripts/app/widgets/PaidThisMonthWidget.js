@@ -58,6 +58,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -89,16 +93,25 @@
             });
         }
 
-        /* Build metric markup with the base-currency symbol placed *before* the
-           amount; the minus sign (if any) precedes the symbol (e.g. -$1.2M). The
-           compact magnitude (Indian vs international numbering by base currency,
-           kept to the currency precision) comes from VIS.Util.formatCompactAmount. */
+        /* Build compact metric markup with the currency sign in a styled span; the
+           browser culture places the sign and the minus (VAS.formatAmountByBrowser,
+           20-Nov-2026), e.g. en-US -$1.2M, de-DE -1,2M $. */
         function formatMetric(value, symbol, isoCode, precision) {
             value = Number(value || 0);
-            var sign = value < 0 ? '-' : '';
-            var absStr = VIS.Util.formatCompactAmount(value, isoCode, precision);
-            var symHtml = symbol ? '<span class="vas-ptm-cur">' + symbol + '</span>' : '';
-            return sign + symHtml + absStr;
+            /* Guarded call; the sign is HTML-escaped; fallback: minus + symbol span + compact digits. */
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(value, isoCode, precision, {
+                        compact: true,
+                        symbol: symbol,
+                        symbolWrap: function (s) { return '<span class="vas-ptm-cur">' + $('<div>').text(s).html() + '</span>'; }
+                    });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+            var digits = (VIS.Util && typeof VIS.Util.formatCompactAmount === 'function')
+                ? VIS.Util.formatCompactAmount(value, isoCode, precision)
+                : Math.abs(value).toLocaleString(window.navigator.language);
+            return (value < 0 ? '-' : '') + '<span class="vas-ptm-cur">' + $('<div>').text(symbol || '').html() + '</span>' + digits;
         }
 
         /* ── Render metric values ── */
@@ -113,7 +126,9 @@
                 var countStr = count > 0
                     ? lbl("VAS_058_ReceivedFrom", 'Received from') + ' ' + count + ' ' + customerLabel + ' ' + lbl("VAS_058_SoFarThisMonth", 'so far this month.')
                     : lbl("VAS_058_NoPaymentsThisMonth", 'No payments received this month.');
-                $whyText.text(countStr);
+                $whyText.text(countStr).attr("data-msgkey", count > 0
+                    ? msgKeys("VAS_058_ReceivedFrom", count !== 1 ? "VAS_058_Customers" : "VAS_058_Customer", "VAS_058_SoFarThisMonth")
+                    : "VAS_058_NoPaymentsThisMonth");
             }
         }
 
@@ -140,8 +155,8 @@
                 '</div>' +
 
                 '<div>' +
-                '<div class="vas-ptm-title">' + lbl("VAS_058_PaidThisMonth", 'Paid This Month') + '</div>' +
-                '<div class="vas-ptm-subtitle">' + lbl("VAS_058_CashReceived", 'Amount Received') + '</div>' +
+                '<div class="vas-ptm-title"' + mk("VAS_058_PaidThisMonth") + '>' + lbl("VAS_058_PaidThisMonth", 'Paid This Month') + '</div>' +
+                '<div class="vas-ptm-subtitle"' + mk("VAS_058_CashReceived") + '>' + lbl("VAS_058_CashReceived", 'Amount Received') + '</div>' +
                 '</div>' +
                 '</div>'
             );

@@ -89,19 +89,22 @@
         }
 
         /*
-         * KPI hero value — compact, locale-aware magnitude via
-         * VIS.Util.formatCompactAmount (K/L/Cr or M/B tiers by base currency).
-         * The formatter returns a non-negative magnitude, so we compose the
-         * final string ourselves: sign, then currency, then magnitude. The net
-         * value is signed, so getSignPrefix carries the meaningful +/− marker —
-         * a negative net renders as e.g. -$200.56 (sign before the currency).
+         * KPI hero value — compact amount (K/L/Cr or M/B tiers by base currency)
+         * composed by VAS.formatAmountByBrowser with the +/− markers of
+         * getSignPrefix; the browser culture places the sign and the currency.
+         * Falls back to sign + currency + magnitude.
          */
         function formatSignedAmount(value, currencySymbol, currencyISO, precision) {
             var numericValue = safeNumber(value);
-            var sign = getSignPrefix(numericValue);
             var currency = getCurrencyLabel(currencySymbol, currencyISO);
-            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
 
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                return VAS.formatAmountByBrowser(numericValue, currencyISO, getPrecision(precision),
+                    { compact: true, symbol: currency, minusSign: '−', positiveSign: '+' });
+            }
+
+            var sign = getSignPrefix(numericValue);
+            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
             return sign + currency + magnitude;
         }
 
@@ -121,6 +124,12 @@
             }
 
             return lbl('VAS_049_NeutralCashDay', 'Neutral cash day');
+        }
+
+        /* data-msgkey: key behind getStatusText(value). */
+        function getStatusKey(value) {
+            var numberValue = safeNumber(value);
+            return numberValue > 0 ? 'VAS_049_PositiveCashDay' : numberValue < 0 ? 'VAS_049_NegativeCashDay' : 'VAS_049_NeutralCashDay';
         }
 
         function getStateClass(value, prefix) {
@@ -147,6 +156,7 @@
 
             var $card = $('<section>', {
                 'class': 'VAS_net-cash-cash-journal-card',
+                'data-msgkey': 'VAS_049_NetCash',
                 'aria-label': lbl('VAS_049_NetCash', 'Net cash')
             });
 
@@ -167,6 +177,7 @@
             var $title = $('<span>', {
                 'class': 'VAS_net-cash-cash-journal-label',
                 'id': 'VAS_049_net-cash-title-' + widgetId,
+                'data-msgkey': 'VAS_049_NetCash',
                 'text': lbl('VAS_049_NetCash', 'Net cash')
             });
 
@@ -177,6 +188,7 @@
             var $date = $('<span>', {
                 'class': 'VAS_net-cash-cash-journal-subtitle',
                 'id': 'VAS_049_net-cash-date-' + widgetId,
+                'data-msgkey': 'VAS_049_Subtitle',
                 'text': subtitleText,
                 'title': subtitleText
             });
@@ -211,6 +223,7 @@
             var $description = $('<span>', {
                 'class': 'VAS_net-cash-cash-journal-description',
                 'id': 'VAS_049_net-cash-description-' + widgetId,
+                'data-msgkey': getStatusKey(0),
                 'text': getStatusText(0)
             });
 
@@ -233,7 +246,7 @@
             $root.append($card);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -242,6 +255,7 @@
 
             $root.find('#VAS_049_net-cash-state-' + widgetId)
                 .text(message || '')
+                .attr('data-msgkey', msgKey || null)
                 .addClass('is-visible');
 
             $root.find('#VAS_049_net-cash-value-' + widgetId)
@@ -259,7 +273,8 @@
 
             $root.find('#VAS_049_net-cash-description-' + widgetId)
                 .text('')
-                .attr('title', '');
+                .attr('title', '')
+                .attr('data-msgkey', null);
 
             $root.find('.VAS_net-cash-cash-journal-footer').hide();
         }
@@ -276,9 +291,9 @@
             var valueClass = getStateClass(netAmount, 'VAS_net-cash-cash-journal-value');
             var deltaClass = getStateClass(deltaAmount, 'VAS_net-cash-cash-journal-delta');
 
-            $root.find('#VAS_049_net-cash-state-' + widgetId).removeClass('is-visible').text('');
+            $root.find('#VAS_049_net-cash-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
             // The subtitle is static (set in buildLayout) — nothing to refresh here.
-            $root.find('#VAS_049_net-cash-title-' + widgetId).text(title).attr('title', title);
+            $root.find('#VAS_049_net-cash-title-' + widgetId).text(title).attr('title', title).attr('data-msgkey', data.title ? null : 'VAS_049_NetCash');
 
             $root.find('#VAS_049_net-cash-value-' + widgetId)
                 .removeClass('VAS_net-cash-cash-journal-value-positive VAS_net-cash-cash-journal-value-negative VAS_net-cash-cash-journal-value-neutral')
@@ -298,7 +313,8 @@
             var description = data.description || getStatusText(netAmount);
             $root.find('#VAS_049_net-cash-description-' + widgetId)
                 .text(description)
-                .attr('title', description);
+                .attr('title', description)
+                .attr('data-msgkey', data.description ? null : getStatusKey(netAmount));
         }
 
         function loadData() {
@@ -323,22 +339,22 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_049_LoadError', 'Unable to load net cash'));
+                        setState(lbl('VAS_049_LoadError', 'Unable to load net cash'), 'VAS_049_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_049_SessionExpired') {
-                        setState(lbl('VAS_049_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_049_SessionExpired', 'Session Expired'), 'VAS_049_SessionExpired');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_049_LoadError', 'Unable to load net cash'));
+                        setState(response.error || lbl('VAS_049_LoadError', 'Unable to load net cash'), response.error ? null : 'VAS_049_LoadError');
                         return;
                     }
 
                     if (response.hasData === false) {
-                        setState(lbl('VAS_049_NoData', 'No data'));
+                        setState(lbl('VAS_049_NoData', 'No data'), 'VAS_049_NoData');
                         return;
                     }
 
@@ -346,7 +362,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_049_LoadError', 'Unable to load net cash'));
+                        setState(lbl('VAS_049_LoadError', 'Unable to load net cash'), 'VAS_049_LoadError');
                     }
                 },
                 complete: function () {

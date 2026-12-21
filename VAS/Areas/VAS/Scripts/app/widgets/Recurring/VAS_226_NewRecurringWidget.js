@@ -122,9 +122,9 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-226-card" aria-label="' + escapeAttr(title) + '">' +
+                '<button type="button" class="vas-226-card" data-msgkey="VAS_226_NewRecurring" aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-226-icon">' + iconSvg + '</span>' +
-                '<span class="vas-226-title"></span>' +
+                '<span class="vas-226-title" data-msgkey="VAS_226_NewRecurring"></span>' +
                 '</button>'
             );
             $btn.find(".vas-226-title").text(title);

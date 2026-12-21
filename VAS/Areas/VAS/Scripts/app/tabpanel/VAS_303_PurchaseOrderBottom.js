@@ -87,6 +87,26 @@
  *                        - Price is locked on a saved product line of a release against a
  *                          price-controlled blanket order (IsBlanketPriceFixed), which the
  *                          framework would refuse to save ("PriceCantChange").
+ *            2026-11-19  Header price list change (ported from VAS_074):
+ *                        - Lines can be edited while the header has unsaved changes; line
+ *                          callouts / lookups read the tab's current header values (hdr).
+ *                          Save / Delete first save the header (Commit Warning confirm,
+ *                          busy overlay) - saveHeaderThen.
+ *                        - A reload of the same order keeps unsaved panel lines
+ *                          (mergeReloadedLines / carryUserEdits); after a price list / Tax
+ *                          Included change the unsaved lines are re-priced
+ *                          (repriceUnsavedLines).
+ *                        - Toasts stay 5-12 s, pause on hover, close on click, stack.
+ *                        New AD_Message keys: VAS_303_PriceKeptNotOnList,
+ *                        VAS_303_PriceZeroNotOnList, VAS_303_HeaderNotSaved,
+ *                        VAS_303_HeaderNotConfirmed, VAS_303_LinesChangedOnServer,
+ *                        VAS_303_LinesChangedOnServerKept.
+ *   VAS163   2026-12-09  Additional Info: the Blanket Order Line lookup is a plain input in the
+ *                        field (no wrapper), so a picked value no longer lies over the caption;
+ *                        an empty field shows the caption as its placeholder (as VAS_304).
+ *   VAS163   2026-12-15  A voided purchase order shows Sub Total, Tax and Grand Total as 0 (its
+ *                        C_OrderTax rows keep the old tax after the void). The lines grid already
+ *                        had no line-number column.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -481,18 +501,34 @@
         }
         function showBusy(show) { if ($busy && $busy[0]) $busy[0].style.visibility = show ? "visible" : "hidden"; }
 
-        this.fetchData = function (recordID, page) {
+        this.fetchData = function (recordID, page, onLoaded) {
             // A parked duplicate (see startPanel) only remembers what it was asked for, so
             // it can pick up where the live panel left off if it ever takes over.
-            if ($self._parked) { $self._parkedRecord = recordID; return; }
+            if ($self._parked) { $self._parkedRecord = recordID; if (typeof onLoaded === "function") onLoaded(false); return; }
             // Framework calls fetchData(recordID) on record load -> reset to page 0; the
             // pager calls it with an explicit page. Server returns LinePageSize (20) rows.
             var reqPage = (typeof page === "number" && page >= 0) ? page : 0;
+            // The panel's own reload after it saved the header (onLoaded) stays on the page
+            // the user is on. onLoaded(ok) runs once a load of this order has been painted -
+            // by this request or by a newer one that superseded it (e.g. the framework's own
+            // reload after the same save). Ported from VAS_074 (19-Nov-2026).
+            if (typeof onLoaded === "function") {
+                loadWaiters.push(onLoaded);
+                if (typeof page !== "number") reqPage = linePage;
+            }
             // Capture a monotonic token before the AJAX call so a stale response arriving
             // after the user navigated to a different record can be silently discarded in
             // the success callback (mySeq !== fetchSeq means a newer load has started).
             var mySeq = ++fetchSeq;
             var isPageChange = (typeof page === "number");
+            // A reload of the SAME order (after the header was saved - by the panel, the
+            // framework, or onTabDataStatus on a price list change) while the panel still holds
+            // unsaved lines: keep that work (merged in the success handler) and reload the page
+            // the user is on - page navigation is blocked while lines are unsaved, so all of
+            // them are on the current page.
+            var keepUnsaved = !!parent && +parent.C_Order_ID === +recordID && hasPanelChanges()
+                && (!isPageChange || reqPage === linePage);
+            if (keepUnsaved) reqPage = linePage;
             // Tear down any open dialog FIRST. The framework calls fetchData to (re)load the
             // record - including after a save - and a still-open dialog's position:fixed
             // backdrop would otherwise be left orphaned over the page (morePopoverFor is
@@ -513,6 +549,8 @@
                     // Discard stale responses: a newer fetchData call has already started.
                     if (mySeq !== fetchSeq) { if (isPageChange) showBusy(false); return; }
                     var data = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    // The header snapshot the unsaved lines were priced against.
+                    var prevParent = parent;
                     parent = data || null;
                     linesTotal = (parent && parent.LinesTotal) || 0;
                     linePage = (parent && +parent.LinePage) || 0;
@@ -547,22 +585,251 @@
                     // new order so its val rule re-resolves against the new header context
                     // (e.g. a different C_BPartner_ID) instead of serving the prior order's list.
                     _mlookupCache = {};
-                    lines = []; undoneMsgs = [];
-                    if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
+                    // Same order reloaded after its header was saved with another price list (or
+                    // Tax Included setting): the saved lines were re-priced on the server and come
+                    // back with this load; the lines still unsaved in the panel were priced against
+                    // the old header.
+                    var pricingChanged = !!prevParent && !!parent && +prevParent.C_Order_ID === +parent.C_Order_ID
+                        && (+prevParent.M_PriceList_ID !== +parent.M_PriceList_ID || !!prevParent.IsTaxIncluded !== !!parent.IsTaxIncluded);
+                    var currencyChanged = pricingChanged && +prevParent.C_Currency_ID !== +parent.C_Currency_ID;
+                    var carriedLines = [];
+                    undoneMsgs = [];
+                    if (keepUnsaved && parent && +parent.C_Order_ID === +recordID && hasPanelChanges()) {
+                        // price list changed -> the price comes from the new list, not from the user's typed price
+                        carriedLines = mergeReloadedLines(parent.Lines || [], pricingChanged);
+                    } else {
+                        lines = [];
+                        if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
+                    }
                     editing = null; morePopoverFor = null;
                     render();
                     if ($root && $root[0]) $root.scrollTop(0);
                     refreshSummary();
                     // Loaded while another user's document action holds the order: say why
                     // the lines are read-only (not again on a page change).
-                    if (!isPageChange && parent && parent.IsProcessingByOther) showLockedByOtherToast();
+                    // VAS163 2026-12-03: same for an order waiting on an approver; skipped when
+                    // render() has just announced the lock.
+                    var sameOrderInApproval = !!prevParent && !!parent && +prevParent.C_Order_ID === +parent.C_Order_ID && !!prevParent.IsAwaitingApproval;
+                    if (!isPageChange && !lockNoticeShown && parent
+                        && (parent.IsProcessingByOther || (parent.IsAwaitingApproval && !sameOrderInApproval))) showLockNotice();
+                    // re-price the unsaved panel lines against the new header
+                    var finish = function () { if (isPageChange && mySeq === fetchSeq) showBusy(false); flushLoadWaiters(true); };
+                    if (pricingChanged && hasPanelChanges()) repriceUnsavedLines(currencyChanged, finish);
+                    // server copy + the user's edits: recalculate the amounts at the server's price
+                    else if (carriedLines.length) recalcLines(carriedLines, finish);
+                    else finish();
                 },
                 error: function (err) {
                     console.log(err);
-                    if (isPageChange && mySeq === fetchSeq) showBusy(false);
+                    if (mySeq !== fetchSeq) return;   // a newer load answers the waiters
+                    if (isPageChange) showBusy(false);
+                    flushLoadWaiters(false);
                 }
             });
         };
+
+        /* Callbacks waiting for the next painted load (see fetchData's onLoaded). */
+        var loadWaiters = [];
+        function flushLoadWaiters(ok) {
+            var w = loadWaiters; loadWaiters = [];
+            for (var i = 0; i < w.length; i++) { try { w[i](ok); } catch (e) { if (window.console) console.log(e); } }
+        }
+
+        /* Recalculate amounts / tax of the given lines at their current price (PriceEntered
+           callout keeps the price), one after the other; done() when all have settled. */
+        function recalcLines(list, done) {
+            function next(i) {
+                if (i >= list.length) { if (done) done(); return; }
+                var l = list[i];
+                if (lines.indexOf(l) < 0) { next(i + 1); return; }
+                runCallout(l, +l.values.M_Product_ID > 0 ? "PriceEntered" : "C_Tax_ID", function () { next(i + 1); });
+            }
+            next(0);
+        }
+
+        /* Re-price the panel's unsaved lines (new, or edited saved lines) after the header
+           price list changed, through the same line callouts the grid uses, so the line
+           context is the saved header (parent) again:
+             - product line: the UOM callout re-prices from the new price list - also when the
+               user had typed a price (the price list wins after a price list change). When the
+               product has no price on the new list:
+                 same currency on both lists -> the line keeps its previous price;
+                 other currency               -> the price stays 0;
+               both reported with the lines concerned;
+             - a line released against a blanket order line keeps the blanket's price (the
+               framework refuses a price change on a price-controlled release) - amounts only;
+             - charge line: price kept, amounts / tax recalculated.
+           done() runs when every line has settled. Ported from VAS_074 (19-Nov-2026). */
+        function repriceUnsavedLines(currencyChanged, done) {
+            var todo = lines.filter(function (l) {
+                return (l.status === "new" || l.dirty) && (+l.values.M_Product_ID > 0 || +l.values.C_Charge_ID > 0);
+            });
+            var kept = [], zero = [];
+            function lineLabel(l) {
+                var no = +l.values.Line || 0;
+                return (no > 0 ? no + " " : "") + "(" + (l.display.productName || "") + ")";
+            }
+            function next(i) {
+                if (i >= todo.length) {
+                    if (zero.length) showToast(lbl("VAS_303_PriceZeroNotOnList", "No price on the selected price list (other currency) - price set to 0 for:") + " " + zero.join(", "));
+                    if (kept.length) showToast(lbl("VAS_303_PriceKeptNotOnList", "No price on the selected price list - previous price kept for:") + " " + kept.join(", "));
+                    if (done) done();
+                    return;
+                }
+                var l = todo[i];
+                if (lines.indexOf(l) < 0) { next(i + 1); return; }   // removed meanwhile
+                if (!(+l.values.M_Product_ID > 0)) { runCallout(l, "C_Tax_ID", function () { next(i + 1); }); return; }
+                if (+VAS.PanelUtil.lineVal(l.values, BLANKET_LINE_COL) > 0) { runCallout(l, "PriceEntered", function () { next(i + 1); }); return; }
+                l._priceOverride = false;   // the new price list decides the price
+                var old = { PriceEntered: l.values.PriceEntered, PriceActual: lineVal(l, "PriceActual"), PriceList: lineVal(l, "PriceList"), PriceLimit: lineVal(l, "PriceLimit") };
+                runCallout(l, "C_UOM_ID", function () {
+                    var v = l.values;
+                    if (!(+lineVal(l, "PriceList")) && !(+v.PriceEntered) && +old.PriceEntered) {
+                        if (currencyChanged) {
+                            // other currency: the old price means nothing in it - leave 0
+                            zero.push(lineLabel(l));
+                            next(i + 1);
+                            return;
+                        }
+                        // same currency: keep the previous price
+                        v.PriceEntered = old.PriceEntered;
+                        setLineVal(l, "PriceActual", old.PriceActual);
+                        setLineVal(l, "PriceList", old.PriceList);
+                        setLineVal(l, "PriceLimit", old.PriceLimit);
+                        kept.push(lineLabel(l));
+                        runCallout(l, "PriceEntered", function () { next(i + 1); });
+                        return;
+                    }
+                    next(i + 1);
+                });
+            }
+            next(0);
+        }
+
+        /* Does the panel hold work not yet saved - a new line or an edited saved line? */
+        function hasPanelChanges() {
+            for (var i = 0; i < lines.length; i++) if (lines[i].status === "new" || lines[i].dirty) return true;
+            return false;
+        }
+
+        /* Same value for change detection: empty / null alike, numbers compared as numbers. */
+        function sameValLoose(a, b) {
+            a = (a == null) ? "" : a; b = (b == null) ? "" : b;
+            if (a === b) return true;
+            var sa = String(a), sb = String(b);
+            if (sa !== "" && sb !== "" && !isNaN(sa) && !isNaN(sb)) return +sa === +sb;
+            return sa === sb;
+        }
+
+        /* Case-insensitive read of a server column bag (PostgreSQL lowercases keys). */
+        function bagVal(bag, col) {
+            if (!bag) return undefined;
+            if (bag.hasOwnProperty(col)) return bag[col];
+            var lc = col.toLowerCase();
+            for (var k in bag) if (bag.hasOwnProperty(k) && k.toLowerCase() === lc) return bag[k];
+            return undefined;
+        }
+
+        /* Was the saved line changed on the server since the panel loaded it? The row's Updated
+           stamp decides when both copies carry it; otherwise every column of the server's fresh
+           copy is compared with the line's load-time snapshot (_saved). (Updated stamp as in
+           VAS163, 12-Nov-2026.) */
+        function serverRowChanged(line, fresh) {
+            var base = line._saved && line._saved.values;
+            if (!base) return true;
+            var ua = bagVal(base, "Updated"), ub = bagVal(fresh.values, "Updated");
+            if (ua != null && ub != null) return !sameValLoose(ua, ub);
+            for (var k in fresh.values) if (fresh.values.hasOwnProperty(k)) {
+                if (!sameValLoose(fresh.values[k], base[k])) return true;
+            }
+            return false;
+        }
+
+        /* Columns the user types on the grid row (QtyOrdered: the base-UOM quantity the qty /
+           UOM callout derived from them). Amounts (net, tax, totals, list/limit price) are NOT
+           carried - the line callout recalculates them from these. */
+        var USER_INPUT_COLS = ["QtyEntered", "QtyOrdered", "PriceEntered", "C_UOM_ID", "C_Tax_ID", "M_AttributeSetInstance_ID", "Description", "Discount", "Notes"];
+
+        /* Put the user's own edits of a saved line onto the server's newer copy of it. Only the
+           values the user changed since the line was loaded are carried: the row inputs above
+           (the price only when the user typed it - otherwise it follows the server, e.g. a
+           re-price after a price list change) and every "..." field the user edited
+           (_dynTouched). After a price list change (priceFromList) a typed price is NOT carried:
+           the server's price from the new list stays. Returns the merged line (still unsaved), or
+           null when there was no user edit to carry (the server copy is then used as it is). */
+        function carryUserEdits(mine, fresh, priceFromList) {
+            var base = (mine._saved && mine._saved.values) || {};
+            var cols = USER_INPUT_COLS.slice();
+            if (mine._dynTouched) for (var t in mine._dynTouched) if (mine._dynTouched.hasOwnProperty(t) && cols.indexOf(t) < 0) cols.push(t);
+            var carried = 0;
+            for (var i = 0; i < cols.length; i++) {
+                var c = cols[i];
+                if (c === "PriceEntered" && (!mine._priceOverride || priceFromList)) continue;
+                var mv = lineVal(mine, c), bv = (base[c] !== undefined) ? base[c] : base[String(c).toLowerCase()];
+                if (sameValLoose(mv, bv)) continue;
+                setLineVal(fresh, c, mv);
+                carried++;
+            }
+            if (!carried) return null;
+            if (!sameValLoose(mine.values.C_UOM_ID, base.C_UOM_ID)) fresh.display.uomName = mine.display.uomName;
+            if (!sameValLoose(mine.values.C_Tax_ID, base.C_Tax_ID)) fresh.display.taxName = mine.display.taxName;
+            if (!sameValLoose(mine.values.M_AttributeSetInstance_ID, base.M_AttributeSetInstance_ID)) fresh.display.attrName = mine.display.attrName;
+            if (mine._dynDisp) fresh._dynDisp = $.extend({}, fresh._dynDisp || {}, mine._dynDisp);
+            fresh._priceOverride = priceFromList ? false : mine._priceOverride;
+            fresh._dynTouched = mine._dynTouched;
+            fresh._sel = mine._sel;
+            fresh.rowId = mine.rowId;   // same row for the editor, selection and a pending save
+            fresh.dirty = true;
+            return fresh;
+        }
+
+        /* Rebuild the lines from a reload of the SAME order without losing panel work:
+             - new (never-saved) lines are kept as they are;
+             - an edited saved line keeps the panel's edit when the server copy is unchanged;
+               when the server changed it (e.g. re-priced it after a price list change), the
+               server copy is taken and the user's own edits are put back on top of it
+               (carryUserEdits) - the line stays unsaved and its amounts are recalculated;
+             - an edited line the server no longer has (deleted elsewhere) is dropped.
+           Clean saved lines are refreshed from the server rows. priceFromList: the price list
+           changed, so prices come from it (a typed price is not carried). Returns the merged lines
+           that need their amounts recalculated. Ported from VAS_074 (19-Nov-2026). */
+        function mergeReloadedLines(serverRows, priceFromList) {
+            var dirtyById = {}, seen = {}, carriedLines = [], removed = 0;
+            lines.forEach(function (l) {
+                var id = +l.values.C_OrderLine_ID || 0;
+                if (id > 0 && (l.dirty || l._saving)) dirtyById[id] = l;
+            });
+            var newKeep = lines.filter(function (l) { return (+l.values.C_OrderLine_ID || 0) <= 0; });
+            var merged = (serverRows || []).map(function (r) {
+                var fresh = fromServerRow(r);
+                var mine = dirtyById[r.C_OrderLine_ID];
+                if (!mine) return fresh;
+                seen[r.C_OrderLine_ID] = true;
+                // a line whose own save is in flight stays as it is - its save answer refreshes it
+                if (mine._saving || !serverRowChanged(mine, fresh)) return mine;
+                var both = carryUserEdits(mine, fresh, priceFromList);
+                if (!both) return fresh;
+                carriedLines.push(both);
+                return both;
+            });
+            // An edited line missing from the reloaded rows: on a document that fits one page it was
+            // deleted on the server (dropped); off a multi-page document it cannot be told from
+            // "moved to another page", so it is kept (as VAS163, 12-Nov-2026).
+            var onePage = linePage === 0 && (linesTotal || 0) <= (linePageSize || 0), strays = [];
+            for (var id in dirtyById) if (dirtyById.hasOwnProperty(id) && !seen[id]) {
+                if (onePage) removed++; else strays.push(dirtyById[id]);
+            }
+            lines = newKeep.concat(merged, strays);
+            if (carriedLines.length) {
+                showToast(lbl("VAS_303_LinesChangedOnServerKept",
+                    "Some edited lines were changed on the server - your changes were applied to the server version"));
+            }
+            if (removed) {
+                showToast(lbl("VAS_303_LinesChangedOnServer",
+                    "Some edited lines were changed or removed on the server - the server version is shown for them"));
+            }
+            return carriedLines;
+        }
 
         this.clear = function (isNewRecord) {
             // Bump fetchSeq so any in-flight GetPanelData response is discarded — the panel
@@ -584,6 +851,7 @@
                 updateDocTypeLabels();
                 render();
             }
+            flushLoadWaiters(false);   // the order they waited for is gone
         };
 
         function fromServerRow(r) {
@@ -809,7 +1077,7 @@
             // mousedown - handle that here so the button stays accessible, without
             // double-firing on a real mouse click (detail >= 1, already handled above).
             $saveBtn.on("click", function (e) { if (e.detail === 0) { flushAndSave(); } });
-            $deleteBtn.on("click", deleteSelected);
+            $deleteBtn.on("click", function () { deleteSelected(); });   // never pass the click event as headerReady
         }
 
         function buildHeadRow() {
@@ -863,7 +1131,14 @@
             // show a not-allowed cursor via their (enabled) parent cell - a disabled
             // control ignores its own `cursor` in Chromium, so the cell shows it instead.
             var locked = !panelEditable();
+            // VAS163 2026-12-03: the same order just went from editable to locked (Complete,
+            // sent for approval, ...) - tell the user, whichever path repainted (tab status
+            // event or a reload of the same order).
+            var lockOrderId = +parent.C_Order_ID || 0;
+            lockNoticeShown = locked && lastLockState === false && lastLockOrderId === lockOrderId;
+            lastLockOrderId = lockOrderId;
             lastLockState = locked;   // what this paint reflects - see onTabDataStatus
+            if (lockNoticeShown) showLockNotice();
             $body.toggleClass("vas-po303-locked", locked);
             // The keep-every-column layout is the stylesheet's only layout now (quotations
             // included since 18-Sep-2026 - opening the right panel narrowed the grid past
@@ -937,6 +1212,17 @@
 
         function renderTotals() {
             $totalsRow.empty();
+            // VAS163 2026-12-15: a voided purchase order is worth nothing. Voiding zeroes the line
+            // amounts and the header totals, but its C_OrderTax rows keep their TaxAmt, so the
+            // breakdown below showed the old tax (and a Grand Total of that tax) on a voided
+            // document. Sub Total, Tax and Grand Total are shown as 0 instead (as VAS_304 / VAS_107).
+            if (docStatusNow() === "VO") {
+                var symV = (parent && parent.CurSymbol) ? parent.CurSymbol + " " : "";
+                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", symV + fmtMoney(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", symV + fmtMoney(0), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", symV + fmtMoney(0), true));
+                return;
+            }
             // Primary path: server-computed breakdown from C_OrderTax covers ALL saved lines
             // across all pages. refreshSummary() populates taxSummary after each load/save/delete.
             if (taxSummary && taxSummary.length) {
@@ -953,7 +1239,10 @@
                     $totalsRow.append(totalsRow(esc(taxSummary[i].TaxName) + ":", fmtP(taxSummary[i].TaxAmt), false));
                 }
                 // Surcharge stored on index-0 (total across all lines; separate from base tax).
-                if (+h.TotalSurcharge) $totalsRow.append(totalsRow(lbl("VAS_107_Surcharge", "Surcharge") + ":", fmtP(h.TotalSurcharge), false));
+                // VAS163 2026-11-12: no separate "Surcharge" row. A surcharge tax (C_Tax.Surcharge_Tax_ID)
+                // already has its own C_OrderTax row listed above under its tax name (e.g. "Tax 2%"), so
+                // h.TotalSurcharge (the same money summed off C_OrderLine.SurchargeAmt) showed it twice.
+                // if (+h.TotalSurcharge) $totalsRow.append(totalsRow(lbl("VAS_107_Surcharge", "Surcharge") + ":", fmtP(h.TotalSurcharge), false));
                 if (+h.TCSAmount) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmtP(h.TCSAmount), false));
                 // Grand Total = the rows above it, NOT C_Order.GrandTotal (18-Sep-2026).
                 // The framework's two halves read two different Prices-Include-Tax
@@ -1091,9 +1380,30 @@
             // Another user's document action holds the order (C_Order.Processing = 'Y',
             // 26-Oct-2026): read-only until it finishes, whatever DocStatus still reads.
             if (parent.IsProcessingByOther) return false;
+            // VAS163 2026-12-03: sent for approval (the server's IsAwaitingApproval, refreshed
+            // by checkProcessingLock) - read-only until the approver acts, whatever DocStatus reads.
+            if (parent.IsAwaitingApproval) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
+        }
+
+        /* VAS163 2026-12-04: sent for approval - the lines stay read-only EXCEPT their
+           Description, which can still be changed and saved (the server's SaveLines then
+           writes the Description of saved lines only). No add, delete or other cell edit. */
+        function descriptionOnly() {
+            // Not blocked by IsProcessingByOther: the approval workflow itself holds C_Order.Processing = 'Y'.
+            if (!parent || !parent.IsAwaitingApproval || parent.Processed) return false;
+            // IsAwaitingApproval is refreshed by checkProcessingLock, so the status is judged here
+            // (live tab first, then the snapshot) rather than from a load-time flag; SaveLines re-checks.
+            var locked = liveDocLocked();
+            if (locked === null) locked = !!LOCKED_DOC_STATUS[$.trim(parent.DocStatus || "").toUpperCase()];
+            return !locked;
+        }
+        /* A line cell may be edited: the whole panel is editable, or it is the Description
+           while the order awaits approval. */
+        function fieldEditable(field) {
+            return panelEditable() || (field === "description" && descriptionOnly());
         }
 
         /* Additional Info is view-only as soon as the order is anything but Drafted or
@@ -1143,6 +1453,8 @@
         /* Lock state the panel was last PAINTED for (set by render), so a data-status
            event only repaints on a real transition. */
         var lastLockState = null;
+        // VAS163 2026-12-03: order the last paint was for, and whether that paint showed the lock notice.
+        var lastLockOrderId = 0, lockNoticeShown = false;
 
         /* The hosting tab's data status changed - a doc action (Complete / Close / Void /
            Reverse / Re-activate) is the case that matters here, because it flips the
@@ -1164,9 +1476,9 @@
             checkProcessingLock();
         }
 
-        /* Repaints on a real lock transition. The "no longer editable" notice is shown
-           ONLY when another user's document action has locked the order (C_Order.Processing
-           = 'Y', 26-Oct-2026) - the user's own Complete / Close / Void needs no telling. */
+        /* Repaints on a real lock transition. The "no longer editable" notice is shown by
+           render() whenever the same order moves from editable to locked (VAS163 2026-12-03:
+           the user's own Complete / Close / Void is announced too, as the tester asked). */
         function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
@@ -1175,12 +1487,19 @@
             closeDialogs();
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
-            render();                                // rebuilds rows + toolbar for the new state
-            if (locked && parent.IsProcessingByOther) showLockedByOtherToast();
+            render();                                // rebuilds rows + toolbar + lock notice
         }
-        function showLockedByOtherToast() {
+        // VAS163 2026-12-03: one notice for every lock reason - pending approval gets its own
+        // wording, everything else (completed, closed, voided, another user's doc action) the
+        // "no longer editable" one. Text lives in AD_Message; the fallbacks match it.
+        function showLockNotice() {
+            if (parent && parent.IsAwaitingApproval) {
+                showToast(docMsg("VAS_107_DocAwaitingApproval",
+                    "This {0} is awaiting approval - only the line Description can be changed until it is approved."));
+                return;
+            }
             showToast(docMsg("VAS_107_DocLockedNow",
-                "This {0} is no longer editable - the lines are now read-only"));
+                "This {0} is no longer editable- the lines are now read only."));
         }
 
         /* C_Order.Processing is not on the tab, so on a data-status event (refresh,
@@ -1201,9 +1520,12 @@
                     success: function (raw) {
                         if (mySeq !== lockCheckSeq || !parent || parent.C_Order_ID !== id) return;
                         var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
-                        v = (v === true);
-                        if (!!parent.IsProcessingByOther === v) return;
-                        parent.IsProcessingByOther = v;
+                        // VAS163 2026-12-03: { Processing, Approval } (a bare bool from an older server).
+                        var proc = (v === true) || !!(v && v.Processing === true);
+                        var appr = !!(v && v.Approval === true);
+                        if (!!parent.IsProcessingByOther === proc && !!parent.IsAwaitingApproval === appr) return;
+                        parent.IsProcessingByOther = proc;
+                        parent.IsAwaitingApproval = appr;
                         applyLockState();
                     },
                     error: function (err) { if (window.console) console.log(err); }
@@ -1243,14 +1565,87 @@
             return (gt.rowChanged >= 0) || (typeof gt.getIsInserting === "function" && !!gt.getIsInserting());
         }
 
-        /* Gate in front of every panel mutation (edit, add, save, delete, attribute, scan).
-           Returns true and shows a toast when the header has unsaved changes — mirrors the
-           VAS_074 / VAS_218 blockedByTabChanges() pattern. */
-        function blockedByDirtyHeader() {
-            if (!isHeaderDirty()) return false;
-            showToast(lbl("VAS_107_SaveHeaderFirst", "Please save the header record before adding lines."));
-            return true;
+        /* True when the hosting tab has an edit the user hasn't saved yet (a header field
+           changed, or a brand-new unsaved record). needSave(true, false) is the framework's
+           "is ANYTHING pending" form; isHeaderDirty() is the fallback for a host whose tab
+           does not expose it. Guarded - a panel started without a tab has none. */
+        function tabHasUnsavedChanges() {
+            try {
+                if ($self.curTab && typeof $self.curTab.needSave === "function" && $self.curTab.needSave(true, false)) return true;
+            } catch (e) { if (window.console) console.log(e); }
+            return isHeaderDirty();
         }
+
+        /* Lines may be edited while the header (hosting tab) has unsaved changes (19-Nov-2026,
+           ported from VAS_074 - the "save the header first" block is gone). The server saves
+           lines against the header as stored and recomputes tax / totals from it, so before
+           lines are saved or deleted the header is saved first - the same way the toolbar Save
+           does it (APanel.cmd_save2): the tab's Commit Warning confirm ("SaveChanges?") only
+           when the tab has one, then GridTab.dataSave(true). cb(true) when the header is saved
+           (or had nothing to save), cb(false) when the user declined the commit warning or the
+           save failed. */
+        function saveHeaderThen(cb) {
+            if (!tabHasUnsavedChanges()) { cb(true); return; }
+            var tab = $self.curTab;
+            function doSave() {
+                // GridTab.dataSave is a SYNCHRONOUS request (and with a price list change the server
+                // re-prices every line inside it), so the page cannot repaint while it runs. Show the
+                // panel's busy overlay first and start the save on a later tick, so the overlay is on
+                // screen for the whole freeze; it stays up until the panel has reloaded.
+                showBusy(true);
+                setTimeout(function () {
+                    var ok = false;
+                    try { ok = !!tab.dataSave(true); } catch (e) { if (window.console) console.log(e); }
+                    if (!ok || tabHasUnsavedChanges()) {
+                        showBusy(false);
+                        // The framework shows the header's own save error on the tab.
+                        showToast(lbl("VAS_303_HeaderNotSaved", "The header could not be saved - the lines were not saved"));
+                        cb(false);
+                        return;
+                    }
+                    // The header is saved: reload the panel's header snapshot (price list, currency,
+                    // tax included, tax list, editable state ...) so the lines are calculated and
+                    // saved against the saved header - and take the lines the server re-priced when
+                    // the price list changed. The unsaved panel lines are kept and re-priced (see
+                    // fetchData / repriceUnsavedLines), then the caller continues.
+                    $self.fetchData(parent ? parent.C_Order_ID : $self.record_ID, undefined, function (loaded) {
+                        if (!loaded) { showBusy(false); cb(false); return; }
+                        // keep the overlay on until the reload's callouts settled, then hide it before the line save:
+                        // the line save is not blocked (rows show their own spinner, the user can keep adding lines)
+                        afterCallouts(function () { showBusy(false); cb(true); });
+                    });
+                }, 50);
+            }
+            var warning = "";
+            try { warning = (tab && typeof tab.getCommitWarning === "function" && tab.getCommitWarning()) || ""; } catch (e) { }
+            if (warning.length > 0) {
+                VIS.ADialog.confirm("SaveChanges?", true, warning, "Confirm", function (result) {
+                    if (!result) {
+                        // Declined: nothing is saved - say so, the user clicked Save on the lines
+                        showToast(lbl("VAS_303_HeaderNotConfirmed", "The header change was not confirmed - the lines were not saved"));
+                        cb(false);
+                        return;
+                    }
+                    doSave();
+                });
+                return;
+            }
+            doSave();
+        }
+
+        /* A header value for line calculations: the hosting tab's CURRENT value while the
+           header has unsaved changes (so callouts / lookups price against what is on
+           screen), otherwise the snapshot the panel loaded. */
+        function hdr(col) {
+            try {
+                if ($self.curTab && typeof $self.curTab.getValue === "function" && tabHasUnsavedChanges()) {
+                    var v = $self.curTab.getValue(col);
+                    if (v !== undefined && v !== null && v !== "") return v;
+                }
+            } catch (e) { }
+            return parent ? parent[col] : null;
+        }
+        function hdrBool(col) { var v = hdr(col); return v === true || v === "Y" || v === "true"; }
 
         function renderHeaderButtons() {
             var n = unsavedLines().length;
@@ -1271,7 +1666,9 @@
             // been committed yet). Visual disabled state uses the CSS class only — matching
             // the VAS_074 pattern. Without this, clicking Save while a field is in edit mode
             // requires two clicks: the first click is swallowed by the disabled attribute.
-            $saveBtn.prop("disabled", locked).toggleClass("vas-po303-is-disabled", locked || n === 0);
+            // VAS163 2026-12-04: awaiting approval - Save stays available for Description edits.
+            var saveLocked = locked && !descriptionOnly();
+            $saveBtn.prop("disabled", saveLocked).toggleClass("vas-po303-is-disabled", saveLocked || n === 0);
             VAS.PanelUtil.applyButtonState([
                 { $el: $addBtn,     disabled: locked,              disabledCls: "vas-po303-is-disabled", hiddenCls: "vas-po303-is-hidden" },
                 { $el: $deleteBtn,  disabled: sc === 0 || locked,  disabledCls: "vas-po303-is-disabled", hiddenCls: "vas-po303-is-hidden" },
@@ -1340,7 +1737,7 @@
            Clicking it enters edit mode exactly like the old <p> did. */
         function dispInput(line, field, text, opts) {
             opts = opts || {};
-            var editable = panelEditable();   // live tab status first, then the snapshot
+            var editable = fieldEditable(field);   // live tab status first, then the snapshot (VAS163 2026-12-04: Description during approval)
             // draggable=false stops the browser starting a text-drag on the readonly
             // input (which flashes the "not-allowed" / no-drop cursor while dragging).
             var $i = $('<input type="text" readonly tabindex="-1" draggable="false" class="vas-po303-cell-edit__input vas-po303-cell-disp" />');
@@ -1444,6 +1841,37 @@
             return cell;
         }
 
+        /* VAS163 2026-12-07: the resting Description is shown in a <div> rather than the readonly
+           <input> dispInput builds, because an input cannot wrap: the text runs onto a second
+           line and is cut with an ellipsis after it (full text in the tooltip); line breaks the
+           user typed are kept (CSS pre-line). An empty cell shows its placeholder through CSS
+           (:empty::before + data-placeholder). The click-to-edit / read-only state is taken from
+           dispInput, so both stay in step. */
+        function dispWrapText(line, field, text, placeholder) {
+            var $i = dispInput(line, field, text, { placeholder: placeholder });
+            var $d = $('<div class="vas-po303-cell-disp vas-po303-cell-disp--wrap"></div>')
+                .attr({ title: text || "", "data-placeholder": placeholder || "", "data-msgkey": "VAS_107_AddDescription" });
+            if (text) $d.text(text);
+            if ($i.hasClass("vas-po303-cell-disp--ro")) $d.addClass("vas-po303-cell-disp--ro");
+            else $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /* VAS163 2026-12-07: the Description editor (a textarea) follows its text: one line,
+           growing to two, then it scrolls (CSS max-height). Shift+Enter adds a line break
+           (renderEditableCell); the caret opens at the end of the text - a focused textarea
+           would start at position 0, unlike an input. */
+        function autoGrowText($t) {
+            var fit = function () {
+                var el = $t[0];
+                el.style.height = "auto";
+                el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+            };
+            $t.on("input", fit);
+            $t.one("focus", function () { var n = $t.val().length; this.setSelectionRange(n, n); });
+            setTimeout(fit, 0);
+        }
+
         function renderEditableCell(line, field, value, placeholder, opts) {
             opts = opts || {};
             var editable = panelEditable();   // live tab status first, then the snapshot
@@ -1454,7 +1882,11 @@
             cell.append(wrap);
 
             if (isEditing) {
-                var $inp = $('<input type="text" class="vas-po303-cell-edit__input" />');
+                // VAS163 2026-12-07: the Description wraps onto the next line while it is typed (a textarea
+                // that grows with its text; Enter commits, Shift+Enter adds a line break).
+                var $inp = field === "description"
+                    ? $('<textarea rows="1" class="vas-po303-cell-edit__input vas-po303-cell-edit__textarea"></textarea>')
+                    : $('<input type="text" class="vas-po303-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? 2 : precision()) : (value || ""));
                 $inp.attr("placeholder", placeholder || "");
                 if (opts.maxLength > 0) $inp.attr("maxlength", opts.maxLength);   // AD_Column.FieldLength cap
@@ -1465,10 +1897,11 @@
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
                     if (e.key === "Tab") { e.preventDefault(); advanceField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val(), e.shiftKey ? -1 : 1); return; }
-                    if (e.key === "Enter") $inp.blur();
+                    if (e.key === "Enter" && !(e.shiftKey && field === "description")) { e.preventDefault(); $inp.blur(); }   // Shift+Enter: a line break in the Description
                     if (e.key === "Escape") { editing = null; render(); }
                 });
                 wrap.append($inp);
+                if (field === "description") autoGrowText($inp);
                 // An AMOUNT cell (Price) opens with its whole value selected, so typing
                 // replaces the figure outright - the caret never has to be placed and the
                 // old digits never have to be deleted first. Mirrors the opportunity-lines
@@ -1479,7 +1912,9 @@
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
                 // Price fixed by the blanket order: shown locked, with the reason on hover.
                 var priceLocked = field === "price" && blanketPriceFixed(line);
-                var $disp = dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
+                // VAS163 2026-12-07: the resting Description wraps onto a second line (see dispWrapText).
+                var $disp = field === "description" ? dispWrapText(line, field, disp, placeholder)
+                    : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
                 if (priceLocked) {
                     $disp.attr("title", lbl("VAS_107_BlanketPriceLocked", "Price is fixed by the blanket order"));
                     cell.attr("title", $disp.attr("title"));   // a disabled input shows no tooltip of its own
@@ -1761,8 +2196,8 @@
 
         /* ---------- edit / commit ---------- */
         function startEdit(line, field) {
-            if (!panelEditable()) return;             // completed/void/reversed/closed -> read-only
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
+            if (!fieldEditable(field)) return;        // completed/void/reversed/closed -> read-only (VAS163 2026-12-04: Description during approval)
+            // an unsaved header edit no longer blocks - the header is saved before the lines (saveHeaderThen)
             if (line._saving) return;                 // row is being saved - locked until it returns
             if (fieldReadOnly(line, field)) return;   // AD_Column.ReadOnlyLogic / IsReadOnly
             commitMorePopover(); morePopoverFor = null;
@@ -1938,6 +2373,8 @@
             // Commit the current field's value (UOM / Tax / the "..." button do not carry one).
             if (currentField === "product" || currentField === "charge") commitPrimary(line, currentField, value, true);
             else if (currentField !== "uom" && currentField !== "tax" && currentField !== "more") commitField(line, currentField, value);
+            // VAS163 2026-12-04: awaiting approval - Description is the only editable cell, so Tab just leaves it.
+            if (!panelEditable()) { editing = null; render(); return; }
 
             var isPrimary = currentField === "product" || currentField === "charge";
             var idx = isPrimary ? 0 : TAB_ORDER.indexOf(currentField);
@@ -1976,7 +2413,7 @@
         /* ---------- line operations ---------- */
         function addLine() {
             if (!panelEditable()) { showToast(docMsg("VAS_107_OrderNotEditable", "This {0} cannot take new lines")); return; }
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
+            // an unsaved header edit no longer blocks - the header is saved before the lines (saveHeaderThen)
             var maxLine = 0;
             for (var i = 0; i < lines.length; i++) maxLine = Math.max(maxLine, lines[i].values.Line || 0);
             var line = {
@@ -2508,14 +2945,15 @@
                     case "C_Charge_ID": return line.values.C_Charge_ID || 0;
                     case "C_UOM_ID": return line.values.C_UOM_ID || 0;
                     case "M_AttributeSetInstance_ID": return line.values.M_AttributeSetInstance_ID || 0;
-                    case "M_PriceList_ID": return parent.M_PriceList_ID || 0;
-                    case "C_BPartner_ID": return parent.C_BPartner_ID || 0;
-                    case "C_BPartner_Location_ID": return parent.C_BPartner_Location_ID || 0;
-                    case "AD_Org_ID": return parent.AD_Org_ID || 0;
+                    // header values: the tab's current value while the header is unsaved (hdr)
+                    case "M_PriceList_ID": return hdr("M_PriceList_ID") || 0;
+                    case "C_BPartner_ID": return hdr("C_BPartner_ID") || 0;
+                    case "C_BPartner_Location_ID": return hdr("C_BPartner_Location_ID") || 0;
+                    case "AD_Org_ID": return hdr("AD_Org_ID") || 0;
                     case "AD_Client_ID": return parent.AD_Client_ID || 0;
-                    case "M_Warehouse_ID": return parent.M_Warehouse_ID || 0;
-                    case "DateOrdered": return dateStr(parent.DateOrdered);
-                    case "IsSOTrx": return parent.IsSOTrx ? "Y" : "N";
+                    case "M_Warehouse_ID": return hdr("M_Warehouse_ID") || 0;
+                    case "DateOrdered": return dateStr(hdr("DateOrdered"));
+                    case "IsSOTrx": return hdrBool("IsSOTrx") ? "Y" : "N";
                     case "IsSalesQuotation": return parent.IsSalesQuotation ? "Y" : "N";
                     case "IsBlanketTrx": return parent.IsBlanketTrx ? "Y" : "N";
                     case "IsReturnTrx": return parent.IsReturnTrx ? "Y" : "N";
@@ -2740,17 +3178,17 @@
             if (rv !== undefined && rv !== null && rv !== "") return String(rv);
             switch (key) {
                 case "C_Order_ID": return String((parent && parent.C_Order_ID) || 0);
-                case "M_PriceList_ID": return String((parent && parent.M_PriceList_ID) || 0);
-                case "C_BPartner_ID": return String((parent && parent.C_BPartner_ID) || 0);
-                case "C_BPartner_Location_ID": return String((parent && parent.C_BPartner_Location_ID) || 0);
-                case "C_Currency_ID": return String((parent && parent.C_Currency_ID) || 0);
-                case "AD_Org_ID": return String((parent && parent.AD_Org_ID) || 0);
+                case "M_PriceList_ID": return String(hdr("M_PriceList_ID") || 0);
+                case "C_BPartner_ID": return String(hdr("C_BPartner_ID") || 0);
+                case "C_BPartner_Location_ID": return String(hdr("C_BPartner_Location_ID") || 0);
+                case "C_Currency_ID": return String(hdr("C_Currency_ID") || 0);
+                case "AD_Org_ID": return String(hdr("AD_Org_ID") || 0);
                 case "AD_Client_ID": return String((parent && parent.AD_Client_ID) || 0);
-                case "IsSOTrx": return (parent && parent.IsSOTrx) ? "Y" : "N";
+                case "IsSOTrx": return hdrBool("IsSOTrx") ? "Y" : "N";
                 case "IsSalesQuotation": return (parent && parent.IsSalesQuotation) ? "Y" : "N";
                 case "IsBlanketTrx": return (parent && parent.IsBlanketTrx) ? "Y" : "N";
                 case "IsReturnTrx": return (parent && parent.IsReturnTrx) ? "Y" : "N";
-                case "IsTaxIncluded": return (parent && parent.IsTaxIncluded) ? "Y" : "N";
+                case "IsTaxIncluded": return hdrBool("IsTaxIncluded") ? "Y" : "N";
                 case "Processed": return (parent && parent.Processed) ? "Y" : "N";
                 case "DocStatus": return (parent && parent.DocStatus) || "";
                 default: break;
@@ -3212,7 +3650,10 @@
             var $field = tryViennaControl(line, m, kind, ro, caption);
             if (!$field) {
                 var $c = buildFallbackControl(line, m, kind, ro);
-                if ($c && $c.attr) $c.attr("placeholder", " ");
+                // VAS163 2026-12-09: the panel's own lookup (Blanket Order Line) is a plain input; its
+                // placeholder is the caption, so an empty field still names itself (the framework hides
+                // the caption of an empty input) and the caption floats above a picked value (as VAS_304).
+                if ($c && $c.attr) $c.attr("placeholder", kind === "fk" ? caption : " ");
                 $field = $('<div class="input-group vis-input-wrap"></div>')
                     .append($('<div class="vis-control-wrap"></div>').append($c).append($('<label></label>').text(caption)));
             }
@@ -3346,19 +3787,20 @@
             }
             if (parent) {
                 stage("C_Order_ID",             parent.C_Order_ID             || 0);
-                stage("C_BPartner_ID",          parent.C_BPartner_ID          || 0);
-                stage("C_BPartner_Location_ID", parent.C_BPartner_Location_ID || 0);
-                stage("M_PriceList_ID",         parent.M_PriceList_ID         || 0);
-                stage("C_Currency_ID",          parent.C_Currency_ID          || 0);
-                stage("AD_Org_ID",              parent.AD_Org_ID              || 0);
+                // header values: the tab's current value while the header is unsaved (hdr)
+                stage("C_BPartner_ID",          hdr("C_BPartner_ID")          || 0);
+                stage("C_BPartner_Location_ID", hdr("C_BPartner_Location_ID") || 0);
+                stage("M_PriceList_ID",         hdr("M_PriceList_ID")         || 0);
+                stage("C_Currency_ID",          hdr("C_Currency_ID")          || 0);
+                stage("AD_Org_ID",              hdr("AD_Org_ID")              || 0);
                 stage("AD_Client_ID",           parent.AD_Client_ID           || 0);
-                stage("M_Warehouse_ID",         parent.M_Warehouse_ID         || 0);
-                stage("DateOrdered",            parent.DateOrdered);
-                stage("IsSOTrx",                !!parent.IsSOTrx);
+                stage("M_Warehouse_ID",         hdr("M_Warehouse_ID")         || 0);
+                stage("DateOrdered",            hdr("DateOrdered"));
+                stage("IsSOTrx",                hdrBool("IsSOTrx"));
                 stage("IsSalesQuotation",       !!parent.IsSalesQuotation);
                 stage("IsBlanketTrx",           !!parent.IsBlanketTrx);
                 stage("IsReturnTrx",            !!parent.IsReturnTrx);
-                stage("IsTaxIncluded",          !!parent.IsTaxIncluded);
+                stage("IsTaxIncluded",          hdrBool("IsTaxIncluded"));
                 stage("Processed",              !!parent.Processed);
                 stage("DocStatus",              parent.DocStatus              || "");
                 // The header columns the line's DisplayLogic / AD_Val_Rule read by token
@@ -3379,7 +3821,7 @@
                 if (columnNameByLc[klc] || bag[klc]) stage(k, v[k]);
             }
             // Re-assert order org so @AD_Org_ID@ always resolves to the order's org.
-            if (parent && (parent.AD_Org_ID || 0) > 0) stage("AD_Org_ID", parent.AD_Org_ID);
+            if (parent && (hdr("AD_Org_ID") || 0) > 0) stage("AD_Org_ID", hdr("AD_Org_ID"));
             // Write each column exactly once.
             for (var key in bag) {
                 if (!bag.hasOwnProperty(key)) continue;
@@ -3444,6 +3886,12 @@
            Returns null to fall back. */
         function tryViennaControl(line, m, kind, ro, caption) {
             if (!viennaAvailable() || kind === "ro") return null;
+            // VAS163 2026-12-04: Blanket Order Line uses the panel's own lookup (GetRefLookup,
+            // buildFkControl). The framework's lookup for it nests C_Order's / M_Product's identifiers
+            // into one display expression that some PostgreSQL databases reject, so the list came back
+            // empty; the panel's lookup filters to the header's blanket and (VAS163 2026-12-09) lists each line as the
+            // window does: "<blanket no> - <date ordered>_<product>_<line>".
+            if (isBlanketLineCol(m.ColumnName)) return null;
             var col = m.ColumnName, dt = m.AD_Reference_ID, ctrl;
             try {
                 ctrl = makeViennaCtrl(dt, col, m.Name || col, m.AD_Reference_Value_ID, dynMandatory(line, m), ro, m.AD_Column_ID);
@@ -3887,24 +4335,26 @@
             });
         }
 
+        /* VAS163 2026-12-09: the lookup is a plain <input> placed straight in the field's
+           .vis-control-wrap (no wrapper div), like every framework input - so the framework's own
+           rules give it the field's inset and float the caption above a picked value. The wrapper
+           broke both, and the picked text lay over the caption. The dropdown opens in the
+           .vis-control-wrap (position: relative), under the input. Same as VAS_304. */
         function buildFkControl(line, m) {
-            var col = m.ColumnName;
-            var $wrap = $('<div class="vas-po303-fk" style="position:relative"></div>');
-            var $i = $('<input type="text" class="vas-po303-field__input" autocomplete="off" />').val(dynDisplay(line, m));
-            $wrap.append($i);
+            var $i = $('<input type="text" autocomplete="off" />').val(dynDisplay(line, m));
             ensureRefLabel(line, m, $i);
             var fk = { seq: 0, deb: null, $pop: null };
             $i.on("input", function () {
                 var term = $i.val();
                 if (fk.deb) clearTimeout(fk.deb);
-                fk.deb = setTimeout(function () { fkSearch(line, m, $wrap, $i, term, fk); }, SEARCH_DEBOUNCE);
+                fk.deb = setTimeout(function () { fkSearch(line, m, $i.parent(), $i, term, fk); }, SEARCH_DEBOUNCE);
             });
-            $i.on("focus", function () { if (!($i.val() || "").trim()) fkSearch(line, m, $wrap, $i, "", fk); });
+            $i.on("focus", function () { if (!($i.val() || "").trim()) fkSearch(line, m, $i.parent(), $i, "", fk); });
             $i.on("blur", function (e) {
                 if (e.relatedTarget && $(e.relatedTarget).attr("data-fk-item") === "true") return;
                 setTimeout(function () { if (fk.$pop) { fk.$pop.remove(); fk.$pop = null; } }, 150);
             });
-            return $wrap;
+            return $i;
         }
 
         function fkSearch(line, m, $wrap, $i, term, fk) {
@@ -4027,7 +4477,7 @@
         // (The control handles the pre-select + unchanged-OK no-op internally.)
         function openAttrDialog(line) {
             if (!line.values.M_Product_ID) return;
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
+            // an unsaved header edit no longer blocks - the header is saved before the lines (saveHeaderThen)
             // The product must actually carry an attribute set (M_AttributeSet_ID > 0) for
             // the attribute control to be meaningful. A saved line whose product has no
             // attribute set defined must not open the control even if it's clicked - guard
@@ -4547,7 +4997,7 @@
 
         /* ---------- scan dialog ---------- */
         function openScanDialog() {
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
+            // an unsaved header edit no longer blocks - the header is saved before the lines (saveHeaderThen)
             closeDialogs();
             scanState = { rows: [], input: "", error: "" };
             var backdrop = $('<div class="vas-po303-dialog-backdrop" id="vasPo303Scan"></div>');
@@ -4724,7 +5174,6 @@
            Commits the focused cell then waits for any in-flight callout to finish before
            posting — so the line saves with the recomputed price / tax / amounts. */
         function flushAndSave() {
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
             flushActiveEdit();
             afterCallouts(function () { saveRows(); });
         }
@@ -4734,11 +5183,12 @@
            is locked from editing until the save returns - so the user can keep working
            (Add line, edit other rows) while the save is in flight.
            restrictIds (optional): map of rowId -> true. When supplied only those rows are
-           saved; used by flushPendingSave to replay a queued partial batch. */
-        function saveRows(done, restrictIds) {
+           saved; used by flushPendingSave to replay a queued partial batch.
+           headerReady: the header was just saved by saveHeaderThen (do not ask again). */
+        function saveRows(done, restrictIds, headerReady) {
             commitMorePopover();
-            if (!panelEditable()) { if (done) done(false); return; }   // read-only when doc completed/void/reversed/closed
-            if (isHeaderDirty()) { showToast(lbl("VAS_107_SaveHeaderFirst", "Please save the header record before adding lines.")); if (done) done(false); return; }
+            // read-only when doc completed/void/reversed/closed (VAS163 2026-12-04: Description saves during approval)
+            if (!panelEditable() && !descriptionOnly()) { if (done) done(false); return; }
             var batch = unsavedLines();
             if (restrictIds) batch = batch.filter(function (l) { return restrictIds[l.rowId]; });
             if (!batch.length && !restrictIds) {   // every screen since 23-Sep-2026
@@ -4752,6 +5202,11 @@
             }
             if (!batch.length || !parent) { if (done) done(false); return; }
             if (!validateUnsaved(batch)) { if (done) done(false); return; }   // AD_Column mandatory validation
+            // Header changed on the tab: save it first (confirm), then these lines.
+            if (!headerReady && tabHasUnsavedChanges()) {
+                saveHeaderThen(function (ok) { if (ok) saveRows(done, restrictIds, true); else if (done) done(false); });
+                return;
+            }
             // Prevent a concurrent POST from racing on the same DB transaction.
             // Queue the row IDs instead; flushPendingSave replays them once this POST returns.
             if (saveInFlight) {
@@ -4811,7 +5266,8 @@
                 // No per-line info (e.g. a batch-level exception) - still show it in place on
                 // the first row, and toast as a safety net.
                 var detail = (res && res.ErrorDetail) ? res.ErrorDetail : "";
-                var msg = lbl((res && res.ErrorKey) || "VAS_107_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
+                // VAS163 2026-12-03: docMsg - server keys such as VAS_107_DocAwaitingApproval carry {0}.
+                var msg = docMsg((res && res.ErrorKey) || "VAS_107_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
                 if (batch.length) batch[0]._error = msg; else showToast(msg);
             }
             render();
@@ -4888,10 +5344,24 @@
             render();
         }
 
-        function deleteSelected() {
+        function deleteSelected(headerReady) {
             if (!panelEditable()) return;             // read-only when doc completed/void/reversed/closed
-            if (blockedByDirtyHeader()) return;       // unsaved header edit — save the tab first
             var sel = selectedLines(); if (!sel.length) return;
+            // Deleting saved lines refreshes the header row from the server, which would drop
+            // unsaved header changes - so save the header first (confirm). Removing only new,
+            // never-saved lines is client-side and needs no header save.
+            var hasSaved = sel.some(function (l) { return l.values.C_OrderLine_ID > 0; });
+            if (hasSaved && headerReady !== true && tabHasUnsavedChanges()) {
+                // The header save reloads the lines, so remember the selection and restore it.
+                var selIds = {}, selRows = {};
+                sel.forEach(function (l) { if (l.values.C_OrderLine_ID > 0) selIds[l.values.C_OrderLine_ID] = true; selRows[l.rowId] = true; });
+                saveHeaderThen(function (ok) {
+                    if (!ok) return;
+                    lines.forEach(function (l) { l._sel = !!(selIds[l.values.C_OrderLine_ID] || selRows[l.rowId]); });
+                    deleteSelected(true);
+                });
+                return;
+            }
             var ids = [], localOnly = [];
             sel.forEach(function (l) { if (l.values.C_OrderLine_ID > 0) ids.push(l.values.C_OrderLine_ID); else localOnly.push(l); });
             localOnly.forEach(function (l) { var i = lines.indexOf(l); if (i >= 0) lines.splice(i, 1); });
@@ -4904,27 +5374,60 @@
                     showBusy(false);
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_107_LinesDeleted", "Lines deleted")); if (linesTotal === 0) { taxSummary = null; renderTotals(); } refreshSummary(); refreshHeaderRecord(); }
-                    else showToast(lbl((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));
+                    else showToast(docMsg((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
                 },
                 error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_DeleteFailed", "Delete failed")); }
             });
         }
 
         /* ---------- misc ---------- */
+        /* Toasts on screen, oldest first - stacked upwards so two at once (e.g. "price kept" +
+           "lines saved") don't cover each other. */
+        var activeToasts = [];
+        function layoutToasts() {
+            var offset = 0;   // px above the CSS bottom
+            for (var i = activeToasts.length - 1; i >= 0; i--) {
+                activeToasts[i][0].style.marginBottom = offset + "px";
+                offset += (activeToasts[i].outerHeight() || 40) + 8;
+            }
+        }
+
         /* Own copy of VAS.PanelUtil.showToast: the shared helper's fallback toast carries
-           the VAS_107 class, which only VAS_107's stylesheet styles. */
+           the VAS_107 class, which only VAS_107's stylesheet styles. Shown long enough to
+           read (ported from VAS_074, 19-Nov-2026): 5 s, plus 60 ms per character over ~20,
+           at most 12 s. The timer pauses while the pointer is on the toast; a click closes it. */
         function showToast(msg) {
             if (window.VIS && VIS.ADD && typeof VIS.ADD.Notification === "function") {
                 VIS.ADD.Notification(msg);
                 return;
             }
-            var $t = $('<div class="vas-po303-toast"></div>').text(msg);
+            var text = String(msg == null ? "" : msg);
+            var duration = Math.min(12000, Math.max(5000, 3800 + text.length * 60));
+            var $t = $('<div class="vas-po303-toast" role="status" aria-live="polite"></div>').text(text);
+            $t[0].style.cursor = "pointer";
             $("body").append($t);
+            activeToasts.push($t);
+            layoutToasts();
             setTimeout(function () { $t.addClass("vas-po303-toast--show"); }, 10);
-            setTimeout(function () {
+
+            var timer = null, left = duration, started = 0, closed = false;
+            function close() {
+                if (closed) return;
+                closed = true;
+                if (timer) clearTimeout(timer);
                 $t.removeClass("vas-po303-toast--show");
-                setTimeout(function () { $t.remove(); }, 300);
-            }, 2600);
+                setTimeout(function () {
+                    $t.remove();
+                    var i = activeToasts.indexOf($t);
+                    if (i >= 0) activeToasts.splice(i, 1);
+                    layoutToasts();
+                }, 300);
+            }
+            function start() { started = Date.now(); timer = setTimeout(close, left); }
+            $t.on("mouseenter", function () { if (timer) { clearTimeout(timer); timer = null; left = Math.max(1500, left - (Date.now() - started)); } });
+            $t.on("mouseleave", function () { if (!closed && !timer) start(); });
+            $t.on("click", close);
+            start();
         }
 
         function closeDialogs() { $("#vasPo303Attr, #vasPo303Scan, #vasPo303More, #vasPo303Confirm").remove(); attrState = null; scanState = null; morePopoverFor = null; }
@@ -5024,7 +5527,7 @@
              * A never-saved line is discarded entirely (discardNewLine).
              */
             onUndo: function () {
-                if (!panelEditable()) return;
+                if (!panelEditable() && !descriptionOnly()) return;   // VAS163 2026-12-04: a Description edit during approval can be undone
                 var target = (editing && lineById(editing.rowId)) || null;
                 // The row being edited, with a value typed but not yet committed (focus
                 // still in the Qty / Price / Description cell): that IS something to undo

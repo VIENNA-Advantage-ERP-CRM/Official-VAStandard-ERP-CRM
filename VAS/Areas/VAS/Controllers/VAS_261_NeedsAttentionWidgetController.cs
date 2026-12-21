@@ -59,8 +59,8 @@ namespace VAS.Controllers
     ///               dictionary for drill-list display. MRole is applied to the
     ///               single physical table alias "co" only. A drill row's detail
     ///               (its Renew / Generate invoice actions) reuses the already-
-    ///               built VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               built VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120's Log-activity
     ///               quick action already established against VAS_126, and
     ///               VAS_244/245/246/258/259/260 already reused too. The widget
@@ -75,12 +75,37 @@ namespace VAS.Controllers
     ///                          reverted to the unscoped formula. ManualDue is
     ///                          unaffected - it is specifically about manual
     ///                          renewals and keeps the RenewalType=Manual scope.
+    ///   VAI052      2026-11-26 ManualDue window widened from daysToEnd&lt;=CancelBeforeDays
+    ///                          to daysToEnd&lt;=COALESCE(CancelBeforeDays,0)+30 (the same
+    ///                          30-day lead-in as VAS_259_ManualRenewalWidget), so the
+    ///                          tile count matches that widget's list (a contract with
+    ///                          CancelBeforeDays=0 ending in 18 days showed in VAS_259
+    ///                          but 0 here).
+    ///   VAI052      2026-11-26 NoticeOverdue (tile drill + summary count) now requires
+    ///                          RenewalType='A' (bound :RenewalType_Auto): a notice
+    ///                          deadline only matters for automatically renewing
+    ///                          contracts; manual ones are covered by ManualDue.
+    ///   VAS         2026-12-08 The drill list's amounts are shown without tax and
+    ///                          surcharge.
+    ///   VAS         2026-12-08 The drill list's Status column shows the same lifecycle
+    ///                          status as the detail dialog, not the raw DocStatus.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
+    ///   VAI052      2026-12-14 NoticeOverdue (tile drill + summary count) no longer filters
+    ///                          on renewal type: automatic and manual contracts both count.
     /// </summary>
     public class VAS_261_NeedsAttentionWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_261_NeedsAttentionWidgetController).FullName);
 
         private const int DrillPageSize = 7;
+
+        // Manual renewal due = within CancelBeforeDays + this lead-in of EndDate - identical to
+        // VAS_259_ManualRenewalWidget's NoticeGraceDays so the tile count and that widget's list agree.
+        private const int NoticeGraceDays = 30;
+
+        // Integer-constant SQL fragment (compile-time constant, no user input) shared by the tile
+        // drill predicate and the summary count so the two can never drift apart.
+        private static readonly string ManualDueWindowSql = "( COALESCE(co.CancelBeforeDays, 0) + " + NoticeGraceDays.ToString(System.Globalization.CultureInfo.InvariantCulture) + " )";
 
         // Upper bound for the "Open in browser" TabWhereClause IN-list (GetContractIdsData) -
         // a single tile's population is naturally small; this just bounds a pathological case.
@@ -200,7 +225,7 @@ namespace VAS.Controllers
                AND co.Processed = 'Y'
                AND co.IsCancel = 'N'
                AND co.EndDate >= CURRENT_DATE
-               AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) <= co.CancelBeforeDays
+               AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) <= " + ManualDueWindowSql + @"
                AND NOT EXISTS (
                      SELECT 1 FROM C_Contract succ
                       WHERE succ.Ref_Contract_ID = co.C_Contract_ID
@@ -274,12 +299,11 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Resolves the four tile counts in one COUNT(CASE ...) query
-        /// (needs-attention.queries.md D-1). 2026-09-10: NoticeOverdue dropped its
-        /// RenewalType=Manual scope (per explicit spec, reverted same-day change) -
-        /// it now counts every live contract past its notice window regardless of
-        /// renewal type, matching VAS_245_RenewalActionWidget's own
-        /// Notice_Overdue_Count (also reverted). Only ManualDue still scopes to
-        /// @RenewalType_Manual, since it is specifically about manual renewals.
+        /// (needs-attention.queries.md D-1). NoticeOverdue counts every live
+        /// contract past its notice window regardless of renewal type, matching
+        /// VAS_245_RenewalActionWidget's own Notice_Overdue_Count. Only ManualDue
+        /// scopes to @RenewalType_Manual, since it is specifically about manual
+        /// renewals.
         /// </summary>
         /// <param name="ctx">Session context.</param>
         private NeedsAttentionSummary GetSummaryData(Ctx ctx)
@@ -293,7 +317,7 @@ namespace VAS.Controllers
                                   AND co.Processed = 'Y'
                                   AND co.IsCancel = 'N'
                                   AND co.EndDate >= CURRENT_DATE
-                                  AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) <= co.CancelBeforeDays
+                                  AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) <= " + ManualDueWindowSql + @"
                                   AND NOT EXISTS ( SELECT 1 FROM C_Contract succ
                                                     WHERE succ.Ref_Contract_ID = co.C_Contract_ID
                                                       AND succ.AD_Client_ID = co.AD_Client_ID
@@ -320,12 +344,12 @@ namespace VAS.Controllers
                   FROM C_Contract co
                  WHERE co.AD_Client_ID = @AD_Client_ID AND co.IsActive = 'Y'";
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
 
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, new[]
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
                 {
                     new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
                     new SqlParameter("@RenewalType_Manual", X_C_Contract.RENEWALTYPE_Manual)
@@ -376,15 +400,17 @@ namespace VAS.Controllers
                        co.CancelBeforeDays   AS Cancel_Before_Days,
                        co.RenewalType        AS Renewal_Type_Code,
                        co.DocStatus          AS Doc_Status_Code,
+                       co.IsCancel           AS Is_Cancel,
+                       co.Processed          AS Is_Processed,
                        CAST(DAYSBETWEEN(co.EndDate, CURRENT_DATE) AS INTEGER) AS Days_To_End,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total_Base
                   FROM C_Contract co
                   LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                  LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                  LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + TileWhereSql(tile);
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY " + TileOrderSql(tile) + @"
@@ -400,7 +426,7 @@ namespace VAS.Controllers
                 parameters.Add(new SqlParameter("@Off", offset));
                 parameters.Add(new SqlParameter("@Lim", limit));
 
-                dr = DB.ExecuteReader(listSql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(listSql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     string renewalTypeCode = Util.GetValueOfString(dr["Renewal_Type_Code"]);
@@ -408,6 +434,14 @@ namespace VAS.Controllers
                     DateTime? endDate = dr["End_Date"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["End_Date"]);
                     int daysToEnd = dr["Days_To_End"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Days_To_End"]);
                     int cancelBeforeDays = dr["Cancel_Before_Days"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Cancel_Before_Days"]);
+
+                    // Same status the shared detail dialog (VAS_241 GetContract) shows for this contract.
+                    string docStatusLabel = DecodeLabel(docStatusMap, docStatusCode);
+                    string lifecycleCode = VAS_241_ContractSearchWidgetController.ComputeLifecycleStatusCode(
+                        "Y".Equals(Util.GetValueOfString(dr["Is_Cancel"]), StringComparison.OrdinalIgnoreCase),
+                        docStatusCode,
+                        "Y".Equals(Util.GetValueOfString(dr["Is_Processed"]), StringComparison.OrdinalIgnoreCase),
+                        daysToEnd);
 
                     result.Rows.Add(new NeedsAttentionDrillRow
                     {
@@ -422,7 +456,9 @@ namespace VAS.Controllers
                         RenewalTypeCode = renewalTypeCode,
                         RenewalType = DecodeLabel(renewalTypeMap, renewalTypeCode),
                         DocStatusCode = docStatusCode,
-                        DocStatus = DecodeLabel(docStatusMap, docStatusCode),
+                        DocStatus = docStatusLabel,
+                        LifecycleStatusCode = lifecycleCode,
+                        LifecycleStatus = VAS_241_ContractSearchWidgetController.LifecycleStatusLabel(ctx, lifecycleCode, docStatusLabel),
                         CancelBeforeDays = cancelBeforeDays,
                         EndDate = endDate.HasValue ? endDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                         DaysToEnd = daysToEnd,
@@ -442,7 +478,7 @@ namespace VAS.Controllers
                 List<SqlParameter> countParameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 countParameters.Add(new SqlParameter("@BaseCurrency_ID", baseCurrencyId));
 
-                countReader = DB.ExecuteReader(countSql, countParameters.ToArray());
+                countReader = VAS_ContractSqlCompat.ExecuteReader(countSql, countParameters.ToArray());
                 if (countReader != null && countReader.Read())
                 {
                     result.Total = Util.GetValueOfInt(countReader["Total_Count"]);
@@ -483,7 +519,7 @@ namespace VAS.Controllers
                 List<SqlParameter> parameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 parameters.Add(new SqlParameter("@MaxIds", MaxZoomIds));
 
-                dr = DB.ExecuteReader(sql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     ids.Add(Util.GetValueOfInt(dr["Contract_Id"]));
@@ -509,7 +545,7 @@ namespace VAS.Controllers
                 SELECT cs.C_Currency_ID AS Acct_Currency_ID,
                        cur.StdPrecision AS Std_Precision,
                        cur.ISO_Code     AS ISO_Code,
-                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE cur.ISO_Code END AS Cur_Symbol
+                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE " + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @" END AS Cur_Symbol
                   FROM AD_ClientInfo ci
                   INNER JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID AND cs.IsActive = 'Y' )
                   INNER JOIN C_Currency cur  ON ( cur.C_Currency_ID  = cs.C_Currency_ID    AND cur.IsActive = 'Y' )
@@ -533,7 +569,7 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
+                dr = VAS_ContractSqlCompat.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
                 if (dr != null && dr.Read())
                 {
                     baseCurrencyId = Util.GetValueOfInt(dr["Acct_Currency_ID"]);
@@ -578,7 +614,7 @@ namespace VAS.Controllers
             if (columnId > 0)
             {
                 string sql = @"
-                    SELECT rl.Value AS Code, COALESCE(rlt.Name, rl.Name, rl.Value) AS Label
+                    SELECT rl.Value AS Code, COALESCE(rlt.Name, rl.Name, " + VAS_ContractSqlCompat.AsNationalText("rl.Value") + @") AS Label
                       FROM AD_Ref_List rl
                       INNER JOIN AD_Column col ON ( col.AD_Reference_Value_ID = rl.AD_Reference_ID )
                       LEFT OUTER JOIN AD_Ref_List_Trl rlt ON ( rlt.AD_Ref_List_ID = rl.AD_Ref_List_ID AND rlt.AD_Language = @AD_Language )
@@ -588,7 +624,7 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new[]
+                    dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
                     {
                         new SqlParameter("@AD_Column_ID", columnId),
                         new SqlParameter("@AD_Language", SqlDbType.NVarChar) { Value = language }
@@ -624,7 +660,7 @@ namespace VAS.Controllers
             int cached;
             if (ColumnIdCache.TryGetValue(cacheKey, out cached)) { return cached; }
 
-            int columnId = Util.GetValueOfInt(DB.ExecuteScalar(
+            int columnId = Util.GetValueOfInt(VAS_ContractSqlCompat.ExecuteScalar(
                 "SELECT AD_Column_ID FROM AD_Column WHERE ColumnName = @Col AND AD_Table_ID = (SELECT AD_Table_ID FROM AD_Table WHERE TableName = @Tbl)",
                 new[]
                 {
@@ -691,6 +727,8 @@ namespace VAS.Controllers
             public string RenewalType { get; set; }
             public string DocStatusCode { get; set; }
             public string DocStatus { get; set; }
+            public string LifecycleStatusCode { get; set; }
+            public string LifecycleStatus { get; set; }
             public int CancelBeforeDays { get; set; }
             public string EndDate { get; set; }
             public int DaysToEnd { get; set; }

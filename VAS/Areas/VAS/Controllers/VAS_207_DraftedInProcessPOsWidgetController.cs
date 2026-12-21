@@ -20,6 +20,7 @@
  *                    value it is compared with left lines out (6 lines shown, 4 counted) and a PO
  *                    with no Item line disappeared from the widget. Both now cover every active
  *                    line; po_value is the sum of the pop-up's Amount column (LineNetAmt).
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -34,6 +35,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -90,7 +92,7 @@ namespace VIS.Controllers
                         o.C_Currency_ID         AS currency_id,
                         o.C_ConversionType_ID   AS conversion_type_id,
                         bp.Name                 AS vendor_name,
-                        rep.Name                AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         COUNT(ol.C_OrderLine_ID) AS line_count,
                         COALESCE(SUM(ol.LineNetAmt), 0) AS po_value_document_currency
                     FROM C_Order o
@@ -123,7 +125,7 @@ namespace VIS.Controllers
                         o.C_Currency_ID,
                         o.C_ConversionType_ID,
                         bp.Name,
-                        rep.Name
+                        " + VAS_UserNameSql.FullName("rep") + @"
                     ORDER BY o.Created DESC, o.DocumentNo DESC";
 
                 // MRole.AddAccessSQL cannot parse this statement (GROUP BY / derived tables /
@@ -300,7 +302,8 @@ namespace VIS.Controllers
                         COALESCE(ol.LineNetAmt, 0)    AS line_net_amt,
                         o.DocStatus                   AS doc_status,
                         cur.CurSymbol                 AS cur_symbol,
-                        cur.ISO_Code                  AS cur_iso
+                        cur.ISO_Code                  AS cur_iso,
+                        cur.StdPrecision              AS cur_precision
                     FROM C_OrderLine ol
                     INNER JOIN C_Order o ON o.C_Order_ID = ol.C_Order_ID
                     LEFT JOIN M_Product p ON p.M_Product_ID = ol.M_Product_ID
@@ -397,7 +400,9 @@ namespace VIS.Controllers
                             isNonStock = Util.GetValueOfString(dr["IsNonStock"]) == "Y",
                             LineStatus = lineStatus,
                             CurrencySymbol = Util.GetValueOfString(dr["cur_symbol"]),
-                            CurrencyIso = Util.GetValueOfString(dr["cur_iso"])
+                            CurrencyIso = Util.GetValueOfString(dr["cur_iso"]),
+                            // VAS163 2026-11-12: document currency precision for the client-side amount format.
+                            CurrencyPrecision = dr["cur_precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["cur_precision"])
                         });
                     }
                 }

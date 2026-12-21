@@ -22,7 +22,7 @@
  *
  *                  Amounts arrive already converted into the tenant's base
  *                  (accounting-schema) currency and are formatted through the
- *                  shared VIS.Util.formatCompactAmount helper
+ *                  shared VAS.formatAmountByBrowser (compact) helper
  *                  (Scripts/app/util/CurrencyFormat.js), so the compact scale
  *                  follows the base currency - K/L/Cr for Indian-numbering
  *                  currencies, K/M/B otherwise - and the decimals follow its
@@ -230,11 +230,11 @@
                 '</div>'
             );
 
-            $card.find('.vas-233-title').text(title).attr('title', title);
+            $card.find('.vas-233-title').text(title).attr('title', title).attr('data-msgkey', 'VAS_233_BankCharges');
             /* The subtitle truncates to one line in a 2x1 cell, so the full text
                also goes on the title attribute - the explainer is never lost, it
                just moves to the tooltip on a narrow dashboard. */
-            $card.find('.vas-233-subtitle').text(subtitle).attr('title', subtitle);
+            $card.find('.vas-233-subtitle').text(subtitle).attr('title', subtitle).attr('data-msgkey', 'VAS_233_BankChargesHint');
 
             $periodBtn = $card.find('.vas-233-periodchip');
             $value = $card.find('.vas-233-value');
@@ -264,7 +264,7 @@
                     if (_disposed) { return; }
 
                     var data = parseResponse(raw);
-                    if (!data || data.error) { renderState(label('VAS_233_CouldntLoad', "Couldn't load")); return; }
+                    if (!data || data.error) { renderState(label('VAS_233_CouldntLoad', "Couldn't load"), 'VAS_233_CouldntLoad'); return; }
 
                     _periods = data.Periods || [];
                     _currency = data.Currency || null;
@@ -287,7 +287,7 @@
                 },
                 error: function () {
                     if (_disposed) { return; }
-                    renderState(label('VAS_233_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_233_CouldntLoad', "Couldn't load"), 'VAS_233_CouldntLoad');
                 }
             });
         }
@@ -308,7 +308,7 @@
 
                     var data = parseResponse(raw);
                     if (!data || data.error || !data.Loaded) {
-                        renderState(label('VAS_233_CouldntLoad', "Couldn't load"));
+                        renderState(label('VAS_233_CouldntLoad', "Couldn't load"), 'VAS_233_CouldntLoad');
                         return;
                     }
 
@@ -317,7 +317,7 @@
                 },
                 error: function () {
                     if (_disposed || periodId !== _periodId) { return; }
-                    renderState(label('VAS_233_CouldntLoad', "Couldn't load"));
+                    renderState(label('VAS_233_CouldntLoad', "Couldn't load"), 'VAS_233_CouldntLoad');
                 }
             });
         }
@@ -340,10 +340,11 @@
         /* ONLY a load failure takes the card over. Neither an empty period nor a missing
            one does - "the bank cost you nothing" is a real answer either way, and it
            renders as a zero in the tenant's currency, per the KPI empty-state rule. */
-        function renderState(text) {
+        function renderState(text, msgKey) {
             $value.removeClass('vas-233-is-loading').addClass('vas-233-hidden');
             $foot.addClass('vas-233-hidden');
             $state.removeClass('vas-233-hidden').text(text);
+            if (msgKey) { $state.attr('data-msgkey', msgKey); } else { $state.removeAttr('data-msgkey'); }
         }
 
         function renderFigures() {
@@ -363,11 +364,12 @@
                type tiers inside it read as two marks. */
             /* THE SIGN IS PART OF THE FIGURE. compact() returns a MAGNITUDE by contract, so
                a period whose charges net negative - a reversed or refunded fee - would
-               otherwise print as though the bank had taken that money. The minus goes
-               before the symbol, where a reader expects it. */
+               otherwise print as though the bank had taken that money. compactMoney passes
+               the signed value, and the browser culture places the minus and the symbol. */
             $value
                 .attr('title', valueTooltip(amount))
-                .text((amount < 0 ? '-' : '') + symbol() + compact(amount));
+                .text(compactMoney(amount))
+                .attr('data-msgkey', _data ? msgKeys('VAS_233_BankCharges', 'VAS_233_ChargePayments', 'VAS_233_StatementCharges') : 'VAS_233_BankCharges');
 
             $foot.html(deltaHtml() + countHtml(count));
         }
@@ -388,7 +390,7 @@
             var tip = label('VAS_233_Vs', 'vs') + ' ' +
                 (priorName ? priorName + ': ' : '') + amountText(Number(_data.PriorChargesAmt) || 0);
 
-            return '<span class="vas-233-delta" title="' + escapeHtml(tip) + '">' +
+            return '<span class="vas-233-delta"' + mk('VAS_233_Vs') + ' title="' + escapeHtml(tip) + '">' +
                 (up ? ICONS.up : ICONS.down) +
                 escapeHtml(text) +
             '</span>';
@@ -397,7 +399,7 @@
         /* "23 charge entries" - the number of documents behind the headline. The count is
            always shown, zero included, so the card never loses its second line. */
         function countHtml(count) {
-            return '<span class="vas-233-count">' +
+            return '<span class="vas-233-count"' + mk('VAS_233_ChargeEntries') + '>' +
                 escapeHtml(String(count) + ' ' + label('VAS_233_ChargeEntries', 'charge entries')) +
             '</span>';
         }
@@ -446,10 +448,34 @@
             return String(Math.abs(Number(value) || 0));
         }
 
+        /* Signed compact amount with the currency sign, composed by the shared
+           browser-culture formatter (sign position and separators from the browser);
+           falls back to minus + symbol + compact() when it is not loaded. */
+        function compactMoney(value) {
+            var v = Number(value) || 0;
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(v, iso(), precision(),
+                        { compact: true, symbol: symbol(), minusSign: '-' });
+                }
+                catch (e) { if (window.console) { console.log(e); } }
+            }
+            return (v < 0 ? '-' : '') + symbol() + compact(v);
+        }
+
         /* Full, non-compact amount for the tooltips: the exact figure behind the
            rounded headline. Grouping and the decimal separator come from the browser
-           locale, the decimals from the base currency's precision. */
+           locale, the decimals from the base currency's precision. The shared formatter
+           places the minus and the currency sign the way the browser culture does,
+           like the headline ("-$900.00" en-US, "-900,00 $" de-DE). */
         function amountText(value) {
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(Number(value) || 0, iso(), precision(),
+                        { symbol: symbol(), minusSign: '-' });
+                }
+                catch (e) { if (window.console) { console.log(e); } }
+            }
             var abs = Math.abs(Number(value) || 0);
             var p = precision();
             var text = abs.toLocaleString(window.navigator.language,
@@ -466,7 +492,7 @@
         /* Period picker - anchored under the chip, appended to <body>   */
         /* ------------------------------------------------------------ */
         function buildPicker() {
-            $picker = $('<div class="vas-233-pp vas-233-hidden" role="listbox" aria-label="' +
+            $picker = $('<div class="vas-233-pp vas-233-hidden" role="listbox"' + mk('VAS_233_DashboardPeriod') + ' aria-label="' +
                 escapeHtml(label('VAS_233_DashboardPeriod', 'Dashboard period')) + '"></div>');
             $('body').append($picker);
 
@@ -478,7 +504,7 @@
         }
 
         function fillPicker() {
-            var html = '<div class="vas-233-pp-h">' +
+            var html = '<div class="vas-233-pp-h"' + mk('VAS_233_DashboardPeriod') + '>' +
                 escapeHtml(label('VAS_233_DashboardPeriod', 'Dashboard period')) + '</div>';
 
             for (var i = 0; i < _periods.length; i++) {
@@ -613,6 +639,10 @@
             return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
 
         /* Every user-facing string goes through AD_Message; the fallback keeps the card
            readable when a key has not been seeded yet. */

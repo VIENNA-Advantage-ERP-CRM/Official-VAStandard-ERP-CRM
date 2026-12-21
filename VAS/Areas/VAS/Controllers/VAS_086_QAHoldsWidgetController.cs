@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
@@ -23,9 +24,23 @@ namespace VIS.Controllers
     ///               state when that schema is not installed.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-20 Created
+    ///   VAS163      2026-12-07 Performance: physical-schema lookups cached per process
     /// </summary>
     public class VAS_086_QAHoldsWidgetController : Controller
     {
+        /* VAS163 2026-12-07: performance - GetQAHolds checked the physical schema with ~50
+           dictionary queries (information_schema on PostgreSQL, USER_TAB_COLUMNS on Oracle) on
+           every open: ~8 s on the local Oracle DB, while holding the user's session lock, so every
+           other request of that user waited too. The results are now cached per process: a table /
+           column that exists is kept, a missing one is re-checked after SchemaMissRecheck so a
+           later VA010 install is picked up without a restart. Keys are case-insensitive, like the
+           UPPER() comparisons of the lookups themselves. */
+        private static readonly ConcurrentDictionary<string, KeyValuePair<bool, DateTime>> SchemaCache =
+            new ConcurrentDictionary<string, KeyValuePair<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan SchemaMissRecheck = TimeSpan.FromMinutes(10);
+        private static string _qaOwnerCache;
+        private static DateTime _qaOwnerCheckedAt = DateTime.MinValue;
+
         /// <summary>
         /// One page of unresolved QA holds for vendor GRN confirmation lines.
         /// </summary>
@@ -93,7 +108,9 @@ namespace VIS.Controllers
                Created is stamped by the database, so the browser/server time-zone gap no longer
                shifts the "held Xh" figure. */
             string holdAgeExpr = DB.IsPostgreSQL()
-                ? "ROUND(CAST(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - LineConfirm.Created)) / 3600 AS NUMERIC), 4)"
+                /* VAS163 2026-12-07: date_part('epoch', ...) instead of EXTRACT(EPOCH FROM ...) - the FROM
+                   inside EXTRACT made MRole.AddAccessSQL's parser run away (OutOfMemoryException on PostgreSQL). */
+                ? "ROUND(CAST(date_part('epoch', (LOCALTIMESTAMP - LineConfirm.Created)) / 3600 AS NUMERIC), 4)"
                 : "ROUND((SYSDATE - LineConfirm.Created) * 24, 4)";
 
             string holdSql = @"
@@ -626,6 +643,14 @@ namespace VIS.Controllers
                 return "";
             }
 
+            /* VAS163 2026-12-07: the owner lookup is cached like the table/column checks
+               (an owner found is kept, "not found" is re-checked after SchemaMissRecheck). */
+            string cachedOwner = _qaOwnerCache;
+            if (cachedOwner != null && (cachedOwner.Length > 0 || DateTime.UtcNow - _qaOwnerCheckedAt < SchemaMissRecheck))
+            {
+                return cachedOwner;
+            }
+
             string sql = @"
                 SELECT OwnerName
                 FROM (
@@ -641,7 +666,40 @@ namespace VIS.Controllers
                 WHERE ROWNUM=1";
 
             string owner = Util.GetValueOfString(DB.ExecuteScalar(sql, null, null));
-            return IsSafeDbIdentifier(owner) ? owner : "";
+            string resolvedOwner = IsSafeDbIdentifier(owner) ? owner : "";
+            _qaOwnerCheckedAt = DateTime.UtcNow;
+            _qaOwnerCache = resolvedOwner;
+            return resolvedOwner;
+        }
+
+        /// <summary>
+        /// Returns a cached table/column existence result when there is a usable one: a found
+        /// object is kept for the life of the process, a missing one only for SchemaMissRecheck.
+        /// </summary>
+        /// <param name="key">Cache key (kind, owner-qualified table, column).</param>
+        /// <param name="exists">The cached result.</param>
+        /// <returns>True when the cache answered.</returns>
+        private static bool TryGetCachedSchema(string key, out bool exists)
+        {
+            KeyValuePair<bool, DateTime> entry;
+            if (SchemaCache.TryGetValue(key, out entry) && (entry.Key || DateTime.UtcNow - entry.Value < SchemaMissRecheck))
+            {
+                exists = entry.Key;
+                return true;
+            }
+
+            exists = false;
+            return false;
+        }
+
+        /// <summary>Stores a table/column existence result and returns it.</summary>
+        /// <param name="key">Cache key.</param>
+        /// <param name="exists">Result of the dictionary lookup.</param>
+        /// <returns>The stored result.</returns>
+        private static bool CacheSchema(string key, bool exists)
+        {
+            SchemaCache[key] = new KeyValuePair<bool, DateTime>(exists, DateTime.UtcNow);
+            return exists;
         }
 
         private string FindDisplayColumn(string tableName, string[] columnNames)
@@ -749,6 +807,13 @@ namespace VIS.Controllers
 
         private bool HasTable(string tableName)
         {
+            string cacheKey = "T|" + tableName;
+            bool cachedExists;
+            if (TryGetCachedSchema(cacheKey, out cachedExists))
+            {
+                return cachedExists;
+            }
+
             string owner;
             string name;
             SplitTableName(tableName, out owner, out name);
@@ -778,11 +843,18 @@ namespace VIS.Controllers
             SqlParameter[] parameters = string.IsNullOrEmpty(owner)
                 ? new SqlParameter[] { new SqlParameter("@TableName", name) }
                 : new SqlParameter[] { new SqlParameter("@Owner", owner), new SqlParameter("@TableName", name) };
-            return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+            return CacheSchema(cacheKey, Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0);
         }
 
         private bool HasColumn(string tableName, string columnName)
         {
+            string cacheKey = "C|" + tableName + "|" + columnName;
+            bool cachedExists;
+            if (TryGetCachedSchema(cacheKey, out cachedExists))
+            {
+                return cachedExists;
+            }
+
             string owner;
             string name;
             SplitTableName(tableName, out owner, out name);
@@ -824,7 +896,7 @@ namespace VIS.Controllers
                     new SqlParameter("@TableName", name),
                     new SqlParameter("@ColumnName", columnName)
                 };
-            return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+            return CacheSchema(cacheKey, Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0);
         }
 
         private void SplitTableName(string tableName, out string owner, out string name)

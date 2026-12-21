@@ -21,6 +21,9 @@
  *                  PRC / PAQ): header flag IsBlanketPriceFixed locks a saved line's
  *                  price on the client, and a refused save reads "The price can't be
  *                  changed..." instead of the bare "[PriceCantChange]".
+ *   VAS163         09-Dec-2026 Order-line lookups (Blanket Order Line) list each line as the
+ *                  window's dropdown does: "<order no> - <date ordered>_<product>_<line no>"
+ *                  (same as VAS_304).
  ******************************************************/
 
 using System;
@@ -637,6 +640,12 @@ namespace VASLogic.Models.VAS_303
                     ps.Add(new SqlParameter("@kw", "%" + term.ToLower() + "%"));
                 }
                 Dictionary<string, string> rowVars = BuildRowVars(req.RowValues);
+                // VAS163 2026-12-04: Blanket Order Line's rule reads the HEADER's blanket (@C_Order_Blanket@), which
+                // is neither a line value nor in the session context here, so the rule was skipped and every order
+                // line was listed. The order's blanket is supplied (header column, else its lines' blanket); none ->
+                // 0, so a release without a blanket lists nothing rather than every line of the client.
+                if (!rowVars.ContainsKey("C_Order_Blanket"))
+                    rowVars["C_Order_Blanket"] = ResolveBlanketOrderId(req.C_Order_ID, parent).ToString(CultureInfo.InvariantCulture);
                 string pred = GetValRulePredicate(ctx, req.ColumnName, def.TableName, alias, req.C_Order_ID, rowVars);
                 if (pred.Length > 0) sql.Append(" AND (").Append(pred).Append(")");
             }
@@ -670,15 +679,23 @@ namespace VASLogic.Models.VAS_303
         /// <summary>
         /// Display expression for a lookup that points at C_OrderLine (blanket order line,
         /// quotation line). C_OrderLine has no identifier column, so the generic builder
-        /// would fall back to showing the raw id — name the line by its document instead:
-        /// "&lt;order DocumentNo&gt; - &lt;line no&gt;".
+        /// would fall back to showing the raw id — name the line as the window does:
+        /// "&lt;order DocumentNo&gt; - &lt;date ordered&gt;_&lt;product&gt;_&lt;line no&gt;".
         /// </summary>
         private string OrderLineDisplayExpr()
         {
-            const string docNo = "(SELECT o.DocumentNo FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
-            if (DB.IsPostgreSQL() || DB.IsOracle())
-                return docNo + " || ' - ' || {a}.Line";
-            return "CONCAT(" + docNo + ", ' - ', {a}.Line)";
+            // VAS163 2026-12-09: same as VAS_304 (2026-12-08) - the text the window's own Blanket Order Line dropdown
+            // shows (the framework's C_OrderLine identifier): "<order no> - <date ordered yyyy-MM-dd>_<product name>_<line no>".
+            // On PostgreSQL each part is COALESCEd, so a NULL part (a charge line has no product) leaves it empty
+            // instead of blanking the whole text; Oracle's || already skips a NULL, and COALESCE there would mix
+            // NVARCHAR names with a VARCHAR '' (ORA-12704).
+            const string order = "(SELECT o.DocumentNo || ' - ' || TO_CHAR(o.DateOrdered, 'YYYY-MM-DD') FROM C_Order o WHERE o.C_Order_ID = {a}.C_Order_ID)";
+            const string product = "(SELECT p.Name FROM M_Product p WHERE p.M_Product_ID = {a}.M_Product_ID)";
+            if (DB.IsOracle())
+                return order + " || '_' || " + product + " || '_' || TO_CHAR({a}.Line)";
+            if (DB.IsPostgreSQL())
+                return "COALESCE(" + order + ", '') || '_' || COALESCE(" + product + ", '') || '_' || COALESCE(CAST({a}.Line AS VARCHAR(20)), '')";
+            return "CONCAT(COALESCE(" + order + ", ''), '_', COALESCE(" + product + ", ''), '_', COALESCE(CAST({a}.Line AS VARCHAR(20)), ''))";
         }
 
         private Dictionary<string, RefLookupDef> _refDefByColumn;
@@ -972,7 +989,15 @@ namespace VASLogic.Models.VAS_303
             data.CurSymbol = Util.GetValueOfString(r["CurrencySymbol"]);
             data.CurISO = Util.GetValueOfString(r["CurrencyISOCode"]);
             data.IsProcessingByOther = IsProcessingByOtherUser(ctx, data.C_Order_ID);
-            data.IsEditable = !data.Processed && !data.IsProcessingByOther
+            // VAS163 2026-12-03: an order waiting on an approver is read-only (panel and SaveLines / DeleteLines).
+            data.IsAwaitingApproval = IsAwaitingApproval(ctx, data.C_Order_ID);
+            data.IsEditable = !data.Processed && !data.IsProcessingByOther && !data.IsAwaitingApproval
+                && data.DocStatus != "CO" && data.DocStatus != "CL"
+                && data.DocStatus != "VO" && data.DocStatus != "RE";
+            // VAS163 2026-12-04: while it waits on an approver only the lines' Description may change.
+            // The approval workflow itself keeps C_Order.Processing = 'Y', so IsProcessingByOther
+            // (true for every user but the submitter) must not block it here.
+            data.IsDescriptionEditable = data.IsAwaitingApproval && !data.Processed
                 && data.DocStatus != "CO" && data.DocStatus != "CL"
                 && data.DocStatus != "VO" && data.DocStatus != "RE";
             if (data.LogicContext.ContainsKey("C_Order_Blanket"))
@@ -1271,6 +1296,37 @@ namespace VASLogic.Models.VAS_303
                                      new SqlParameter("@AD_Table_ID", MTable.Get_Table_ID("C_Order")) }, null));
             if (userId <= 0) userId = Util.GetValueOfInt(r["UpdatedBy"]);
             return userId != ctx.GetAD_User_ID();
+        }
+
+        // VAS163 2026-12-03: approval lock - the order's document workflow waits on a person.
+        /// <summary>
+        /// True when the order has been submitted for approval and the approval is still
+        /// open: an active workflow activity on this C_Order record is Suspended ('OS' -
+        /// waiting on a person) inside a workflow process that is still Running / Suspended.
+        /// DocStatus alone cannot tell (an order in approval may read DR / IP, both editable).
+        /// Deliberately not wrapped in MRole.AddAccessSQL: the activity usually belongs to
+        /// the approver's organisation / role, and a lock check that the current user's
+        /// access rules can hide would let the lines be changed during approval.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <returns>true while an approval is pending</returns>
+        public bool IsAwaitingApproval(Ctx ctx, int C_Order_ID)
+        {
+            if (C_Order_ID <= 0) return false;
+            int tableId = MTable.Get_Table_ID("C_Order");
+            if (tableId <= 0) return false;
+            int cnt = Util.GetValueOfInt(DB.ExecuteScalar(@"SELECT COUNT(1) FROM AD_WF_Activity a
+                             INNER JOIN AD_WF_Process p ON (p.AD_WF_Process_ID = a.AD_WF_Process_ID)
+                             WHERE a.AD_Table_ID = @AD_Table_ID
+                               AND a.Record_ID = @Record_ID
+                               AND a.IsActive = 'Y'
+                               AND a.WFState = 'OS'
+                               AND p.IsActive = 'Y'
+                               AND p.WFState IN ('OR', 'OS')",
+                new SqlParameter[] { new SqlParameter("@AD_Table_ID", tableId),
+                                     new SqlParameter("@Record_ID", C_Order_ID) }, null));
+            return cnt > 0;
         }
 
         /// <summary>
@@ -2669,7 +2725,11 @@ namespace VASLogic.Models.VAS_303
             }
             if (!ctxData.IsEditable)
             {
-                res.ErrorKey = "VAS_107_OrderNotEditable";
+                // VAS163 2026-12-04: awaiting approval - only the Description of saved lines is written.
+                if (ctxData.IsDescriptionEditable)
+                    return SaveDescriptionsOnly(ctx, C_Order_ID, AD_Window_ID, rows, page, ctxData);
+                // VAS163 2026-12-03: say why when the order is waiting on an approver.
+                res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable";
                 return res;
             }
 
@@ -2678,6 +2738,10 @@ namespace VASLogic.Models.VAS_303
             {
                 MOrder order = new MOrder(ctx, C_Order_ID, trx);
                 ShiftNewLinesToTop(C_Order_ID, rows, trx);
+                // Bulk mode: each line save skips the order tax / header total update; it runs once
+                // for the batch below (MOrder.FinishBulkLineUpdate). Needs order as every line's parent.
+                List<MOrderLine> savedLines = new List<MOrderLine>();
+                order.IsBulkLineUpdate = true;
                 foreach (OrderLineInput input in rows)
                 {
                     if (input.M_Product_ID <= 0 && input.C_Charge_ID <= 0)
@@ -2689,6 +2753,8 @@ namespace VASLogic.Models.VAS_303
 
                     if (input.C_OrderLine_ID <= 0)
                         line.SetOrder(order);
+                    else
+                        line.SetHeaderInfo(order);  // existing lines too, so the line save sees the bulk flag on its parent
 
                     // A saved line whose product / charge was swapped (a Drafted order keeps
                     // the cell editable): the previous product's attribute instance must not
@@ -2800,13 +2866,28 @@ namespace VASLogic.Models.VAS_303
                             Message = err
                         });
                     }
+                    else
+                    {
+                        savedLines.Add(line);
+                    }
                 }
+                order.IsBulkLineUpdate = false;
 
                 if (res.LineErrors.Count > 0)
                 {
                     trx.Rollback();
                     res.ErrorKey = "VAS_107_SaveFailed";
                     res.ErrorDetail = res.LineErrors[0].Message;
+                    return res;
+                }
+
+                // Order tax per tax rate and header totals - once for the batch
+                if (!order.FinishBulkLineUpdate(savedLines))
+                {
+                    trx.Rollback();
+                    ValueNamePair fp = VLogger.RetrieveError();
+                    res.ErrorKey = "VAS_107_SaveFailed";
+                    res.ErrorDetail = fp != null ? (string.IsNullOrEmpty(fp.GetName()) ? Msg.GetMsg(ctx, fp.GetValue()) : fp.GetName()) : "";
                     return res;
                 }
 
@@ -2833,6 +2914,84 @@ namespace VASLogic.Models.VAS_303
             // The lines this save created are numbered above every other line (ShiftNewLinesToTop),
             // so they sit on the FIRST page only. Saved from a later page they leave the page the
             // user is on - the page itself is kept (07-Oct-2026).
+            res.LinesTotal = total;
+            res.LinePage = page;
+            res.LinePageSize = LINE_PAGE_SIZE;
+            decimal soNet, soTax, soTcs;
+            ComputeOtherPageTotals(ctx, C_Order_ID, res.Lines, ctxData.IsTaxIncluded, out soNet, out soTax, out soTcs);
+            res.OtherPagesSubtotal = soNet; res.OtherPagesTax = soTax; res.OtherPagesTcs = soTcs;
+            return res;
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: save while the order waits on an approver. Only the Description of
+        /// lines already saved on this order is written; product, quantity, price, tax and every
+        /// other value sent are ignored, and a new line is refused. One transaction for the batch.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="C_Order_ID">order shown by the panel</param>
+        /// <param name="AD_Window_ID">hosting window (line tabs for the reload)</param>
+        /// <param name="rows">lines sent by the panel</param>
+        /// <param name="page">line page to return</param>
+        /// <param name="ctxData">parent context already loaded by SaveLines</param>
+        /// <returns>save result with the reloaded page</returns>
+        private OrderSaveResult SaveDescriptionsOnly(Ctx ctx, int C_Order_ID, int AD_Window_ID, List<OrderLineInput> rows, int page, CreateOrderPanelData ctxData)
+        {
+            OrderSaveResult res = new OrderSaveResult();
+            if (rows.Exists(r => r.C_OrderLine_ID <= 0))
+            {
+                res.ErrorKey = "VAS_107_DocAwaitingApproval";
+                return res;
+            }
+
+            Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS303Desc_" + C_Order_ID));
+            try
+            {
+                foreach (OrderLineInput input in rows)
+                {
+                    MOrderLine line = new MOrderLine(ctx, input.C_OrderLine_ID, trx);
+                    if (line.Get_ID() <= 0 || line.GetC_Order_ID() != C_Order_ID) continue;
+                    string desc = input.Description ?? "";
+                    if (string.Equals(line.GetDescription() ?? "", desc, StringComparison.Ordinal)) continue;
+                    line.SetDescription(desc);
+                    if (!line.Save())
+                    {
+                        ValueNamePair vp = VLogger.RetrieveError();
+                        res.LineErrors.Add(new OrderLineSaveError
+                        {
+                            RowKey = input.RowKey,
+                            C_OrderLine_ID = input.C_OrderLine_ID,
+                            Line = input.Line,
+                            Message = vp != null ? (string.IsNullOrEmpty(vp.GetName()) ? Msg.GetMsg(ctx, vp.GetValue()) : vp.GetName()) : ""
+                        });
+                    }
+                }
+                if (res.LineErrors.Count > 0)
+                {
+                    trx.Rollback();
+                    res.ErrorKey = "VAS_107_SaveFailed";
+                    res.ErrorDetail = res.LineErrors[0].Message;
+                    return res;
+                }
+                trx.Commit();
+            }
+            catch (Exception ex)
+            {
+                trx.Rollback();
+                log.Log(Level.SEVERE, "VAS_303 SaveDescriptionsOnly failed", ex);
+                res.ErrorKey = "VAS_107_SaveFailed";
+                res.ErrorDetail = ex.Message;
+                return res;
+            }
+            finally
+            {
+                trx.Close();
+            }
+
+            res.Success = true;
+            if (page < 0) page = 0;
+            int total;
+            res.Lines = LoadLines(ctx, C_Order_ID, ResolveOrderLineTabs(AD_Window_ID), page, IsRealOrder(ctxData), out total);
             res.LinesTotal = total;
             res.LinePage = page;
             res.LinePageSize = LINE_PAGE_SIZE;
@@ -2888,7 +3047,8 @@ namespace VASLogic.Models.VAS_303
             CreateOrderPanelData ctxData = new CreateOrderPanelData();
             LoadParentContext(ctx, C_Order_ID, ctxData);
             if (ctxData.C_Order_ID <= 0) { res.ErrorKey = "VAS_107_NoAccess"; return res; }
-            if (!ctxData.IsEditable) { res.ErrorKey = "VAS_107_OrderNotEditable"; return res; }
+            // VAS163 2026-12-03: say why when the order is waiting on an approver.
+            if (!ctxData.IsEditable) { res.ErrorKey = ctxData.IsAwaitingApproval ? "VAS_107_DocAwaitingApproval" : "VAS_107_OrderNotEditable"; return res; }
 
             Trx trx = Trx.GetTrx(Trx.CreateTrxName("VAS303Delete_" + C_Order_ID));
             try
@@ -3018,6 +3178,11 @@ namespace VASLogic.Models.VAS_303
         public bool Processed { get; set; }
         /// <summary>C_Order.Processing = 'Y' by another user's document action - lines read-only.</summary>
         public bool IsProcessingByOther { get; set; }
+        // VAS163 2026-12-03: order submitted for approval (open, suspended workflow activity) - lines read-only.
+        /// <summary>The order's document workflow waits on an approver - lines read-only.</summary>
+        public bool IsAwaitingApproval { get; set; }
+        /// <summary>VAS163 2026-12-04: awaiting approval, yet the lines' Description may still be changed and saved.</summary>
+        public bool IsDescriptionEditable { get; set; }
         public bool IsEditable { get; set; }
         public int LinesTotal { get; set; }
         public int LinePage { get; set; }

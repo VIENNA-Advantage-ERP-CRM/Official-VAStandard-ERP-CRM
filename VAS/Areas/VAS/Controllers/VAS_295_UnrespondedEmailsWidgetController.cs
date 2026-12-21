@@ -11,11 +11,13 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Text.RegularExpressions;
 using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -39,6 +41,9 @@ namespace VAS.Controllers
     ///               never applies MRole to C_ProjectPhase.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_295_UnrespondedEmailsWidgetController : Controller
     {
@@ -98,7 +103,7 @@ namespace VAS.Controllers
                     FROM C_BPartner bp
                     WHERE bp.IsActive = 'Y'
                       AND bp.AD_Client_ID = @Client_ID
-                      AND bp.IsCustomer = 'Y'";
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'";
                 customerBodySql = MRole.GetDefault(ctx).AddAccessSQL(customerBodySql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 // Each customer's own e-mails (not Letters), newest first per
@@ -131,13 +136,13 @@ namespace VAS.Controllers
                     )
                     SELECT cb.C_BPartner_ID AS Customer_Id,
                            cb.Customer_Name AS Customer_Name,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
-                           COALESCE(rm.Mail_Title, N'') AS Mail_Title,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
+                           rm.Mail_Title AS Mail_Title,
                            rm.Mail_Date AS Mail_Date,
                            " + TodayDateExpr() + @" AS As_Of_Date,
                            COUNT(1) OVER () AS Total_Customers
                     FROM CustomerBody cb
-                    INNER JOIN RankedMail rm ON (rm.C_BPartner_ID=cb.C_BPartner_ID AND rm.RN=1 AND COALESCE(rm.Is_Mail_Sent, N'') <> 'Y')
+                    INNER JOIN RankedMail rm ON (rm.C_BPartner_ID=cb.C_BPartner_ID AND rm.RN=1 AND COALESCE(rm.Is_Mail_Sent, 'N') <> 'Y')
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=cb.SalesRep_ID AND owner.AD_Client_ID = @Client_ID AND owner.IsActive = 'Y')
                     ORDER BY rm.Mail_Date ASC,
                              cb.Customer_Name ASC,
@@ -150,7 +155,9 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new SqlParameter[] { new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()) });
+                    // @Client_ID occurs twice (customer body + owner join): one bind per occurrence, in SQL order.
+                    SqlParameter[] mailParams = BindInOrder(ref sql, new Dictionary<string, object> { { "Client_ID", ctx.GetAD_Client_ID() } });
+                    dr = DB.ExecuteReader(sql, mailParams);
                     while (dr != null && dr.Read())
                     {
                         total = Util.GetValueOfInt(dr["Total_Customers"]);
@@ -172,7 +179,7 @@ namespace VAS.Controllers
                             customerId = Util.GetValueOfInt(dr["Customer_Id"]),
                             customerName = Util.GetValueOfString(dr["Customer_Name"]),
                             ownerName = Util.GetValueOfString(dr["Owner_Name"]),
-                            mailTitle = Util.GetValueOfString(dr["Mail_Title"]),
+                            mailTitle = Util.GetValueOfString(dr["Mail_Title"]) ?? "",
                             unrespDays = unrespDays
                         });
                     }
@@ -198,6 +205,36 @@ namespace VAS.Controllers
             }
         }
 
+        /// <summary>
+        /// Oracle binds positionally: every placeholder occurrence in the SQL text needs its own
+        /// bind, in order of appearance. A repeated named placeholder, or parameters listed in a
+        /// different order than they appear, raises ORA-01008 or silently binds the wrong value
+        /// (e.g. a language string into AD_Client_ID -> ORA-01722). Numbers each occurrence of a
+        /// known placeholder (@Client_ID -> @Client_ID_1, @Client_ID_2 ...) and returns one
+        /// parameter per occurrence, in SQL order. Call AFTER MRole.AddAccessSQL / concatenation.
+        /// </summary>
+        private static SqlParameter[] BindInOrder(ref string sql, Dictionary<string, object> values)
+        {
+            Dictionary<string, object> lookup = new Dictionary<string, object>(values, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<SqlParameter> list = new List<SqlParameter>();
+
+            sql = Regex.Replace(sql, @"@([A-Za-z_][A-Za-z0-9_]*)", delegate (Match m)
+            {
+                string name = m.Groups[1].Value;
+                object value;
+                if (!lookup.TryGetValue(name, out value)) { return m.Value; }
+                int n;
+                seen.TryGetValue(name, out n);
+                n++;
+                seen[name] = n;
+                string unique = "@" + name + "_" + n;
+                list.Add(new SqlParameter(unique, value));
+                return unique;
+            });
+
+            return list.ToArray();
+        }
         private void CloseReader(IDataReader reader)
         {
             if (reader == null) { return; }

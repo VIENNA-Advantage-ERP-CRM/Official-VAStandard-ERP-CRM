@@ -1054,3 +1054,17 @@ select.vas_106-ffInput { appearance: none; -webkit-appearance: none; cursor: poi
     padding-top: 0.625em;
     border-top: 1px solid var(--vaso-row-div);
 }
+
+/* VAI154: deleted order lines (kept in the line history): view only. The history icon sits at the right of the title row. */
+.vas_106-dsecRight { display: flex; align-items: center; gap: 0.5em; flex: none; margin-left: auto; }
+[dir="rtl"] .vas_106-dsecRight { margin-left: 0; margin-right: auto; }
+.vas_106-dsecCount { font-size: 0.8125em; color: var(--vaso-muted); white-space: nowrap; }
+.vas_106-dsecRight .vas_106-delBtn { flex: none; border: 1px solid var(--vaso-card-bd); }
+.vas_106-delRow:hover { background: transparent; }
+.vas_106-delTitle { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
+.vas_106-delTitle .vas_106-itName { min-width: 0; color: var(--vaso-muted); text-decoration: line-through; }
+.vas_106-delRow .vas_106-delFig { color: var(--vaso-muted); text-decoration: line-through; }
+.vas_106-delTag {
+    flex: none; padding: 0.1em 0.55em; border: 1px solid #F3C2C2; border-radius: 999px;
+    background: #FDECEC; color: #B42318; font-size: 0.85em; font-weight: 700; white-space: nowrap;
+}

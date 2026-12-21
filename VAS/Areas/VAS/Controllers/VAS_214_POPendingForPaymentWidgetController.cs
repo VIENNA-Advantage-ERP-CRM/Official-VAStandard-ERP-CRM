@@ -244,7 +244,7 @@ namespace VIS.Controllers
                     ORDER BY
                         CASE
                             WHEN i.C_Order_ID IS NOT NULL THEN i.payment_due
-                            ELSE COALESCE(r.received_on, o.DateOrdered) + COALESCE(pt.NetDays, 0)
+                            ELSE CAST(COALESCE(r.received_on, o.DateOrdered) AS DATE) + COALESCE(pt.NetDays, 0) -- VAS163 2026-12-03: CAST to DATE so DATE + days works on PostgreSQL (timestamp + integer has no operator)
                         END ASC,
                         o.DocumentNo ASC";
 

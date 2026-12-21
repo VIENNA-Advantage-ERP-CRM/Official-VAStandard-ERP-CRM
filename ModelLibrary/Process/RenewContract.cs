@@ -104,6 +104,7 @@ namespace ViennaAdvantageServer.Process
                             New.SetSalesRep_ID(contact.GetSalesRep_ID());
                             New.SetC_ConversionType_ID(contact.GetC_ConversionType_ID());
                             New.SetC_PaymentTerm_ID(contact.GetC_PaymentTerm_ID());
+                            CopyPaymentMethod(contact, New);
 
                             frequency = contact.GetC_Frequency_ID();
                             New.SetC_Frequency_ID(frequency);
@@ -283,6 +284,7 @@ namespace ViennaAdvantageServer.Process
                             New.SetSalesRep_ID(contact.GetSalesRep_ID());
                             New.SetC_ConversionType_ID(contact.GetC_ConversionType_ID());
                             New.SetC_PaymentTerm_ID(contact.GetC_PaymentTerm_ID());
+                            CopyPaymentMethod(contact, New);
                             New.SetC_Frequency_ID(frequency);
 
                             // invoice Count Start                       
@@ -477,6 +479,22 @@ namespace ViennaAdvantageServer.Process
                 }
             }
             return Msg.GetMsg(GetCtx(), "ContractNotRenew");
+        }
+
+        /// <summary>
+        /// The renewed contract keeps the Payment Method of the contract it renews (its invoices take it from there).
+        /// Skipped where C_Contract has no VA009_PaymentMethod_ID column yet.
+        /// </summary>
+        /// <param name="oldContract">Contract being renewed</param>
+        /// <param name="newContract">New contract</param>
+        private void CopyPaymentMethod(X_C_Contract oldContract, X_C_Contract newContract)
+        {
+            // by column name: X_C_Contract has no accessor for this column
+            if (newContract.Get_ColumnIndex("VA009_PaymentMethod_ID") >= 0)
+            {
+                int paymentMethodId = Util.GetValueOfInt(oldContract.Get_Value("VA009_PaymentMethod_ID"));
+                newContract.Set_Value("VA009_PaymentMethod_ID", paymentMethodId > 0 ? (object)paymentMethodId : null);
+            }
         }
 
         /// <summary>

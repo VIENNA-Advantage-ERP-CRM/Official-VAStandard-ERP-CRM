@@ -212,6 +212,24 @@
             );
         }
 
+        // Signed amount in the browser culture via the shared formatter; fallback: "-" + symbol + fmtAmt(abs).
+        function fmtMoney(amount, precision, isoCode, symbol) {
+            var numericAmount = Number(amount || 0);
+
+            if (isNaN(numericAmount)) {
+                numericAmount = 0;
+            }
+
+            if (isoCode && window.VAS && typeof VAS.formatAmountByBrowser === "function") {
+                try {
+                    return VAS.formatAmountByBrowser(numericAmount, isoCode, precision, { symbol: symbol || "" });
+                }
+                catch (e) { if (window.console) { console.log(e); } }
+            }
+
+            return (numericAmount < 0 ? "-" : "") + (symbol || "") + fmtAmt(Math.abs(numericAmount), precision);
+        }
+
         function resolveTotalCount(totalCount, visibleCount, pageSize, totalPages) {
             var total =
                 Number(
@@ -450,6 +468,47 @@
             );
         }
 
+        /* data-msgkey: keys behind getAjaxErrorMessage / getResponseMessage (none for plain server text). */
+        function getAjaxErrorKey(
+            xhr,
+            fallbackKey
+        ) {
+            var response =
+                normalizeResponse(
+                    xhr &&
+                    xhr.responseText
+                );
+
+            if (response) {
+                if (response.errorKey || response.messageKey) {
+                    return response.errorKey || response.messageKey;
+                }
+
+                return response.errorText || response.error || response.message
+                    ? null
+                    : (fallbackKey || "VIS_Error");
+            }
+
+            return fallbackKey || "VIS_Error";
+        }
+
+        function getResponseMessageKey(
+            response,
+            fallbackKey
+        ) {
+            if (!response) {
+                return fallbackKey;
+            }
+
+            if (response.errorKey || response.messageKey) {
+                return response.errorKey || response.messageKey;
+            }
+
+            return response.errorText || response.error || response.message
+                ? null
+                : fallbackKey;
+        }
+
         /**
          * Returns the original stored reference value.
          *
@@ -640,7 +699,7 @@
                 clockIcon +
                 "</div>" +
 
-                '<div class="w-title">' +
+                '<div class="w-title" data-msgkey="VAS_045_PendingActionQueue">' +
 
                 esc(
                     lbl(
@@ -673,6 +732,8 @@
 
                 'class="VAS-gljpq-page-btn VAS-gljpq-prev" ' +
 
+                'data-msgkey="VIS_Previous" ' +
+
                 'aria-label="' +
 
                 esc(
@@ -693,6 +754,8 @@
                 '<button type="button" ' +
 
                 'class="VAS-gljpq-page-btn VAS-gljpq-next" ' +
+
+                'data-msgkey="VIS_Next" ' +
 
                 'aria-label="' +
 
@@ -906,7 +969,8 @@
                                     lbl(
                                         "VIS_Error",
                                         "Error Loading Data."
-                                    )
+                                    ),
+                                    "VIS_Error"
                                 );
 
                                 return;
@@ -923,7 +987,8 @@
                                             "VAS_045_LoadPendingQueueFailed",
                                             "Could Not Load Pending Queue"
                                         )
-                                    )
+                                    ),
+                                    getResponseMessageKey(data, "VAS_045_LoadPendingQueueFailed")
                                 );
 
                                 return;
@@ -938,7 +1003,8 @@
                                     lbl(
                                         "VIS_Error",
                                         "Error Loading Data."
-                                    )
+                                    ),
+                                    "VIS_Error"
                                 );
 
                                 return;
@@ -969,7 +1035,8 @@
                                         "VAS_045_LoadPendingQueueFailed",
                                         "Error Loading Pending Journal Queue."
                                     )
-                                )
+                                ),
+                                getAjaxErrorKey(xhr, "VAS_045_LoadPendingQueueFailed")
                             );
                         },
 
@@ -1032,7 +1099,7 @@
                     "VAS_045_Items",
                     "Items"
                 )
-            );
+            ).attr("data-msgkey", "VAS_045_Items");
 
             if (!queue.length) {
                 $body
@@ -1040,7 +1107,7 @@
                         "is-empty"
                     )
                     .html(
-                        '<div class="VAS-gljpq-empty">' +
+                        '<div class="VAS-gljpq-empty" data-msgkey="VIS_NoData">' +
 
                         esc(
                             lbl(
@@ -1207,15 +1274,18 @@
                     amountNumber = 0;
                 }
 
-                var amountSign =
-                    amountNumber < 0 ? "-" : "";
+                var itemIso =
+                    item.ISOCode ||
+                    data.ISOCode ||
+                    data.currencyISO ||
+                    "";
 
                 var amountText =
-                    amountSign +
-                    itemSymbol +
-                    fmtAmt(
-                        Math.abs(amountNumber),
-                        itemPrecision
+                    fmtMoney(
+                        amountNumber,
+                        itemPrecision,
+                        itemIso,
+                        itemSymbol
                     );
 
                 var markerType =
@@ -1255,6 +1325,13 @@
 
                     amountText;
 
+                /* data-msgkey: the Overdue suffix rides in ageText (row title, and the meta line when shown there). */
+                var overdueKey =
+                    item.IsOverdue ? "VAS_045_Overdue" : "";
+
+                var metaOverdueKey =
+                    overdueKey && metaParts.slice(1).indexOf(esc(ageText)) >= 0 ? overdueKey : "";
+
                 html +=
                     '<div class="VAS-gljpq-item" ' +
 
@@ -1269,6 +1346,8 @@
                     'role="button" ' +
 
                     'tabindex="0" ' +
+
+                    (overdueKey ? 'data-msgkey="' + overdueKey + '" ' : "") +
 
                     'title="' +
                     esc(itemInformation) +
@@ -1288,6 +1367,7 @@
                     'data-journal-id="' +
                     journalId +
                     '" role="link" tabindex="0" ' +
+                    'data-msgkey="VAS_045_OpenRecord" ' +
                     'title="' +
                     esc(lbl("VAS_045_OpenRecord", "Open record")) +
                     '">' +
@@ -1302,7 +1382,9 @@
 
                     "</div>" +
 
-                    '<div class="VAS-gljpq-meta">' +
+                    '<div class="VAS-gljpq-meta"' +
+                    (metaOverdueKey ? ' data-msgkey="' + metaOverdueKey + '"' : "") +
+                    '>' +
 
                     '<span class="VAS-gljpq-pill ' +
                     pillClass +
@@ -1453,7 +1535,7 @@
                         pageSize,
                         totalCount
                     )
-                );
+                ).attr("data-msgkey", "VAS_045_Showing, VIS_Of");
 
                 $pageCount.text(
                     pageNo +
@@ -1464,11 +1546,11 @@
                     ) +
                     " " +
                     totalPages
-                );
+                ).attr("data-msgkey", "VIS_Of");
             }
             else {
-                $pageText.text("");
-                $pageCount.text("");
+                $pageText.text("").attr("data-msgkey", null);
+                $pageCount.text("").attr("data-msgkey", null);
             }
 
             $previousButton.prop(
@@ -1519,7 +1601,7 @@
             catch (e) { /* zoom is best-effort */ }
         }
 
-        function showError(message) {
+        function showError(message, msgKey) {
             if (
                 !$root ||
                 !$root.length
@@ -1537,6 +1619,9 @@
                     "VIS_Error",
                     "Error Loading Data."
                 );
+
+            var errKey =
+                message ? msgKey : "VIS_Error";
 
             currentData =
                 null;
@@ -1558,7 +1643,9 @@
                     "is-empty"
                 )
                 .html(
-                    '<div class="VAS-gljpq-empty">' +
+                    '<div class="VAS-gljpq-empty"' +
+                    (errKey ? ' data-msgkey="' + esc(errKey) + '"' : "") +
+                    '>' +
 
                     esc(text) +
 
@@ -1575,7 +1662,7 @@
                     "VAS_045_Items",
                     "Items"
                 )
-            );
+            ).attr("data-msgkey", "VAS_045_Items");
 
             updatePager();
         }

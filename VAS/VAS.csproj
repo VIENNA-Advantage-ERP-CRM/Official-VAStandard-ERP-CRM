@@ -234,6 +234,7 @@
     <Compile Include="Areas\VAS\Controllers\VAS_265_ServiceUnderContractWidgetController.cs" />
     <Compile Include="Areas\VAS\Controllers\VAS_266_BillingProgressWidgetController.cs" />
     <Compile Include="Areas\VAS\Controllers\VAS_267_NewContractsWidgetController.cs" />
+    <Compile Include="Areas\VAS\Controllers\VAS_ContractSqlCompat.cs" />
     <Compile Include="Areas\VAS\Controllers\VAS_268_GlobalSalesSearchWidgetController.cs" />
     <Compile Include="Areas\VAS\Controllers\VAS_270_SalesOrdersCompletedMTDWidgetController.cs" />
     <Compile Include="Areas\VAS\Controllers\VAS_271_SOsPendingDeliveryWidgetController.cs" />
@@ -538,6 +539,7 @@
     <Content Include="Areas\VAS\Content\VAS_265_ServiceUnderContractWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_266_BillingProgressWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_267_NewContractsWidget.css" />
+    <Content Include="Areas\VAS\Content\VAS_ContractProcessRunner.css" />
     <Content Include="Areas\VAS\Content\VAS_268_GlobalSalesSearchWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_269_NewSalesOrderQuickActionWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_270_SalesOrdersCompletedMTDWidget.css" />
@@ -563,6 +565,7 @@
     <Content Include="Areas\VAS\Content\VAS_236_ReceiptvsPaymentWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_238_UnreconciledBankLineWidget.css" />
     <Content Include="Areas\VAS\Content\VAS_218_CreateOppLines.css" />
+    <Content Include="Areas\VAS\Content\VAS_RelatedProducts.css" />
     <Content Include="Areas\VAS\Content\VAS_247_MaterialTransferBottomPanel.css" />
     <Content Include="Areas\VAS\Content\VAS_248_DeliveryOrderBottomPanel.css" />
     <Content Include="Areas\VAS\Content\VAS_249_GRNBottomPanel.css" />
@@ -882,10 +885,13 @@
     <Content Include="Areas\VAS\Scripts\app\widgets\ExpectedThisWeekWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\TotalAmountReceivedThisMonthWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\util\CurrencyFormat.js" />
+    <Content Include="Areas\VAS\Scripts\app\util\BrowserCultureFormatter.js" />
     <Content Include="Areas\VAS\Scripts\app\util\AttributeControl.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_PanelUtil.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_ZoomUtil.js" />
+    <Content Include="Areas\VAS\Scripts\app\util\VAS_TabNavUtil.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_OverlayWatch.js" />
+    <Content Include="Areas\VAS\Scripts\app\util\VAS_ContractProcessRunner.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AgingReceivablesWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AvgDaysToPayWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\InvoicesWidget.js" />
@@ -1100,6 +1106,7 @@
     <Content Include="Areas\VAS\Scripts\model\callouttimeexpense.js" />
     <Content Include="Areas\VAS\Scripts\model\VAS_CalloutContract.js" />
     <Content Include="Areas\VAS\Scripts\model\VAS_CalloutOpportunity.js" />
+    <Content Include="Areas\VAS\Scripts\model\VAS_GetProductDescription.js" />
     <Content Include="Areas\VAS\Scripts\react\index.jsx" />
     <Content Include="Areas\VAS\Scripts\src\reactjs.js" />
     <Content Include="Areas\VAS\Scripts\src\VASjs.js" />

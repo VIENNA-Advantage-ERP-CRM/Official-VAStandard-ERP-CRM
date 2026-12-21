@@ -128,23 +128,11 @@ namespace VAS.Areas.VAS.Controllers
             // Flat CASE/WHEN with EXTRACT avoids nested subqueries that cause MRole parser
             // out-of-memory errors. EXTRACT(YEAR/MONTH FROM col) works in Oracle and Postgres.
             // AD_Client_ID and AD_Org_ID added explicitly; AddAccessSQL covers role-level access.
-            strQuery = @"SELECT SUM(CASE WHEN EXTRACT(YEAR FROM i.DateInvoiced) = " + currentYear + @"
-                                    AND EXTRACT(MONTH FROM i.DateInvoiced) = " + currentMonth + @"
-                               THEN COALESCE(currencyConvert(i.GrandTotal, i.C_Currency_ID, " + schemaCurrencyId + @", i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID), 0)
-                                    * CASE WHEN i.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
-                               ELSE 0 END) AS MtdTotal,
-                         SUM(CASE WHEN EXTRACT(YEAR FROM i.DateInvoiced) = " + currentYear + @"
-                               THEN COALESCE(currencyConvert(i.GrandTotal, i.C_Currency_ID, " + schemaCurrencyId + @", i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID), 0)
-                                    * CASE WHEN i.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
-                               ELSE 0 END) AS YtdTotal,
-                         COUNT(CASE WHEN EXTRACT(YEAR FROM i.DateInvoiced) = " + currentYear + @"
-                                    AND EXTRACT(MONTH FROM i.DateInvoiced) = " + currentMonth + @"
-                               THEN 1 ELSE NULL END) AS InvoiceCount,
-                         SUM(CASE WHEN EXTRACT(YEAR FROM i.DateInvoiced) = " + lastMonthYear + @"
-                                    AND EXTRACT(MONTH FROM i.DateInvoiced) = " + lastMonthNum + @"
-                               THEN COALESCE(currencyConvert(i.GrandTotal, i.C_Currency_ID, " + schemaCurrencyId + @", i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID), 0)
-                                    * CASE WHEN i.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
-                               ELSE 0 END) AS LastMonthTotal
+            // VAS163 2026-12-07: AddAccessSQL runs on the plain C_Invoice row query and the EXTRACT
+            // arithmetic sits in the outer query - EXTRACT(... FROM ...) in the SELECT list made
+            // AccessSqlParser misread the main table ("TableName not correctly parsed", no record access).
+            string baseKpi = @"SELECT i.DateInvoiced, i.GrandTotal, i.C_Currency_ID, i.DateAcct, i.C_ConversionType_ID,
+                         i.AD_Client_ID, i.AD_Org_ID, i.IsReturnTrx
                     FROM C_Invoice i
                    WHERE i.IsSOTrx = 'N'
                      AND i.IsExpenseInvoice = 'N'
@@ -152,7 +140,26 @@ namespace VAS.Areas.VAS.Controllers
                      AND i.IsActive = 'Y'
                      AND i.AD_Client_ID = @ClientID";
 
-            strQuery = MRole.GetDefault(ctx).AddAccessSQL(strQuery, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseKpi = MRole.GetDefault(ctx).AddAccessSQL(baseKpi, "i", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+
+            strQuery = @"SELECT SUM(CASE WHEN EXTRACT(YEAR FROM b.DateInvoiced) = " + currentYear + @"
+                                    AND EXTRACT(MONTH FROM b.DateInvoiced) = " + currentMonth + @"
+                               THEN COALESCE(currencyConvert(b.GrandTotal, b.C_Currency_ID, " + schemaCurrencyId + @", b.DateAcct, b.C_ConversionType_ID, b.AD_Client_ID, b.AD_Org_ID), 0)
+                                    * CASE WHEN b.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
+                               ELSE 0 END) AS MtdTotal,
+                         SUM(CASE WHEN EXTRACT(YEAR FROM b.DateInvoiced) = " + currentYear + @"
+                               THEN COALESCE(currencyConvert(b.GrandTotal, b.C_Currency_ID, " + schemaCurrencyId + @", b.DateAcct, b.C_ConversionType_ID, b.AD_Client_ID, b.AD_Org_ID), 0)
+                                    * CASE WHEN b.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
+                               ELSE 0 END) AS YtdTotal,
+                         COUNT(CASE WHEN EXTRACT(YEAR FROM b.DateInvoiced) = " + currentYear + @"
+                                    AND EXTRACT(MONTH FROM b.DateInvoiced) = " + currentMonth + @"
+                               THEN 1 ELSE NULL END) AS InvoiceCount,
+                         SUM(CASE WHEN EXTRACT(YEAR FROM b.DateInvoiced) = " + lastMonthYear + @"
+                                    AND EXTRACT(MONTH FROM b.DateInvoiced) = " + lastMonthNum + @"
+                               THEN COALESCE(currencyConvert(b.GrandTotal, b.C_Currency_ID, " + schemaCurrencyId + @", b.DateAcct, b.C_ConversionType_ID, b.AD_Client_ID, b.AD_Org_ID), 0)
+                                    * CASE WHEN b.IsReturnTrx = 'Y' THEN -1 ELSE 1 END
+                               ELSE 0 END) AS LastMonthTotal
+                    FROM (" + baseKpi + @") b";
 
             DataSet ds = DB.ExecuteDataset(strQuery, dataParams, null);
             if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)

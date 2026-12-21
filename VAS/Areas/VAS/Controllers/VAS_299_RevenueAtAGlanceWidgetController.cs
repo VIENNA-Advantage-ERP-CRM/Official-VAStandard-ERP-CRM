@@ -52,6 +52,11 @@ namespace VAS.Controllers
     ///               a CTE alias or a secondary join, per the CTE rule.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///               2026-12-08 Proposal, core-contract and overdue figures exclude tax
+    ///                          (applied before currency conversion). VAS_ContractMaster
+    ///                          has no tax breakdown, so VAS_ContractAmount is used as is.
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_299_RevenueAtAGlanceWidgetController : Controller
     {
@@ -236,7 +241,7 @@ namespace VAS.Controllers
             return @"
                 FROM VAS_Opportunity o
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.Ref_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.Ref_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE o.IsActive = 'Y'
                   AND o.AD_Client_ID = " + lit.ClientId + @"
                   AND " + OpenStagePredicate + @"
@@ -269,10 +274,14 @@ namespace VAS.Controllers
         //  to VAS_296.                                                      //
         // ----------------------------------------------------------------- //
 
+        /// <summary>Order total excluding tax (alias "o").</summary>
+        private const string OrderNetExpr =
+            "(CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y' THEN o.GrandTotal - COALESCE((SELECT SUM(ot.TaxAmt) FROM C_OrderTax ot WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y'), 0) ELSE o.TotalLines END)";
+
         private string ProposalConvertedAmtExpr(Literals lit)
         {
-            return @"CASE WHEN o.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(o.GrandTotal, 0)
-                          ELSE CurrencyConvert(COALESCE(o.GrandTotal, 0), o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, "
+            return @"CASE WHEN o.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(" + OrderNetExpr + @", 0)
+                          ELSE CurrencyConvert(COALESCE(" + OrderNetExpr + @", 0), o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, "
                           + lit.ConversionTypeId + @", o.AD_Client_ID, o.AD_Org_ID) END";
         }
 
@@ -281,7 +290,7 @@ namespace VAS.Controllers
             return @"
                 FROM C_Order o
                 INNER JOIN C_DocType dt ON (dt.C_DocType_ID=o.C_DocType_ID AND dt.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
                 WHERE o.IsActive = 'Y'
                   AND o.AD_Client_ID = " + lit.ClientId + @"
@@ -328,7 +337,7 @@ namespace VAS.Controllers
                        c.C_BPartner_ID AS Bp_Id,
                        " + valueConv + @" AS Value_Conv
                 FROM VAS_ContractMaster c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
                 WHERE c.IsActive = 'Y'
                   AND c.VAS_Status = 'ARD'
@@ -343,10 +352,14 @@ namespace VAS.Controllers
                   AND c.EndDate < " + lit.PlusContractWindow;
         }
 
+        /// <summary>Core contract value excluding tax and surcharge (alias "c").</summary>
+        private const string CoreContractNetExpr =
+            "(COALESCE(c.GrandTotal, 0) - COALESCE(c.TaxAmt, 0) - COALESCE(c.SurchargeAmt, 0))";
+
         private string CoreContractSql(Literals lit)
         {
-            string valueConv = @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(c.GrandTotal, 0)
-                                      ELSE CurrencyConvert(COALESCE(c.GrandTotal, 0), c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
+            string valueConv = @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN " + CoreContractNetExpr + @"
+                                      ELSE CurrencyConvert(" + CoreContractNetExpr + @", c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
                                               CASE WHEN COALESCE(c.C_ConversionType_ID, 0) = 0 THEN " + lit.ConversionTypeId + @" ELSE c.C_ConversionType_ID END,
                                               c.AD_Client_ID, c.AD_Org_ID) END";
             return @"
@@ -354,7 +367,7 @@ namespace VAS.Controllers
                        c.C_BPartner_ID AS Bp_Id,
                        " + valueConv + @" AS Value_Conv
                 FROM C_Contract c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
                 WHERE c.IsActive = 'Y'
                   AND COALESCE(c.Processed, 'N') = 'Y'
@@ -402,9 +415,15 @@ namespace VAS.Controllers
             return "(COALESCE(ips.DueAmt, 0) - COALESCE(ips.VA009_PaidAmntInvce, 0) - COALESCE(ips.VA009_Variance, 0))";
         }
 
+        /// <summary>Invoice total excluding tax (alias "i").</summary>
+        private const string InvoiceNetExpr =
+            "(CASE WHEN COALESCE(i.IsTaxIncluded, 'N') = 'Y' THEN i.GrandTotal - COALESCE((SELECT SUM(it.TaxAmt) FROM C_InvoiceTax it WHERE it.C_Invoice_ID = i.C_Invoice_ID AND it.IsActive = 'Y'), 0) ELSE i.TotalLines END)";
+
         private string OverdueConvertedAmtExpr(Literals lit)
         {
-            return "CurrencyConvert(" + OverdueOpenAmtExpr() + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, "
+            // Excludes tax: the outstanding is pro-rated by invoice net / grand total.
+            string netOpenAmt = "ROUND(COALESCE(" + OverdueOpenAmtExpr() + " * " + InvoiceNetExpr + " / NULLIF(i.GrandTotal, 0), 0), 10)";
+            return "CurrencyConvert(" + netOpenAmt + ", i.C_Currency_ID, sc.Acct_Currency_ID, i.DateAcct, "
                  + lit.ConversionTypeId + ", i.AD_Client_ID, i.AD_Org_ID)";
         }
 
@@ -413,7 +432,7 @@ namespace VAS.Controllers
             return @"
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=i.AD_Client_ID)
                 WHERE ips.IsActive = 'Y'
                   AND ips.VA009_IsPaid = 'N'" + OverdueDateCondition() + @"
@@ -582,7 +601,7 @@ namespace VAS.Controllers
                 SELECT c.C_BPartner_ID AS Bp_Id, bp.Name AS Bp_Name, c.VAS_ContractMaster_ID AS Contract_Id, c.EndDate AS End_Date,
                        " + VasContractValueExpr(lit) + @" AS Converted_Amt
                 FROM VAS_ContractMaster c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
                 WHERE c.IsActive = 'Y'
                   AND c.VAS_Status = 'ARD'
@@ -601,7 +620,7 @@ namespace VAS.Controllers
                 SELECT c.C_BPartner_ID AS Bp_Id, bp.Name AS Bp_Name, c.C_Contract_ID AS Contract_Id, c.EndDate AS End_Date,
                        " + CoreContractValueExpr(lit) + @" AS Converted_Amt
                 FROM C_Contract c
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=c.C_BPartner_ID AND bp.AD_Client_ID=c.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=c.AD_Client_ID)
                 WHERE c.IsActive = 'Y'
                   AND COALESCE(c.Processed, 'N') = 'Y'
@@ -652,8 +671,8 @@ namespace VAS.Controllers
 
         private string CoreContractValueExpr(Literals lit)
         {
-            return @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(c.GrandTotal, 0)
-                          ELSE CurrencyConvert(COALESCE(c.GrandTotal, 0), c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
+            return @"CASE WHEN c.C_Currency_ID = sc.Acct_Currency_ID THEN " + CoreContractNetExpr + @"
+                          ELSE CurrencyConvert(" + CoreContractNetExpr + @", c.C_Currency_ID, sc.Acct_Currency_ID, c.StartDate,
                                   CASE WHEN COALESCE(c.C_ConversionType_ID, 0) = 0 THEN " + lit.ConversionTypeId + @" ELSE c.C_ConversionType_ID END,
                                   c.AD_Client_ID, c.AD_Org_ID) END";
         }

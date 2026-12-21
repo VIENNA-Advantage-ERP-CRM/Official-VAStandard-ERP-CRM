@@ -345,6 +345,10 @@
             // Framework calls fetchData(recordID) on record load -> reset to page 0; the
             // pager calls it with an explicit page. Server returns LinePageSize (10) rows.
             var reqPage = (typeof page === "number" && page >= 0) ? page : 0;
+            // VAS163 2026-11-12: keep panel lines on header-save reload - a framework reload
+            // (no page) of the header already on the panel, with unsaved lines on it, re-reads
+            // the page the panel is on, so the edited lines it keeps are on the page returned.
+            if (typeof page !== "number" && takeKeptLines(recordID, linePage).length) reqPage = linePage;
             // Capture a monotonic token before the AJAX call so a stale response arriving
             // after the user navigated to a different record can be silently discarded in
             // the success callback (mySeq !== fetchSeq means a newer load has started).
@@ -369,7 +373,13 @@
                 success: function (raw) {
                     // Discard stale responses: a newer fetchData call has already started.
                     if (mySeq !== fetchSeq) { if (isPageChange) showBusy(false); return; }
+                    // VAS163 2026-11-12: keep panel lines on header-save reload - the unsaved
+                    // lines of this same header / page, taken before parent is replaced.
+                    var keptLines = takeKeptLines(recordID, reqPage);
                     var data = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    // VAS163 2026-12-03: approval state before this load (same requisition only),
+                    // so the approval notice below fires once, not on every reload.
+                    var wasAwaitingApproval = !!(parent && data && +parent.M_Requisition_ID === +data.M_Requisition_ID && parent.IsAwaitingApproval);
                     parent = data || null;
                     newRecordMode = false;
                     linesTotal = (parent && parent.LinesTotal) || 0;
@@ -400,10 +410,14 @@
                     // context instead of serving the prior document's list.
                     _mlookupCache = {};
                     lines = [];
+                    // VAS163 2026-11-12: keep panel lines on header-save reload
                     if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
+                    lines = mergeKeptLines(lines, keptLines);
                     editing = null; morePopoverFor = null;
                     lastLockState = null;   // the first data-status event after a load re-baselines
                     render();
+                    // VAS163 2026-12-03: loaded while waiting on an approver - say why the lines are read-only.
+                    if (!isPageChange && !wasAwaitingApproval && parent && parent.IsAwaitingApproval) showLockNotice();
                     if ($root && $root[0]) $root.scrollTop(0);
                     refreshSummary();
                 },
@@ -414,6 +428,82 @@
             });
         };
 
+        /* ---------- VAS163 2026-11-12: keep panel lines on header-save reload ----------
+           The framework re-loads the panel (refreshPanelData -> fetchData) whenever the
+           header is saved: from the window toolbar, after the "save the header first"
+           prompt, and through refreshHeaderRecord after a line save. That reload used to
+           repaint from the server and throw away every line not yet saved on the panel.
+           A reload of the SAME header, on the page the panel shows, now folds the unsaved
+           work back into the fresh server rows (mergeKeptLines):
+             - new lines (no line id) stay as entered, still new, in their order, where
+               the panel keeps new lines (on top, as mergeSavedLines does);
+             - a saved line edited on the panel keeps the edit only while its server row
+               is unchanged since the panel loaded / saved it (line._saved snapshot): the
+               row's Updated stamp when both copies carry it (the line bag holds every
+               column), otherwise every column both copies carry. Server changed -> the
+               server row wins (the edit is dropped, the snapshot is the fresh one);
+               a row that is gone from a document that fits one page was deleted -> dropped;
+               off a multi-page document it cannot be told from "moved", so it is kept;
+             - every other line takes the server values.
+           Another record, New Record, a page change and clear() start from scratch, as
+           before - nothing is merged across records. */
+        var KEEP_HDR_KEY = "M_Requisition_ID", KEEP_LINE_KEY = "M_RequisitionLine_ID";
+
+        /* The panel's unsaved lines when a reload of recordID / reqPage is the header and
+           the page the panel already shows; [] otherwise. A line whose own save is in
+           flight is kept too (its save answer refreshes it). */
+        function takeKeptLines(recordID, reqPage) {
+            var curId = +(parent && parent[KEEP_HDR_KEY]) || 0;
+            if (!(curId > 0) || curId !== (+recordID || 0) || reqPage !== linePage) return [];
+            return lines.filter(function (l) { return l.status === "new" || l.dirty || l._saving; });
+        }
+
+        /* Case-insensitive read of a server column bag (PostgreSQL lowercases keys). */
+        function keepBagVal(bag, col) {
+            if (!bag) return undefined;
+            if (bag.hasOwnProperty(col)) return bag[col];
+            var lc = col.toLowerCase();
+            for (var k in bag) if (bag.hasOwnProperty(k) && k.toLowerCase() === lc) return bag[k];
+            return undefined;
+        }
+        function keepSameVal(a, b) {
+            var ea = (a == null || a === ""), eb = (b == null || b === "");
+            if (ea || eb) return ea && eb;
+            if (typeof a === "number" || typeof b === "number") return +a === +b;
+            if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+            return String(a) === String(b);
+        }
+
+        /* True when the fresh server row differs from the snapshot the kept line was
+           loaded / saved with - i.e. someone (a header save's line update, another user)
+           changed the line on the server since. */
+        function serverRowChanged(kept, fresh) {
+            var a = kept._saved && kept._saved.values, b = fresh._saved && fresh._saved.values;
+            if (!a || !b) return true;
+            var ua = keepBagVal(a, "Updated"), ub = keepBagVal(b, "Updated");
+            if (ua != null && ub != null) return !keepSameVal(ua, ub);
+            for (var k in b) if (b.hasOwnProperty(k) && a.hasOwnProperty(k) && !keepSameVal(a[k], b[k])) return true;
+            return false;
+        }
+
+        /* fresh: lines just built from the server page; kept: takeKeptLines' answer. */
+        function mergeKeptLines(fresh, kept) {
+            if (!kept || !kept.length) return fresh;
+            var byId = {}, newOnes = [];
+            kept.forEach(function (l) {
+                var id = +l.values[KEEP_LINE_KEY] || 0;
+                if (id > 0) byId[id] = l; else newOnes.push(l);
+            });
+            var merged = fresh.map(function (f) {
+                var id = +f.values[KEEP_LINE_KEY] || 0, k = byId[id];
+                if (!k) return f;
+                delete byId[id];
+                return (k._saving || !serverRowChanged(k, f)) ? k : f;
+            });
+            var onePage = linePage === 0 && (linesTotal || 0) <= (linePageSize || 0);
+            var strays = onePage ? [] : Object.keys(byId).map(function (id) { return byId[id]; });
+            return newOnes.concat(merged, strays);
+        }
         this.clear = function (isNewRecord) {
             // Bump fetchSeq so any in-flight GetPanelData response is discarded — the panel
             // is being cleared (e.g. user navigated away) and rendering stale data would
@@ -849,9 +939,29 @@
            When false the whole panel is read-only: no Add / Save / Delete and no cell edit. */
         function panelEditable() {
             if (!parent) return false;
+            // VAS163 2026-12-03: sent for approval (the server's IsAwaitingApproval, refreshed
+            // by checkApprovalLock) - read-only until the approver acts, whatever DocStatus reads.
+            if (parent.IsAwaitingApproval) return false;
             var locked = liveDocLocked();
             if (locked !== null) return !locked;
             return !!parent.IsEditable;
+        }
+
+        /* VAS163 2026-12-04: sent for approval - the lines stay read-only EXCEPT their
+           Description, which can still be changed and saved (the server's SaveLines then
+           writes the Description of saved lines only). No add, delete or other cell edit. */
+        function descriptionOnly() {
+            if (!parent || !parent.IsAwaitingApproval || parent.Processed) return false;
+            // IsAwaitingApproval is refreshed by checkApprovalLock, so the status is judged here
+            // (live tab first, then the snapshot) rather than from a load-time flag; SaveLines re-checks.
+            var locked = liveDocLocked();
+            if (locked === null) locked = !!LOCKED_DOC_STATUS[$.trim(parent.DocStatus || "").toUpperCase()];
+            return !locked;
+        }
+        /* A line cell may be edited: the whole panel is editable, or it is the Description
+           while the requisition awaits approval. */
+        function fieldEditable(field) {
+            return panelEditable() || (field === "description" && descriptionOnly());
         }
 
         /* The requisition's DocStatus RIGHT NOW: the hosting tab's value when it is sitting
@@ -907,6 +1017,7 @@
                 return;
             }
             if (!parent) return;
+            checkApprovalLock();   // VAS163 2026-12-03: the tab's DocStatus does not show a pending approval
             // Additional Info locks sooner than the grid (anything past Drafted). A status
             // move that crosses only THAT line - Prepare, say - leaves the grid alone but
             // must not leave an editable modal open, so an open one is closed (its edits
@@ -916,16 +1027,62 @@
                 lastAddlLockState = addlLocked;
                 if (morePopoverFor) { closeDialogs(); render(); }
             }
+            applyLockState();
+        }
+
+        /* VAS163 2026-12-03: repaint on a real lock transition (moved out of onTabDataStatus
+           so the approval check can use it too) and say why the lines went read-only. */
+        function applyLockState() {
             var locked = !panelEditable();
             if (lastLockState === null || locked === lastLockState) return;
             closeDialogs();
             try { if (window.VIS && VIS.AttributeControl && VIS.AttributeControl.close) VIS.AttributeControl.close(); } catch (e) { }
             editing = null;
             render();
-            if (locked) {
-                showToast(docMsg("VAS_240_DocLockedNow",
-                    "This {0} is no longer editable - the lines are now read-only"));
+            if (locked) showLockNotice();
+        }
+
+        // VAS163 2026-12-03: pending approval gets its own wording; every other lock keeps
+        // VAS_240_DocLockedNow. Text lives in AD_Message; the fallbacks match it.
+        function showLockNotice() {
+            if (parent && parent.IsAwaitingApproval) {
+                showToast(docMsg("VAS_240_DocAwaitingApproval",
+                    "This {0} is awaiting approval - only the line Description can be changed until it is approved."));
+                return;
             }
+            showToast(docMsg("VAS_240_DocLockedNow",
+                "This {0} is no longer editable - the lines are now read-only"));
+        }
+
+        /* VAS163 2026-12-03: a pending approval is not on the tab, so on a data-status event
+           (Complete / Prepare sends the requisition into its approval workflow, refresh,
+           navigation) the server is asked. Debounced, skipped while the header has unsaved
+           edits; a stale answer (newer check, other requisition) is dropped. Same rule as
+           the order panels' checkProcessingLock. */
+        var approvalCheckTimer = null, approvalCheckSeq = 0;
+        function checkApprovalLock() {
+            if (!parent || !(parent.M_Requisition_ID > 0) || isHeaderDirty()) return;
+            clearTimeout(approvalCheckTimer);
+            approvalCheckTimer = setTimeout(function () {
+                var id = parent && parent.M_Requisition_ID;
+                if ($self._disposed || !(id > 0)) return;
+                var mySeq = ++approvalCheckSeq;
+                $.ajax({
+                    url: VIS.Application.contextUrl + "VAS_240_RequisitionBottomPanel/GetApprovalLock",
+                    type: "GET", dataType: "json", data: { M_Requisition_ID: id },
+                    success: function (raw) {
+                        if (mySeq !== approvalCheckSeq || !parent || parent.M_Requisition_ID !== id) return;
+                        var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
+                        var appr = !!(v && v.Approval === true);
+                        if (!!parent.IsAwaitingApproval === appr) return;
+                        parent.IsAwaitingApproval = appr;
+                        // A first event after a load has no baseline yet: paint now so the lock shows.
+                        if (lastLockState === null) { render(); if (appr) showLockNotice(); return; }
+                        applyLockState();
+                    },
+                    error: function (err) { if (window.console) console.log(err); }
+                });
+            }, 300);
         }
         /* Registered on the GridTab by startPanel, released by dispose. */
         this.tabDataListener = { dataStatusChanged: function (e) { onTabDataStatus(e); } };
@@ -984,7 +1141,9 @@
             // been committed yet). Visual disabled state uses the CSS class only — matching
             // the VAS_074 pattern. Without this, clicking Save while a field is in edit mode
             // requires two clicks: the first click is swallowed by the disabled attribute.
-            $saveBtn.prop("disabled", locked).toggleClass("vas-rbl-is-disabled", locked || n === 0);
+            // VAS163 2026-12-04: awaiting approval - Save stays available for Description edits.
+            var saveLocked = locked && !descriptionOnly();
+            $saveBtn.prop("disabled", saveLocked).toggleClass("vas-rbl-is-disabled", saveLocked || n === 0);
             VAS.PanelUtil.applyButtonState([
                 { $el: $addBtn,     disabled: locked,              disabledCls: "vas-rbl-is-disabled" },
                 { $el: $deleteBtn,  disabled: sc === 0 || locked,  disabledCls: "vas-rbl-is-disabled" },
@@ -1052,7 +1211,7 @@
            Clicking it enters edit mode exactly like the old <p> did. */
         function dispInput(line, field, text, opts) {
             opts = opts || {};
-            var editable = panelEditable();   // live tab status first, then the snapshot
+            var editable = fieldEditable(field);   // live tab status first, then the snapshot (VAS163 2026-12-04: Description during approval)
             // draggable=false stops the browser starting a text-drag on the readonly
             // input (which flashes the "not-allowed" / no-drop cursor while dragging).
             var $i = $('<input type="text" readonly tabindex="-1" draggable="false" class="vas-rbl-cell-edit__input vas-rbl-cell-disp" />');
@@ -1147,6 +1306,37 @@
             return cell;
         }
 
+        /* VAS163 2026-12-07: the resting Description is shown in a <div> rather than the readonly
+           <input> dispInput builds, because an input cannot wrap: the text runs onto a second
+           line and is cut with an ellipsis after it (full text in the tooltip); line breaks the
+           user typed are kept (CSS pre-line). An empty cell shows its placeholder through CSS
+           (:empty::before + data-placeholder). The click-to-edit / read-only state is taken from
+           dispInput, so both stay in step. */
+        function dispWrapText(line, field, text, placeholder) {
+            var $i = dispInput(line, field, text, { placeholder: placeholder });
+            var $d = $('<div class="vas-rbl-cell-disp vas-rbl-cell-disp--wrap"></div>')
+                .attr({ title: text || "", "data-placeholder": placeholder || "", "data-msgkey": "VAS_240_AddDescription" });
+            if (text) $d.text(text);
+            if ($i.hasClass("vas-rbl-cell-disp--ro")) $d.addClass("vas-rbl-cell-disp--ro");
+            else $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /* VAS163 2026-12-07: the Description editor (a textarea) follows its text: one line,
+           growing to two, then it scrolls (CSS max-height). Shift+Enter adds a line break
+           (renderEditableCell); the caret opens at the end of the text - a focused textarea
+           would start at position 0, unlike an input. */
+        function autoGrowText($t) {
+            var fit = function () {
+                var el = $t[0];
+                el.style.height = "auto";
+                el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+            };
+            $t.on("input", fit);
+            $t.one("focus", function () { var n = $t.val().length; this.setSelectionRange(n, n); });
+            setTimeout(fit, 0);
+        }
+
         function renderEditableCell(line, field, value, placeholder, opts) {
             opts = opts || {};
             var editable = panelEditable();   // live tab status first, then the snapshot
@@ -1157,7 +1347,11 @@
             cell.append(wrap);
 
             if (isEditing) {
-                var $inp = $('<input type="text" class="vas-rbl-cell-edit__input" />');
+                // VAS163 2026-12-07: the Description wraps onto the next line while it is typed (a textarea
+                // that grows with its text; Enter commits, Shift+Enter adds a line break).
+                var $inp = field === "description"
+                    ? $('<textarea rows="1" class="vas-rbl-cell-edit__input vas-rbl-cell-edit__textarea"></textarea>')
+                    : $('<input type="text" class="vas-rbl-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? 2 : precision()) : (value || ""));
                 $inp.data("vasOrig", $inp.val());   // what Ctrl+Alt+Z reverts typed text to
                 $inp.attr("placeholder", placeholder || "");
@@ -1168,17 +1362,20 @@
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
                     if (e.key === "Tab") { e.preventDefault(); advanceField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val(), e.shiftKey ? -1 : 1); return; }
-                    if (e.key === "Enter") $inp.blur();
+                    if (e.key === "Enter" && !(e.shiftKey && field === "description")) { e.preventDefault(); $inp.blur(); }   // Shift+Enter: a line break in the Description
                     if (e.key === "Escape") { editing = null; render(); }
                 });
                 wrap.append($inp);
+                if (field === "description") autoGrowText($inp);
                 // An amount opens fully selected (25-Sep-2026, as the purchase order panel):
                 // tabbing in and typing replaces the figure instead of appending to it. A
                 // text cell (Description) keeps the caret - a description is amended.
                 setTimeout(function () { $inp.focus(); if (opts.amount) $inp.select(); }, 0);
             } else {
                 var disp = opts.amount ? (value ? fmtMoney(value) : "") : (value || "");
-                wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
+                // VAS163 2026-12-07: the resting Description wraps onto a second line (see dispWrapText).
+                wrap.append(field === "description" ? dispWrapText(line, field, disp, placeholder)
+                    : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
             }
             return cell;
         }
@@ -1415,7 +1612,7 @@
 
         /* ---------- edit / commit ---------- */
         function startEdit(line, field) {
-            if (!panelEditable()) return;             // completed/void/reversed/closed -> read-only
+            if (!fieldEditable(field)) return;        // completed/void/reversed/closed -> read-only (VAS163 2026-12-04: Description during approval)
             if (line._saving) return;                 // row is being saved - locked until it returns
             if (fieldReadOnly(line, field)) return;   // AD_Column.ReadOnlyLogic / IsReadOnly
             commitMorePopover(); morePopoverFor = null;
@@ -1545,6 +1742,8 @@
             // Commit the current field's value (UOM and the "..." button do not carry one).
             if (currentField === "product" || currentField === "charge") commitPrimary(line, currentField, value, true);
             else if (currentField !== "uom" && currentField !== "more") commitField(line, currentField, value);
+            // VAS163 2026-12-04: awaiting approval - Description is the only editable cell, so Tab just leaves it.
+            if (!panelEditable()) { editing = null; render(); return; }
 
             var isPrimary = currentField === "product" || currentField === "charge";
             var idx = isPrimary ? 0 : TAB_ORDER.indexOf(currentField);
@@ -4060,7 +4259,8 @@
            saved; used by flushPendingSave to replay a queued partial batch. */
         function saveRows(done, restrictIds) {
             commitMorePopover();
-            if (!panelEditable()) { if (done) done(false); return; }   // read-only when doc completed/void/reversed/closed
+            // read-only when doc completed/void/reversed/closed (VAS163 2026-12-04: Description saves during approval)
+            if (!panelEditable() && !descriptionOnly()) { if (done) done(false); return; }
             if (isHeaderDirty()) { showToast(lbl("VAS_240_SaveHeaderFirst", "Please save the header record before adding lines.")); if (done) done(false); return; }
             var batch = unsavedLines();
             if (restrictIds) batch = batch.filter(function (l) { return restrictIds[l.rowId]; });
@@ -4118,7 +4318,8 @@
                 // No per-line info (e.g. a batch-level exception) - still show it in place on
                 // the first row, and toast as a safety net.
                 var detail = (res && res.ErrorDetail) ? res.ErrorDetail : "";
-                var msg = lbl((res && res.ErrorKey) || "VAS_240_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
+                // VAS163 2026-12-03: docMsg - server keys such as VAS_240_DocAwaitingApproval carry {0}.
+                var msg = docMsg((res && res.ErrorKey) || "VAS_240_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
                 if (batch.length) batch[0]._error = msg; else showToast(msg);
             }
             render();
@@ -4210,7 +4411,7 @@
                     showBusy(false);
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_240_LinesDeleted", "Lines deleted")); refreshSummary(); refreshHeaderRecord(); markLinesTabStale(); }
-                    else showToast(lbl((res && res.ErrorKey) || "VAS_240_DeleteFailed", "Delete failed"));
+                    else showToast(docMsg((res && res.ErrorKey) || "VAS_240_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
                 },
                 error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_240_DeleteFailed", "Delete failed")); }
             });
@@ -4287,7 +4488,7 @@
              * A never-saved line is discarded entirely (discardNewLine).
              */
             onUndo: function () {
-                if (!panelEditable()) return;
+                if (!panelEditable() && !descriptionOnly()) return;   // VAS163 2026-12-04: a Description edit during approval can be undone
                 var wKey = String($self.windowNo || 0);
                 var editLine = (editing && lineById(editing.rowId)) || null;
                 var target = editLine;

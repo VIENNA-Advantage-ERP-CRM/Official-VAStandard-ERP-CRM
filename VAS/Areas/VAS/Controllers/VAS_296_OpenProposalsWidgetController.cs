@@ -16,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -29,14 +30,18 @@ namespace VAS.Controllers
     ///               ='SOO' AND DocSubTypeSO IN ('OB','ON','QT'))) AND DocStatus IN
     ///               ('DR','IN','CO') - exactly the Sales Proposal definition given
     ///               for this deployment. Pairs with the Sales Proposal module; this
-    ///               is its per-customer rollup. Value is GrandTotal converted to
-    ///               the tenant accounting currency via CurrencyConvert, so
+    ///               is its per-customer rollup. Value is the order total excluding
+    ///               tax converted to the tenant accounting currency via CurrencyConvert, so
     ///               multi-currency proposals share one correct base figure (same
     ///               pattern as VAS_138's overdue receivables). MRole (tenant + org
     ///               + record access) is applied to the main physical table
     ///               C_Order only.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///               2026-12-08 Proposal values (rows, total and ranking) exclude tax
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_296_OpenProposalsWidgetController : Controller
     {
@@ -58,9 +63,13 @@ namespace VAS.Controllers
             WHERE ci.IsActive = 'Y'
               AND ci.AD_Client_ID = @Client_ID";
 
-        /// <summary>Proposal order total converted to the tenant accounting currency.</summary>
+        /// <summary>Order total excluding tax (alias "o").</summary>
+        private const string OrderNetExpr =
+            "(CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y' THEN o.GrandTotal - COALESCE((SELECT SUM(ot.TaxAmt) FROM C_OrderTax ot WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y'), 0) ELSE o.TotalLines END)";
+
+        /// <summary>Proposal order total (excluding tax) converted to the tenant accounting currency.</summary>
         private const string BaseAmtExpr =
-            "CurrencyConvert(o.GrandTotal, o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID)";
+            "CurrencyConvert(" + OrderNetExpr + ", o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID)";
 
         /// <summary>
         /// The shared FROM/WHERE for the open-proposal population. Every row is an
@@ -73,7 +82,7 @@ namespace VAS.Controllers
             return @"
                 FROM C_Order o
                 INNER JOIN C_DocType dt ON (dt.C_DocType_ID=o.C_DocType_ID AND dt.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=o.C_BPartner_ID AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
                 WHERE o.IsActive = 'Y'
                   AND o.AD_Client_ID = @Client_ID
@@ -140,7 +149,7 @@ namespace VAS.Controllers
                            c.Customer_Name,
                            c.Proposal_Count,
                            c.Proposal_Value,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            sc.Cur_Symbol AS Cur_Symbol,
                            sc.ISO_Code AS ISO_Code,
                            sc.Std_Precision AS Std_Precision,

@@ -73,6 +73,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -105,12 +109,20 @@
         }
 
         /* ── Format a currency amount into a compact, locale-aware string ──
-           Magnitude formatting (Indian vs international numbering by base currency,
-           kept to the currency precision) is delegated to VIS.Util.formatCompactAmount
-           (which always returns a non-negative string). The sign goes FIRST, then the
-           currency symbol, then the magnitude, e.g. -$623.864 (not $-623.864). */
+           The browser culture places the currency sign and the minus
+           (VAS.formatAmountByBrowser with compact: true, 20-Nov-2026). */
         function formatCurrency(value, symbol, isoCode, precision) {
-            return (value < 0 ? '-' : '') + (symbol || '') + VIS.Util.formatCompactAmount(value, isoCode, precision);
+            value = Number(value || 0);
+            /* Guarded call; fallback: minus + symbol + compact digits. */
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(value, isoCode, precision, { compact: true, symbol: symbol });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+            var digits = (VIS.Util && typeof VIS.Util.formatCompactAmount === 'function')
+                ? VIS.Util.formatCompactAmount(value, isoCode, precision)
+                : Math.abs(value).toLocaleString(window.navigator.language);
+            return (value < 0 ? '-' : '') + (symbol || '') + digits;
         }
 
         /* ── Build the WHY explanatory copy from the optional count / top-customer data ── */
@@ -129,15 +141,20 @@
             return why;
         }
 
+        /* Message keys behind buildWhyText's sentence, in the same branches. */
+        function buildWhyKeys(count, topCustomer) {
+            return msgKeys(count > 0 ? (count !== 1 ? "VAS_057_UnpaidOrders" : "VAS_057_UnpaidOrder") : "VAS_057_TotalUnpaidInvoices",
+                count > 0 ? "VAS_057_AcrossAllCustomers" : "", topCustomer ? "VAS_057_Largest" : "");
+        }
+
         /* ── Render metric values ── */
         function renderMetric(total, count, topCustomer, symbol, isoCode, precision) {
             if ($metricEl) {
-                /* Sign, then base-currency symbol (from the accounting schema), then amount:
-                   a negative shows as -$623.864, not $-623.864. */
+                /* Base-currency amount; the browser culture places the sign and the minus. */
                 $metricEl.text(formatCurrency(total, symbol, isoCode, precision));
             }
             if ($whyText) {
-                $whyText.text(buildWhyText(count, topCustomer));
+                $whyText.text(buildWhyText(count, topCustomer)).attr("data-msgkey", buildWhyKeys(count, topCustomer));
             }
         }
 
@@ -150,8 +167,8 @@
                 '<div class="vas-oso-header">' +
                 '<div class="vas-oso-icon">' + ICON_SVG + '</div>' +
                 '<div class="vas-oso-labels">' +
-                '<div class="vas-oso-title">' + lbl("VAS_057_Outstanding", 'Outstanding') + '</div>' +
-                '<div class="vas-oso-subtitle">' + lbl("VAS_057_MoneyOwedToYou", 'Money owed to you') + '</div>' +
+                '<div class="vas-oso-title"' + mk("VAS_057_Outstanding") + '>' + lbl("VAS_057_Outstanding", 'Outstanding') + '</div>' +
+                '<div class="vas-oso-subtitle"' + mk("VAS_057_MoneyOwedToYou") + '>' + lbl("VAS_057_MoneyOwedToYou", 'Money owed to you') + '</div>' +
                 '</div>' +
                 '</div>'
             );
@@ -161,7 +178,7 @@
 
             /* WHY pill + explanatory text */
             $whyText = $(
-                '<span class="vas-oso-why-text">' +
+                '<span class="vas-oso-why-text"' + mk("VAS_057_TotalUnpaidInvoices") + '>' +
                 lbl("VAS_057_TotalUnpaidInvoices", 'Total unpaid invoices across all customers.') +
                 '</span>'
             );

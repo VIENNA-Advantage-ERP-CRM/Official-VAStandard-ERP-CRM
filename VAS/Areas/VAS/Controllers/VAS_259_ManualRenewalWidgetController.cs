@@ -44,8 +44,8 @@ namespace VAS.Controllers
     ///               derived per row in C#, never stored. MRole is applied to the
     ///               single physical table alias "co" only. A row's detail (its
     ///               Renew / Generate invoice actions) reuses the already-built
-    ///               VAS_241_ContractSearchWidget/GetContract, RunRenew and
-    ///               RunGenerateInvoice endpoints rather than duplicating that
+    ///               VAS_241_ContractSearchWidget/GetContract, GetContractProcess
+    ///               (process flow) endpoints rather than duplicating that
     ///               logic - the same shared-endpoint reuse VAS_120's Log-activity
     ///               quick action already established against VAS_126, and
     ///               VAS_244/VAS_245/VAS_246/VAS_258 already reused too. Read-only
@@ -57,6 +57,8 @@ namespace VAS.Controllers
     ///                          Contract window itself does not rely on DocStatus
     ///                          for this (verified against real data, the same
     ///                          fix already applied to VAS_243/244/245/246/258).
+    ///   VAS         2026-12-08 Row amounts are shown without tax and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_259_ManualRenewalWidgetController : Controller
     {
@@ -222,7 +224,7 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, BuildPredicateParameters(ctx));
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, BuildPredicateParameters(ctx));
                 if (dr != null && dr.Read())
                 {
                     result.ManualCount = Util.GetValueOfInt(dr["Manual_Count"]);
@@ -262,14 +264,14 @@ namespace VAS.Controllers
                        co.CancelBeforeDays   AS Cancel_Before_Days,
                        co.EndDate            AS End_Date,
                        CAST(DAYSBETWEEN(co.EndDate, CURRENT_DATE) AS INTEGER) AS Days_To_End,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total_Base
                   FROM C_Contract co
                   LEFT OUTER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = co.C_BPartner_ID )
-                  LEFT OUTER JOIN M_Product  pr ON ( pr.M_Product_ID  = co.M_Product_ID )
+                  LEFT OUTER JOIN M_Product pr ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + ManualNoticeWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY ( DAYSBETWEEN(co.EndDate, CURRENT_DATE) - co.CancelBeforeDays ) ASC
@@ -285,7 +287,7 @@ namespace VAS.Controllers
                 parameters.Add(new SqlParameter("@Off", offset));
                 parameters.Add(new SqlParameter("@Lim", limit));
 
-                dr = DB.ExecuteReader(listSql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(listSql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     DateTime? endDate = dr["End_Date"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["End_Date"]);
@@ -323,7 +325,7 @@ namespace VAS.Controllers
                 List<SqlParameter> countParameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 countParameters.Add(new SqlParameter("@BaseCurrency_ID", baseCurrencyId));
 
-                countReader = DB.ExecuteReader(countSql, countParameters.ToArray());
+                countReader = VAS_ContractSqlCompat.ExecuteReader(countSql, countParameters.ToArray());
                 if (countReader != null && countReader.Read())
                 {
                     result.Total = Util.GetValueOfInt(countReader["Total_Count"]);
@@ -364,7 +366,7 @@ namespace VAS.Controllers
                 List<SqlParameter> parameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 parameters.Add(new SqlParameter("@MaxIds", MaxZoomIds));
 
-                dr = DB.ExecuteReader(sql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     ids.Add(Util.GetValueOfInt(dr["Contract_Id"]));
@@ -390,7 +392,7 @@ namespace VAS.Controllers
                 SELECT cs.C_Currency_ID AS Acct_Currency_ID,
                        cur.StdPrecision AS Std_Precision,
                        cur.ISO_Code     AS ISO_Code,
-                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE cur.ISO_Code END AS Cur_Symbol
+                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE " + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @" END AS Cur_Symbol
                   FROM AD_ClientInfo ci
                   INNER JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID AND cs.IsActive = 'Y' )
                   INNER JOIN C_Currency cur  ON ( cur.C_Currency_ID  = cs.C_Currency_ID    AND cur.IsActive = 'Y' )
@@ -414,7 +416,7 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
+                dr = VAS_ContractSqlCompat.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
                 if (dr != null && dr.Read())
                 {
                     baseCurrencyId = Util.GetValueOfInt(dr["Acct_Currency_ID"]);

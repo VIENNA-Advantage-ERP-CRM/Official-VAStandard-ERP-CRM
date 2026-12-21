@@ -11,11 +11,13 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Text.RegularExpressions;
 using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -23,7 +25,7 @@ namespace VAS.Controllers
     /// <summary>
     /// Module Name : VAS_126_OpenTicketsWidget
     /// Purpose     : Clickable 2x1 KPI tile - the count of open support tickets
-    ///               (R_Request whose R_Status.IsOpen='Y' and IsClosed<>'Y') and the
+    ///               (R_Request whose status is neither Closed nor Final Close) and the
     ///               number of distinct KEY-CLIENT customers affected, in the
     ///               logged-in tenant and the organizations the role may access.
     ///               Clicking opens a paged triage list of customers with open
@@ -35,6 +37,20 @@ namespace VAS.Controllers
     ///               access) is applied to the main physical table R_Request only.
     /// Chronological development:
     ///   VAI052      2026-07-21 Created
+    ///               2026-12-08 Customer-detail overdue amount excludes tax (due amount
+    ///                          pro-rated by invoice net / grand total, before conversion)
+    ///               2026-12-10 Customer-detail pipeline is the open pipeline (open VAS_Opportunity
+    ///                          rows, as VAS_125), not C_Project rows in status DR/IP
+    ///               2026-12-10 Pipeline follows the Account tab panel's open rule (link by
+    ///                          C_BPartner_ID OR Ref_BPartner_ID, terminal stages excluded,
+    ///                          opportunities already linked to an order are kept)
+    ///               2026-12-10 Customer-detail overdue amount includes tax again (gross DueAmt)
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 A ticket is open unless its R_Status is Closed or Final
+    ///                          Close (IsOpen is no longer required; tickets without a
+    ///                          status are included).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_126_OpenTicketsWidgetController : Controller
     {
@@ -111,11 +127,11 @@ namespace VAS.Controllers
                     SELECT COUNT(DISTINCT r.R_Request_ID) AS Open_Ticket_Count,
                            COUNT(DISTINCT CASE WHEN " + KeyClientPredicate() + @" THEN bp.C_BPartner_ID END) AS Key_Clients_Affected
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'";
 
                 // MRole tenant + org + record access on the main physical table alias "r".
@@ -159,6 +175,74 @@ namespace VAS.Controllers
             catch (Exception ex)
             {
                 Log.Log(Level.SEVERE, "VAS_126_OpenTicketsWidget.GetOpenTickets", ex);
+                return Json(new { error = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
+        }
+
+        /// <summary>
+        /// Flat list of C_BPartner_IDs that have at least one open ticket - the same
+        /// customers the triage list shows. Used by "Open in browser" to filter the
+        /// host Customers grid with a flat IN (...) list (a nested subquery in the tab
+        /// where clause breaks the host window's grid SQL handling).
+        /// </summary>
+        /// <returns>JSON { ids:[...] } or { error }.</returns>
+        [AjaxAuthorizeAttribute]
+        [AjaxSessionFilterAttribute]
+        public JsonResult GetOpenTicketCustomerIds()
+        {
+            if (Session["ctx"] == null)
+            {
+                return Json(new
+                {
+                    error = Msg.GetMsg(Env.GetCtx(), "SessionExpired") ?? "Session Expired"
+                }, JsonRequestBehavior.AllowGet);
+            }
+
+            Ctx ctx = Session["ctx"] as Ctx;
+
+            try
+            {
+                string sql = @"
+                    SELECT DISTINCT r.C_BPartner_ID AS C_BPartner_ID
+                    FROM R_Request r
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
+                    WHERE r.IsActive = 'Y'
+                      AND r.AD_Client_ID = @Client_ID
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
+                      AND COALESCE(s.IsClosed, 'N') = 'N'";
+
+                sql = MRole.GetDefault(ctx).AddAccessSQL(
+                    sql,
+                    "r",
+                    MRole.SQL_FULLYQUALIFIED,
+                    MRole.SQL_RO
+                );
+
+                List<int> ids = new List<int>();
+                IDataReader dr = null;
+                try
+                {
+                    dr = DB.ExecuteReader(
+                        sql,
+                        new SqlParameter[] { new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()) }
+                    );
+                    while (dr != null && dr.Read())
+                    {
+                        int id = Util.GetValueOfInt(dr["C_BPartner_ID"]);
+                        if (id > 0) { ids.Add(id); }
+                    }
+                }
+                finally
+                {
+                    CloseReader(dr);
+                }
+
+                return Json(JsonConvert.SerializeObject(new { ids = ids }), JsonRequestBehavior.AllowGet);
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.SEVERE, "VAS_126_OpenTicketsWidget.GetOpenTicketCustomerIds", ex);
                 return Json(new { error = ex.Message }, JsonRequestBehavior.AllowGet);
             }
         }
@@ -208,13 +292,14 @@ namespace VAS.Controllers
                 // Distinct customers that have at least one open ticket. Ticket source
                 // - MRole applied to the main physical table alias "r".
                 string openTicketCustomersSql = @"
-                    SELECT DISTINCT r.C_BPartner_ID AS C_BPartner_ID
+                    SELECT r.C_BPartner_ID AS C_BPartner_ID,
+                           r.R_Request_ID AS R_Request_ID
                     FROM R_Request r
-                    INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                    LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                     WHERE r.IsActive = 'Y'
                       AND r.AD_Client_ID = @Client_ID
                       AND r.C_BPartner_ID IS NOT NULL
-                      AND s.IsOpen = 'Y'
+                      AND COALESCE(s.IsFinalClose, 'N') = 'N'
                       AND COALESCE(s.IsClosed, 'N') = 'N'";
 
                 openTicketCustomersSql = MRole.GetDefault(ctx).AddAccessSQL(
@@ -233,17 +318,18 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Name, N'') AS Contact,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
-                           COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value
+                           COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,
+                           otc.Open_Tickets AS Open_Tickets
                     FROM C_BPartner bp
-                    INNER JOIN OpenTicketCustomers otc ON (otc.C_BPartner_ID=bp.C_BPartner_ID)
+                    INNER JOIN OpenTicketCounts otc ON (otc.C_BPartner_ID=bp.C_BPartner_ID)
                     LEFT OUTER JOIN RankedContacts c ON (c.C_BPartner_ID=bp.C_BPartner_ID AND c.RN=1)
                     LEFT OUTER JOIN CustomerSegment seg ON (seg.C_BPartner_ID=bp.C_BPartner_ID)
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')" + RatingLabelJoins + @"
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = @Client_ID";
 
                 customerRowsSql = MRole.GetDefault(ctx).AddAccessSQL(
@@ -262,6 +348,11 @@ namespace VAS.Controllers
                     OpenTicketCustomers AS (
                         " + openTicketCustomersSql + @"
                     ),
+                    OpenTicketCounts AS (
+                        SELECT C_BPartner_ID, COUNT(1) AS Open_Tickets
+                        FROM OpenTicketCustomers
+                        GROUP BY C_BPartner_ID
+                    ),
                     CustomerSegment AS (
                         " + CustomerSegmentCte + @"
                     ),
@@ -277,6 +368,7 @@ namespace VAS.Controllers
                            cr.Tier_Code,
                            cr.Tier_Name,
                            cr.Cust_Value,
+                           cr.Open_Tickets,
                            COUNT(1) OVER () AS Total_Customers
                     FROM CustomerRows cr
                     ORDER BY cr.Cust_Value DESC,
@@ -289,14 +381,13 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(
-                        sql,
-                        new SqlParameter[]
-                        {
-                            new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                            new SqlParameter("@AD_Language", SqlDbType.NVarChar) { Value = GetLanguage(ctx) }
-                        }
-                    );
+                    // @Client_ID appears in several CTEs: one bind per occurrence, in SQL order.
+                    SqlParameter[] listParams = BindInOrder(ref sql, new Dictionary<string, object>
+                    {
+                        { "Client_ID", ctx.GetAD_Client_ID() },
+                        { "AD_Language", GetLanguage(ctx) }
+                    });
+                    dr = DB.ExecuteReader(sql, listParams);
 
                     while (dr != null && dr.Read())
                     {
@@ -313,7 +404,8 @@ namespace VAS.Controllers
                             rep = Util.GetValueOfString(dr["Rep"]),
                             tierCode = tierCode,
                             tier = MapTier(tierCode, tierName),
-                            value = Util.GetValueOfDecimal(dr["Cust_Value"])
+                            value = Util.GetValueOfDecimal(dr["Cust_Value"]),
+                            openTickets = Util.GetValueOfInt(dr["Open_Tickets"])
                         });
                     }
                 }
@@ -377,15 +469,6 @@ namespace VAS.Controllers
                 int clientId = ctx.GetAD_Client_ID();
                 SchemaCurrency currency = GetSchemaCurrency(ctx);
 
-                // Order follows first textual appearance in profileSql (Oracle binds
-                // positionally): @Client_ID and @BP_ID inside the RankedContacts CTE,
-                // then @AD_Language in the rating-label joins of the profile body.
-                SqlParameter[] keyParams = new SqlParameter[]
-                {
-                    new SqlParameter("@Client_ID", clientId),
-                    new SqlParameter("@BP_ID", C_BPartner_ID),
-                    new SqlParameter("@AD_Language", SqlDbType.NVarChar) { Value = GetLanguage(ctx) }
-                };
 
                 // 1. Profile (contact/title/email, segment, owner, tier, value, group).
                 string rankedContactsSql = @"
@@ -407,12 +490,12 @@ namespace VAS.Controllers
                            COALESCE(c.Contact_Email, bp.EMail, N'') AS Contact_Email,
                            COALESCE(seg.Segment_Name, N'') AS Segment,
                            COALESCE(seg.Segment_Count, 0) AS Segment_Count,
-                           COALESCE(owner.Name, N'') AS Rep,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Rep,
                            bp.Rating AS Tier_Code,
                            COALESCE(RatingTrl.Name, RatingList.Name, N'') AS Tier_Name,
                            COALESCE(bp.ActualLifeTimeValue, 0) AS Cust_Value,
                            COALESCE(bp.C_BP_Group_ID, 0) AS Group_Id,
-                           " + ProfileCompletionExpr + @" AS Onb_Progress
+                           bp.C_BPartner_ID AS C_BPartner_ID
                     FROM C_BPartner bp
                     LEFT OUTER JOIN RankedContacts c ON (c.RN=1)
                     LEFT OUTER JOIN CustomerSegment seg ON (seg.C_BPartner_ID=bp.C_BPartner_ID)
@@ -421,7 +504,22 @@ namespace VAS.Controllers
                       AND bp.IsActive = 'Y'
                       AND bp.AD_Client_ID = @Client_ID";
                 profileBodySql = MRole.GetDefault(ctx).AddAccessSQL(profileBodySql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                string profileSql = "WITH RankedContacts AS (" + rankedContactsSql + "), CustomerSegment AS (" + CustomerSegmentCte + ") " + profileBodySql;
+                // MRole.AddAccessSQL cannot parse a main SELECT that has a FROM inside its select
+                // list ("More than one FROM clause"), so the profile score is computed OUTSIDE the
+                // MRole-wrapped body, over the Profile CTE (aliased "bp" for ProfileCompletionExpr).
+                string profileSql = "WITH RankedContacts AS (" + rankedContactsSql + "), CustomerSegment AS (" + CustomerSegmentCte + "), Profile AS (" + profileBodySql + @")
+                    SELECT bp.Customer_Name AS Customer_Name,
+                           bp.Contact_Name AS Contact_Name,
+                           bp.Contact_Email AS Contact_Email,
+                           bp.Segment AS Segment,
+                           bp.Segment_Count AS Segment_Count,
+                           bp.Rep AS Rep,
+                           bp.Tier_Code AS Tier_Code,
+                           bp.Tier_Name AS Tier_Name,
+                           bp.Cust_Value AS Cust_Value,
+                           bp.Group_Id AS Group_Id,
+                           " + ProfileCompletionExpr + @" AS Onb_Progress
+                    FROM Profile bp";
 
                 string customerName = null;
                 string contactName = "", contactTitle = "", contactEmail = "", segment = "", rep = "", tierCode = "", tierName = "";
@@ -431,6 +529,14 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
+                    // Oracle binds positionally: @Client_ID / @BP_ID occur in the RankedContacts
+                    // CTE, the CustomerSegment CTE and the profile body - one bind per occurrence.
+                    SqlParameter[] keyParams = BindInOrder(ref profileSql, new Dictionary<string, object>
+                    {
+                        { "Client_ID", clientId },
+                        { "BP_ID", C_BPartner_ID },
+                        { "AD_Language", GetLanguage(ctx) }
+                    });
                     dr = DB.ExecuteReader(profileSql, keyParams);
                     if (dr != null && dr.Read())
                     {
@@ -655,11 +761,11 @@ namespace VAS.Controllers
             string sql = @"
                 SELECT COUNT(DISTINCT r.R_Request_ID) AS Cnt
                 FROM R_Request r
-                INNER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID AND s.AD_Client_ID=r.AD_Client_ID AND s.IsActive = 'Y')
+                LEFT OUTER JOIN R_Status s ON (s.R_Status_ID=r.R_Status_ID)
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID = @BP_ID
-                  AND s.IsOpen = 'Y'
+                  AND COALESCE(s.IsFinalClose, 'N') = 'N'
                   AND COALESCE(s.IsClosed, 'N') = 'N'";
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "r", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             return ReadInt(sql, ctx, bpId, "Cnt");
@@ -723,7 +829,14 @@ namespace VAS.Controllers
             return count;
         }
 
-        /// <summary>Open-pipeline value (base currency) + count for one customer.</summary>
+        /// <summary>
+        /// Open-pipeline value (base currency) + count for one customer, by the Account tab panel's
+        /// rule (VAS_105_AccountRightPanel): VAS_Opportunity rows linked to the customer through
+        /// C_BPartner_ID OR Ref_BPartner_ID whose stage is not terminal (Won 16 / Lost-Archived 17,
+        /// or the legacy CO/VO/CL/RE codes; no stage counts as open). Opportunities already linked
+        /// to an order are NOT excluded. An opportunity with no currency is already in the
+        /// tenant's own currency.
+        /// </summary>
         private void GetCustomerPipeline(Ctx ctx, int bpId, int currencyId, out decimal value, out int count)
         {
             value = 0;
@@ -732,29 +845,31 @@ namespace VAS.Controllers
             string conversionDate = DB.IsPostgreSQL() ? "CURRENT_DATE" : "TRUNC(SYSDATE)";
             int conversionTypeId = MConversionType.GetDefault(ctx.GetAD_Client_ID());
 
-            string convertedAmount = @"CurrencyConvert(COALESCE(p.PlannedAmt, 0), p.C_Currency_ID, @Ccy_ID, "
-                + conversionDate + @", @ConvType_ID, p.AD_Client_ID, p.AD_Org_ID)";
+            string convertedAmount = @"CurrencyConvert(COALESCE(o.PlannedAmt, 0), o.C_Currency_ID, @Ccy_ID, "
+                + conversionDate + @", @ConvType_ID, o.AD_Client_ID, o.AD_Org_ID)";
 
             string sql = @"
-                SELECT COALESCE(SUM(CASE WHEN p.C_Currency_ID = @Ccy_ID THEN COALESCE(p.PlannedAmt, 0) ELSE " + convertedAmount + @" END), 0) AS Val,
-                       COUNT(DISTINCT p.C_Project_ID) AS Cnt
-                FROM C_Project p
-                WHERE p.IsActive = 'Y'
-                  AND p.C_BPartner_ID = @BP_ID
-                  AND p.AD_Client_ID = @Client_ID
-                  AND p.VAS_ProjectStatus IN ('DR', 'IP')";
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "p", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+                SELECT COALESCE(SUM(CASE WHEN o.C_Currency_ID IS NULL OR o.C_Currency_ID = @Ccy_ID THEN COALESCE(o.PlannedAmt, 0) ELSE " + convertedAmount + @" END), 0) AS Val,
+                       COUNT(DISTINCT o.VAS_Opportunity_ID) AS Cnt
+                FROM VAS_Opportunity o
+                WHERE o.IsActive = 'Y'
+                  AND (o.C_BPartner_ID = @BP_ID OR o.Ref_BPartner_ID = @BP_ID)
+                  AND o.AD_Client_ID = @Client_ID
+                  AND (o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, new SqlParameter[]
+                // @Ccy_ID occurs twice and comes first in the SQL: bind per occurrence, in SQL order.
+                SqlParameter[] pipeParams = BindInOrder(ref sql, new Dictionary<string, object>
                 {
-                    new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@BP_ID", bpId),
-                    new SqlParameter("@Ccy_ID", currencyId),
-                    new SqlParameter("@ConvType_ID", conversionTypeId)
+                    { "Client_ID", ctx.GetAD_Client_ID() },
+                    { "BP_ID", bpId },
+                    { "Ccy_ID", currencyId },
+                    { "ConvType_ID", conversionTypeId }
                 });
+                dr = DB.ExecuteReader(sql, pipeParams);
                 if (dr != null && dr.Read())
                 {
                     value = Util.GetValueOfDecimal(dr["Val"]);
@@ -766,6 +881,9 @@ namespace VAS.Controllers
                 CloseReader(dr);
             }
         }
+
+        /// <summary>Schedule due amount including tax (alias "ips").</summary>
+        private const string DueAmtExpr = "COALESCE(ips.DueAmt, 0)";
 
         /// <summary>Overdue receivables for one customer: base-currency amount, invoice
         /// count, the oldest overdue invoice number, and its days past due.</summary>
@@ -781,18 +899,18 @@ namespace VAS.Controllers
                 ? " AND CAST(ips.DueDate AS DATE) < CAST(CURRENT_DATE AS DATE)"
                 : " AND TRUNC(ips.DueDate) < TRUNC(SYSDATE)";
 
-            SqlParameter[] pars = new SqlParameter[]
+            Dictionary<string, object> bindValues = new Dictionary<string, object>
             {
-                new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                new SqlParameter("@BP_ID", bpId),
-                new SqlParameter("@Ccy_ID", currencyId)
+                { "Client_ID", ctx.GetAD_Client_ID() },
+                { "BP_ID", bpId },
+                { "Ccy_ID", currencyId }
             };
 
             // Aggregate amount + count + oldest due date.
             string aggSql = @"
                 SELECT COALESCE(SUM(CASE
-                           WHEN i.IsReturnTrx = 'N' THEN CurrencyConvert(COALESCE(ips.DueAmt, 0), i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
-                           WHEN i.IsReturnTrx = 'Y' THEN -CurrencyConvert(COALESCE(ips.DueAmt, 0), i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
+                           WHEN i.IsReturnTrx = 'N' THEN CurrencyConvert(" + DueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
+                           WHEN i.IsReturnTrx = 'Y' THEN -CurrencyConvert(" + DueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
                            ELSE 0 END), 0) AS Amt,
                        COUNT(DISTINCT i.C_Invoice_ID) AS Cnt,
                        MIN(ips.DueDate) AS Oldest_Due
@@ -810,6 +928,8 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
+                // @Ccy_ID occurs twice: one bind per occurrence, in SQL order.
+                SqlParameter[] pars = BindInOrder(ref aggSql, bindValues);
                 dr = DB.ExecuteReader(aggSql, pars);
                 if (dr != null && dr.Read())
                 {
@@ -853,12 +973,9 @@ namespace VAS.Controllers
             IDataReader topReader = null;
             try
             {
-                topReader = DB.ExecuteReader(topSql, new SqlParameter[]
-                {
-                    new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@BP_ID", bpId),
-                    new SqlParameter("@Ccy_ID", currencyId)
-                });
+                // Only @BP_ID then @Client_ID are in this SQL (no @Ccy_ID): bind exactly those, in order.
+                SqlParameter[] topParams = BindInOrder(ref topSql, bindValues);
+                topReader = DB.ExecuteReader(topSql, topParams);
                 if (topReader != null && topReader.Read())
                 {
                     invoiceNo = Util.GetValueOfString(topReader["DocNo"]);
@@ -997,22 +1114,51 @@ namespace VAS.Controllers
         /// C_BPartner alias "bp". Scored 20 points per profile section that holds data
         /// - the customer itself, a location (C_BPartner_Location), a contact
         /// (AD_User), a bank account (C_BP_BankAccount) and a customer accounting
-        /// record (FRPT_BP_Customer_Acct). Each DISTINCT 20 line contributes its 20
-        /// only when that section exists, so the sum is a multiple of 20 up to 100.
+        /// record (FRPT_BP_Customer_Acct). The customer itself is 20, then 20 for each
+        /// section that has a row, so the sum is a multiple of 20 up to 100.
         /// There is no VAS_ProfileCompletion column. Identical rule to VAS_136 and
         /// VAS_137, so the same customer reads the same percentage everywhere.
-        /// Portable across Oracle and PostgreSQL.
+        /// Oracle: every EXISTS correlates ONE level up to "bp". The earlier form correlated
+        /// from inside an inline view (SELECT SUM(t.Cnt) FROM (... WHERE x.C_BPartner_ID =
+        /// bp.C_BPartner_ID) t), which Oracle rejects with ORA-00904 (invalid identifier).
         /// </summary>
-        private const string ProfileCompletionExpr = @"COALESCE((
-                        SELECT SUM(t.Cnt)
-                        FROM (
-                            SELECT DISTINCT 20 AS Cnt FROM C_BPartner
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM C_BPartner_Location bpl WHERE bpl.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM AD_User bpu WHERE bpu.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM C_BP_BankAccount bpb WHERE bpb.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM FRPT_BP_Customer_Acct bpc WHERE bpc.C_BPartner_ID = bp.C_BPartner_ID
-                        ) t
-                    ), 0)";
+        private const string ProfileCompletionExpr = @"(20
+                    + CASE WHEN EXISTS (SELECT 1 FROM C_BPartner_Location bpl WHERE bpl.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM AD_User bpu WHERE bpu.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM C_BP_BankAccount bpb WHERE bpb.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM FRPT_BP_Customer_Acct bpc WHERE bpc.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END)";
+
+        /// <summary>
+        /// Oracle binds positionally: every placeholder occurrence in the SQL text needs its own
+        /// bind, in order of appearance. A named placeholder used more than once (or parameters
+        /// listed in a different order than they appear) raises ORA-01008 "not all variables
+        /// bound". This numbers each occurrence of a known placeholder (@Client_ID ->
+        /// @Client_ID_1, @Client_ID_2 ...) and returns one parameter per occurrence, in SQL order.
+        /// Call it AFTER MRole.AddAccessSQL / any SQL concatenation. Placeholders not in
+        /// <paramref name="values"/> are left untouched.
+        /// </summary>
+        private static SqlParameter[] BindInOrder(ref string sql, Dictionary<string, object> values)
+        {
+            Dictionary<string, object> lookup = new Dictionary<string, object>(values, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<SqlParameter> list = new List<SqlParameter>();
+
+            sql = Regex.Replace(sql, @"@([A-Za-z_][A-Za-z0-9_]*)", delegate (Match m)
+            {
+                string name = m.Groups[1].Value;
+                object value;
+                if (!lookup.TryGetValue(name, out value)) { return m.Value; }
+                int n;
+                seen.TryGetValue(name, out n);
+                n++;
+                seen[name] = n;
+                string unique = "@" + name + "_" + n;
+                list.Add(new SqlParameter(unique, value));
+                return unique;
+            });
+
+            return list.ToArray();
+        }
 
         /// <summary>Session language for the AD_Ref_List_Trl join, falling back to en_US.</summary>
         private string GetLanguage(Ctx ctx)

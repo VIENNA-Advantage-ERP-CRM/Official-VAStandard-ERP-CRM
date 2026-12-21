@@ -29,15 +29,12 @@ namespace VAS.Controllers
     ///               completed (co.Processed='Y' - verified against real data;
     ///               completed service contracts here aren't consistently
     ///               carrying DocStatus='CO', the same reason VAS_244 reads this
-    ///               the same way), not cancelled (IsCancel='N') and not yet
-    ///               ended (EndDate >= CURRENT_DATE), AND not within the
-    ///               ≤90-day expiring window (DAYSBETWEEN(EndDate, CURRENT_DATE)
-    ///               &gt; 90) - the same Active-band threshold
-    ///               VAS_260_ContractsByStatusWidget's own "Active" band uses, so
-    ///               this tile's count reconciles with that widget's Active band
-    ///               rather than silently including its Expiring band too. MRole
-    ///               is applied to the single physical table alias "co" only.
-    ///               Not clickable; no writes.
+    ///               the same way), not cancelled (IsCancel='N' and DocStatus not
+    ///               Voided/Closed) and not yet ended (EndDate >= CURRENT_DATE).
+    ///               Contracts expiring soon are still active, so the count
+    ///               covers VAS_260_ContractsByStatusWidget's Active and Expiring
+    ///               bands. MRole is applied to the single physical table alias
+    ///               "co" only. Not clickable; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-07 Created
     ///   VAI052      2026-09-07 Live now reads co.Processed='Y' instead of
@@ -48,15 +45,15 @@ namespace VAS.Controllers
     ///                          counted every live contract (Active + Expiring),
     ///                          disagreeing with VAS_260's stricter Active band on
     ///                          the same dashboard.
+    ///   VAS         2026-12-08 Portfolio value is shown without tax and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
+    ///   VAI052      2026-12-14 Active is every processed contract not cancelled,
+    ///                          voided, closed or expired; those expiring within
+    ///                          90 days are no longer left out.
     /// </summary>
     public class VAS_243_ActiveContractsWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_243_ActiveContractsWidgetController).FullName);
-
-        // Matches VAS_260_ContractsByStatusWidget's own Active-band threshold, so
-        // this tile's "Active" count reconciles with that widget's Active band
-        // instead of double-counting contracts VAS_260 buckets as Expiring.
-        private const int ExpiringWindowDays = 90;
 
         /// <summary>
         /// Live count + base-currency portfolio value for the Active contracts KPI.
@@ -94,7 +91,7 @@ namespace VAS.Controllers
                 SELECT cs.C_Currency_ID AS Acct_Currency_ID,
                        cur.StdPrecision AS Std_Precision,
                        cur.ISO_Code     AS ISO_Code,
-                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE cur.ISO_Code END AS Cur_Symbol
+                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE " + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @" END AS Cur_Symbol
                   FROM AD_ClientInfo ci
                   JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID AND cs.IsActive = 'Y' )
                   JOIN C_Currency cur  ON ( cur.C_Currency_ID  = cs.C_Currency_ID    AND cur.IsActive = 'Y' )
@@ -104,8 +101,9 @@ namespace VAS.Controllers
 
         /// <summary>
         /// Resolves the count + base-currency value of the live contract set
-        /// (kpi-active-contracts.queries.md §D): completed, not cancelled, not
-        /// yet ended. GrandTotal is converted per-row to the base currency via
+        /// (kpi-active-contracts.queries.md §D): completed, not cancelled,
+        /// voided or closed, not yet ended. The tax-exclusive value (GrandTotal less TaxAmt and
+        /// SurchargeAmt) is converted per-row to the base currency via
         /// CurrencyConvert before summing - never a raw cross-currency SUM.
         /// </summary>
         private ActiveContractsResult GetActiveContractsData(Ctx ctx)
@@ -121,7 +119,7 @@ namespace VAS.Controllers
             IDataReader cdr = null;
             try
             {
-                cdr = DB.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", clientId) });
+                cdr = VAS_ContractSqlCompat.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", clientId) });
                 if (cdr != null && cdr.Read())
                 {
                     baseCurrencyId = Util.GetValueOfInt(cdr["Acct_Currency_ID"]);
@@ -136,27 +134,30 @@ namespace VAS.Controllers
             }
 
             string sql = @"
-                SELECT COUNT(co.C_Contract_ID) AS Live_Count,
-                       SUM( CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
-                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) ) AS Live_Value_Base
+                SELECT co.C_Contract_ID AS Contract_Id,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
+                              CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Value_Base
                   FROM C_Contract co
                  WHERE co.AD_Client_ID = @AD_Client_ID
                    AND co.IsActive = 'Y'
                    AND co.Processed = 'Y'
                    AND co.IsCancel = 'N'
-                   AND co.EndDate >= CURRENT_DATE
-                   AND DAYSBETWEEN(co.EndDate, CURRENT_DATE) > @ExpiringWindowDays";
+                   AND COALESCE(co.DocStatus, N'') NOT IN ( @DocStatus_Voided, @DocStatus_Closed )
+                   AND co.EndDate >= CURRENT_DATE";
 
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
+            // totalled outside, so the SUM never wraps the value's subquery
+            sql = "SELECT COUNT(v.Contract_Id) AS Live_Count, SUM(v.Value_Base) AS Live_Value_Base FROM ( " + sql + " ) v";
 
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, new[]
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
                 {
                     new SqlParameter("@BaseCurrency_ID", baseCurrencyId),
                     new SqlParameter("@AD_Client_ID", clientId),
-                    new SqlParameter("@ExpiringWindowDays", ExpiringWindowDays)
+                    new SqlParameter("@DocStatus_Voided", X_C_Contract.DOCSTATUS_Voided),
+                    new SqlParameter("@DocStatus_Closed", X_C_Contract.DOCSTATUS_Closed)
                 });
 
                 if (dr != null && dr.Read())

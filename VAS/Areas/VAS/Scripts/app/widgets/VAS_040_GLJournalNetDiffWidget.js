@@ -83,12 +83,36 @@
             return data && (data.error || data.errorText || data.message) || fallback;
         }
 
+        /* data-msgkey: key behind getResponseMessage's text (none for plain server text). */
+        function getResponseMessageKey(data, fallbackKey) {
+            var key = data && (data.errorKey || data.messageKey);
+            if (key) {
+                return key;
+            }
+            return data && (data.error || data.errorText || data.message) ? null : fallbackKey;
+        }
+
         function getCurrencyText(data) {
             return data.currencySymbol ||
                 data.CurSymbol ||
                 data.currencyISO ||
                 data.ISOCode ||
                 "";
+        }
+
+        /* KPI amount in the browser culture: magnitude as before (direction is in the status line), currency ISO + precision from the response; the sign keeps the VAS-gljnd-prefix span. Null -> old composition. */
+        function formatAmountHtmlByBrowser(value, data) {
+            var iso = data.currencyISO || data.ISOCode;
+            var precision = (data.stdPrecision !== undefined && data.stdPrecision !== null) ? data.stdPrecision : data.StdPrecision;
+            if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(Math.abs(Number(value || 0)), iso, precision, {
+                        symbol: getCurrencyText(data),
+                        symbolWrap: function (sign) { return '<span class="VAS-gljnd-prefix">' + esc(sign) + '</span>'; }
+                    });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+            return null;
         }
 
         function formatCurrencyAmount(value, currencySymbol, currencyISO) {
@@ -139,13 +163,13 @@
                 '<div class="kpi kpi-teal">' +
                 '<div class="w-head">' +
                 '<div class="w-icon">' + svgIcon + '</div>' +
-                '<div class="w-title">' + lbl('VAS_040_NetDifference', 'Net Difference') + '</div>' +
+                '<div class="w-title" data-msgkey="VAS_040_NetDifference">' + lbl('VAS_040_NetDifference', 'Net Difference') + '</div>' +
                 '<div class="VAS-gljnd-period-toggle" id="VAS-gljnd-toggle-' + id + '">' +
                 '<span class="VAS-gljnd-period VAS-gljnd-period-active" data-period="month" id="VAS-gljnd-mon-' + id + '">—</span>' +
                 '<span class="VAS-gljnd-sep">&middot;</span>' +
-                '<span class="VAS-gljnd-period" data-period="ytd">' + lbl('VAS_040_YTD', 'YTD') + '</span>' +
+                '<span class="VAS-gljnd-period" data-period="ytd" data-msgkey="VAS_040_YTD">' + lbl('VAS_040_YTD', 'YTD') + '</span>' +
                 '</div>' +
-                '<span class="VAS-gljnd-drcr">' + lbl('VAS_040_DrMinusCr', 'DR − CR') + '</span>' +
+                '<span class="VAS-gljnd-drcr" data-msgkey="VAS_040_DrMinusCr">' + lbl('VAS_040_DrMinusCr', 'DR − CR') + '</span>' +
                 '</div>' +
 
                 '<div class="kpi-value" id="VAS-gljnd-val-' + id + '">&mdash;</div>' +
@@ -195,7 +219,7 @@
             return result;
         }
 
-        function renderEmpty(message) {
+        function renderEmpty(message, msgKey) {
             $kpiValue.text('—');
 
             if ($valueWrap) {
@@ -205,7 +229,8 @@
             if ($statusText) {
                 $statusText
                     .removeClass('VAS-gljnd-status-ok VAS-gljnd-status-warn')
-                    .text(message || lbl('VIS_NoData', 'No data available.'));
+                    .text(message || lbl('VIS_NoData', 'No data available.'))
+                    .attr("data-msgkey", message ? (msgKey || null) : "VIS_NoData");
             }
         }
 
@@ -227,14 +252,20 @@
 
             var currencyText = getCurrencyText(data);
 
-            $kpiValue.html(
-                (
-                    currencyText
-                        ? '<span class="VAS-gljnd-prefix">' + esc(currencyText) + '</span>'
-                        : ''
-                ) +
-                '<span>' + esc(amountText) + '</span>'
-            );
+            var browserHtml = formatAmountHtmlByBrowser(netDiff, data);
+
+            if (browserHtml !== null) {
+                $kpiValue.html(browserHtml);
+            } else {
+                $kpiValue.html(
+                    (
+                        currencyText
+                            ? '<span class="VAS-gljnd-prefix">' + esc(currencyText) + '</span>'
+                            : ''
+                    ) +
+                    '<span>' + esc(amountText) + '</span>'
+                );
+            }
 
             $valueWrap.removeClass('VAS-gljnd-balanced VAS-gljnd-unbalanced');
             $statusText.removeClass('VAS-gljnd-status-ok VAS-gljnd-status-warn');
@@ -242,15 +273,15 @@
             if (data.IsBalanced === true || netDiff === 0) {
                 $valueWrap.addClass('VAS-gljnd-balanced');
                 $statusText.addClass('VAS-gljnd-status-ok');
-                $statusText.text(lbl('VAS_040_BooksInBalance', 'Books are in balance \u00B7 ledger ready for posting.'));
+                $statusText.text(lbl('VAS_040_BooksInBalance', 'Books are in balance \u00B7 ledger ready for posting.')).attr("data-msgkey", "VAS_040_BooksInBalance");
             } else if (netDiff > 0) {
                 $valueWrap.addClass('VAS-gljnd-unbalanced');
                 $statusText.addClass('VAS-gljnd-status-warn');
-                $statusText.text(lbl('VAS_040_DebitExceedsCredit', 'Debit exceeds credit.'));
+                $statusText.text(lbl('VAS_040_DebitExceedsCredit', 'Debit exceeds credit.')).attr("data-msgkey", "VAS_040_DebitExceedsCredit");
             } else {
                 $valueWrap.addClass('VAS-gljnd-unbalanced');
                 $statusText.addClass('VAS-gljnd-status-warn');
-                $statusText.text(lbl('VAS_040_CreditExceedsDebit', 'Credit exceeds debit.'));
+                $statusText.text(lbl('VAS_040_CreditExceedsDebit', 'Credit exceeds debit.')).attr("data-msgkey", "VAS_040_CreditExceedsDebit");
             }
         }
 
@@ -269,19 +300,19 @@
                     var data = normalizeResponse(result);
 
                     if (!data) {
-                        renderEmpty(lbl('VIS_Error', 'Error loading data.'));
+                        renderEmpty(lbl('VIS_Error', 'Error loading data.'), 'VIS_Error');
                         return;
                     }
 
                     if (data.success === false || data.error) {
-                        renderEmpty(getResponseMessage(data, lbl('VIS_Error', 'Error loading data.')));
+                        renderEmpty(getResponseMessage(data, lbl('VIS_Error', 'Error loading data.')), getResponseMessageKey(data, 'VIS_Error'));
                         return;
                     }
 
                     renderData(data);
                 },
                 error: function () {
-                    renderEmpty(lbl('VIS_Error', 'Error loading data.'));
+                    renderEmpty(lbl('VIS_Error', 'Error loading data.'), 'VIS_Error');
                 },
                 complete: function () {
                     showBusy(false);

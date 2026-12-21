@@ -59,6 +59,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -90,16 +94,25 @@
             });
         }
 
-        /* Build metric markup with the base-currency symbol placed *before* the
-           amount; the minus sign (if any) precedes the symbol (e.g. -$1.2M). The
-           compact magnitude (Indian vs international numbering by base currency,
-           kept to the currency precision) comes from VIS.Util.formatCompactAmount. */
+        /* Build compact metric markup with the currency sign in a styled span; the
+           browser culture places the sign and the minus (VAS.formatAmountByBrowser,
+           20-Nov-2026), e.g. en-US -$1.2M, de-DE -1,2M $. */
         function formatMetric(value, symbol, isoCode, precision) {
             value = Number(value || 0);
-            var sign = value < 0 ? '-' : '';
-            var absStr = VIS.Util.formatCompactAmount(value, isoCode, precision);
-            var symHtml = symbol ? '<span class="vas-ovd-cur">' + symbol + '</span>' : '';
-            return sign + symHtml + absStr;
+            /* Guarded call; the sign is HTML-escaped; fallback: minus + symbol span + compact digits. */
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(value, isoCode, precision, {
+                        compact: true,
+                        symbol: symbol,
+                        symbolWrap: function (s) { return '<span class="vas-ovd-cur">' + $('<div>').text(s).html() + '</span>'; }
+                    });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+            var digits = (VIS.Util && typeof VIS.Util.formatCompactAmount === 'function')
+                ? VIS.Util.formatCompactAmount(value, isoCode, precision)
+                : Math.abs(value).toLocaleString(window.navigator.language);
+            return (value < 0 ? '-' : '') + '<span class="vas-ovd-cur">' + $('<div>').text(symbol || '').html() + '</span>' + digits;
         }
 
         /* ── Render metric values ── */
@@ -114,7 +127,10 @@
                 var countStr = count > 0
                     ? count + ' ' + invoiceLabel + ' · ' + lbl("VAS_059_ChaseFirst", 'chase these first.')
                     : lbl("VAS_059_NoOverdueInvoices", 'No overdue invoices.');
-                $whyText.text(lbl("VAS_059_PastDueDatePrefix", 'Past due date ·') + ' ' + countStr);
+                $whyText.text(lbl("VAS_059_PastDueDatePrefix", 'Past due date ·') + ' ' + countStr)
+                    .attr("data-msgkey", count > 0
+                        ? msgKeys("VAS_059_PastDueDatePrefix", count !== 1 ? "VAS_059_Invoices" : "VAS_059_Invoice", "VAS_059_ChaseFirst")
+                        : msgKeys("VAS_059_PastDueDatePrefix", "VAS_059_NoOverdueInvoices"));
             }
         }
 
@@ -142,8 +158,9 @@
                 '</div>' +
 
                 '<div>' +
-                '<div id="VIS_Overdue" class="vas-ovd-title">' + lbl("VAS_059_Overdue", 'Overdue') + '</div>' +
-                '<div class="vas-ovd-subtitle">' + lbl("VAS_059_PastDueDate", 'Past due date') + '</div>' +
+                // id per widget instance (was the fixed "VIS_Overdue", duplicated when the widget is placed twice)
+                '<div id="vis-ovd-title-' + uid + '" class="vas-ovd-title"' + mk("VAS_059_Overdue") + '>' + lbl("VAS_059_Overdue", 'Overdue') + '</div>' +
+                '<div class="vas-ovd-subtitle"' + mk("VAS_059_PastDueDate") + '>' + lbl("VAS_059_PastDueDate", 'Past due date') + '</div>' +
                 '</div>' +
                 '</div>'
             );
@@ -165,7 +182,7 @@
             );
 
             $whyText = $(
-                '<span id="vis-ovd-why-' + uid + '" class="vas-ovd-why-text">' +
+                '<span id="vis-ovd-why-' + uid + '" class="vas-ovd-why-text"' + mk("VAS_059_PastDueDateLoading") + '>' +
                 lbl("VAS_059_PastDueDateLoading", 'Past due date · loading…') +
                 '</span>'
             );

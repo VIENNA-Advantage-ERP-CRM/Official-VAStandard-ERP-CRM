@@ -404,6 +404,10 @@
             // Framework calls fetchData(recordID) on record load -> reset to page 0; the
             // pager calls it with an explicit page. Server returns LinePageSize (20) rows.
             var reqPage = (typeof page === "number" && page >= 0) ? page : 0;
+            // VAS163 2026-11-12: keep panel lines on header-save reload - a framework reload
+            // (no page) of the header already on the panel, with unsaved lines on it, re-reads
+            // the page the panel is on, so the edited lines it keeps are on the page returned.
+            if (typeof page !== "number" && takeKeptLines(recordID, linePage).length) reqPage = linePage;
             // Capture a monotonic token before the AJAX call so a stale response arriving
             // after the user navigated to a different record can be silently discarded.
             var mySeq = ++fetchSeq;
@@ -426,6 +430,9 @@
                     if (isPageChange) showBusy(false);
                     // Discard stale responses: a newer fetchData call has already started.
                     if (mySeq !== fetchSeq) return;
+                    // VAS163 2026-11-12: keep panel lines on header-save reload - the unsaved
+                    // lines of this same header / page, taken before parent is replaced.
+                    var keptLines = takeKeptLines(recordID, reqPage);
                     var data = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     parent = data || null;
                     newRecordMode = false;
@@ -458,7 +465,9 @@
                     // instead of serving the prior document's list.
                     _mlookupCache = {};
                     lines = [];
+                    // VAS163 2026-11-12: keep panel lines on header-save reload
                     if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
+                    lines = mergeKeptLines(lines, keptLines);
                     editing = null; morePopoverFor = null;
                     lastLockState = null;   // the first data-status event after a load re-baselines
                     render();
@@ -471,6 +480,82 @@
             });
         };
 
+        /* ---------- VAS163 2026-11-12: keep panel lines on header-save reload ----------
+           The framework re-loads the panel (refreshPanelData -> fetchData) whenever the
+           header is saved: from the window toolbar, after the "save the header first"
+           prompt, and through refreshHeaderRecord after a line save. That reload used to
+           repaint from the server and throw away every line not yet saved on the panel.
+           A reload of the SAME header, on the page the panel shows, now folds the unsaved
+           work back into the fresh server rows (mergeKeptLines):
+             - new lines (no line id) stay as entered, still new, in their order, where
+               the panel keeps new lines (on top, as mergeSavedLines does);
+             - a saved line edited on the panel keeps the edit only while its server row
+               is unchanged since the panel loaded / saved it (line._saved snapshot): the
+               row's Updated stamp when both copies carry it (the line bag holds every
+               column), otherwise every column both copies carry. Server changed -> the
+               server row wins (the edit is dropped, the snapshot is the fresh one);
+               a row that is gone from a document that fits one page was deleted -> dropped;
+               off a multi-page document it cannot be told from "moved", so it is kept;
+             - every other line takes the server values.
+           Another record, New Record, a page change and clear() start from scratch, as
+           before - nothing is merged across records. */
+        var KEEP_HDR_KEY = "M_InOut_ID", KEEP_LINE_KEY = "M_InOutLine_ID";
+
+        /* The panel's unsaved lines when a reload of recordID / reqPage is the header and
+           the page the panel already shows; [] otherwise. A line whose own save is in
+           flight is kept too (its save answer refreshes it). */
+        function takeKeptLines(recordID, reqPage) {
+            var curId = +(parent && parent[KEEP_HDR_KEY]) || 0;
+            if (!(curId > 0) || curId !== (+recordID || 0) || reqPage !== linePage) return [];
+            return lines.filter(function (l) { return l.status === "new" || l.dirty || l._saving; });
+        }
+
+        /* Case-insensitive read of a server column bag (PostgreSQL lowercases keys). */
+        function keepBagVal(bag, col) {
+            if (!bag) return undefined;
+            if (bag.hasOwnProperty(col)) return bag[col];
+            var lc = col.toLowerCase();
+            for (var k in bag) if (bag.hasOwnProperty(k) && k.toLowerCase() === lc) return bag[k];
+            return undefined;
+        }
+        function keepSameVal(a, b) {
+            var ea = (a == null || a === ""), eb = (b == null || b === "");
+            if (ea || eb) return ea && eb;
+            if (typeof a === "number" || typeof b === "number") return +a === +b;
+            if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+            return String(a) === String(b);
+        }
+
+        /* True when the fresh server row differs from the snapshot the kept line was
+           loaded / saved with - i.e. someone (a header save's line update, another user)
+           changed the line on the server since. */
+        function serverRowChanged(kept, fresh) {
+            var a = kept._saved && kept._saved.values, b = fresh._saved && fresh._saved.values;
+            if (!a || !b) return true;
+            var ua = keepBagVal(a, "Updated"), ub = keepBagVal(b, "Updated");
+            if (ua != null && ub != null) return !keepSameVal(ua, ub);
+            for (var k in b) if (b.hasOwnProperty(k) && a.hasOwnProperty(k) && !keepSameVal(a[k], b[k])) return true;
+            return false;
+        }
+
+        /* fresh: lines just built from the server page; kept: takeKeptLines' answer. */
+        function mergeKeptLines(fresh, kept) {
+            if (!kept || !kept.length) return fresh;
+            var byId = {}, newOnes = [];
+            kept.forEach(function (l) {
+                var id = +l.values[KEEP_LINE_KEY] || 0;
+                if (id > 0) byId[id] = l; else newOnes.push(l);
+            });
+            var merged = fresh.map(function (f) {
+                var id = +f.values[KEEP_LINE_KEY] || 0, k = byId[id];
+                if (!k) return f;
+                delete byId[id];
+                return (k._saving || !serverRowChanged(k, f)) ? k : f;
+            });
+            var onePage = linePage === 0 && (linesTotal || 0) <= (linePageSize || 0);
+            var strays = onePage ? [] : Object.keys(byId).map(function (id) { return byId[id]; });
+            return newOnes.concat(merged, strays);
+        }
         this.clear = function (isNewRecord) {
             // Bump fetchSeq so any in-flight GetPanelData response is discarded — the panel
             // is being cleared and rendering stale data would overwrite the blank state.
@@ -1174,6 +1259,37 @@
             return cell;
         }
 
+        /* VAS163 2026-12-07: the resting Description is shown in a <div> rather than the readonly
+           <input> dispInput builds, because an input cannot wrap: the text runs onto a second
+           line and is cut with an ellipsis after it (full text in the tooltip); line breaks the
+           user typed are kept (CSS pre-line). An empty cell shows its placeholder through CSS
+           (:empty::before + data-placeholder). The click-to-edit / read-only state is taken from
+           dispInput, so both stay in step. */
+        function dispWrapText(line, field, text, placeholder) {
+            var $i = dispInput(line, field, text, { placeholder: placeholder });
+            var $d = $('<div class="vas-grn-cell-disp vas-grn-cell-disp--wrap"></div>')
+                .attr({ title: text || "", "data-placeholder": placeholder || "", "data-msgkey": "VAS_249_AddDescription" });
+            if (text) $d.text(text);
+            if ($i.hasClass("vas-grn-cell-disp--ro")) $d.addClass("vas-grn-cell-disp--ro");
+            else $d.on("click", function () { startEdit(line, field); });
+            return $d;
+        }
+
+        /* VAS163 2026-12-07: the Description editor (a textarea) follows its text: one line,
+           growing to two, then it scrolls (CSS max-height). Shift+Enter adds a line break
+           (renderEditableCell); the caret opens at the end of the text - a focused textarea
+           would start at position 0, unlike an input. */
+        function autoGrowText($t) {
+            var fit = function () {
+                var el = $t[0];
+                el.style.height = "auto";
+                el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + "px";
+            };
+            $t.on("input", fit);
+            $t.one("focus", function () { var n = $t.val().length; this.setSelectionRange(n, n); });
+            setTimeout(fit, 0);
+        }
+
         function renderEditableCell(line, field, value, placeholder, opts) {
             opts = opts || {};
             var editable = panelEditable();   // live tab status first, then the snapshot
@@ -1184,7 +1300,11 @@
             cell.append(wrap);
 
             if (isEditing) {
-                var $inp = $('<input type="text" class="vas-grn-cell-edit__input" />');
+                // VAS163 2026-12-07: the Description wraps onto the next line while it is typed (a textarea
+                // that grows with its text; Enter commits, Shift+Enter adds a line break).
+                var $inp = field === "description"
+                    ? $('<textarea rows="1" class="vas-grn-cell-edit__input vas-grn-cell-edit__textarea"></textarea>')
+                    : $('<input type="text" class="vas-grn-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, QTY_PRECISION) : (value || ""));
                 $inp.data("vasOrig", $inp.val());   // what Ctrl+Alt+Z reverts typed text to
                 $inp.attr("placeholder", placeholder || "");
@@ -1195,14 +1315,17 @@
                 $inp.on("keydown", function (e) {
                     e.stopPropagation();
                     if (e.key === "Tab") { e.preventDefault(); advanceField(line, field, opts.amount ? parseNum($inp.val()) : $inp.val(), e.shiftKey ? -1 : 1); return; }
-                    if (e.key === "Enter") $inp.blur();
+                    if (e.key === "Enter" && !(e.shiftKey && field === "description")) { e.preventDefault(); $inp.blur(); }   // Shift+Enter: a line break in the Description
                     if (e.key === "Escape") { editing = null; render(); }
                 });
                 wrap.append($inp);
+                if (field === "description") autoGrowText($inp);
                 setTimeout(function () { $inp.focus(); }, 0);
             } else {
                 var disp = opts.amount ? (value ? fmtQty(value) : "") : (value || "");
-                wrap.append(dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
+                // VAS163 2026-12-07: the resting Description wraps onto a second line (see dispWrapText).
+                wrap.append(field === "description" ? dispWrapText(line, field, disp, placeholder)
+                    : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder }));
             }
             return cell;
         }
@@ -2029,6 +2152,12 @@
             var finish = function () { if (done) done(); };
             var v = line.values;
             if (!parent || !parent.M_InOut_ID || !(v.M_Product_ID > 0 || v.C_Charge_ID > 0)) { finish(); return; }
+            // VAS163 2026-12-03: no purchase order on the receipt -> no Order Line is picked, and a
+            // leftover one is blanked (the field is hidden then, so it must not be carried unseen).
+            if (!docHasOrder()) {
+                if ((+lineVal(line, "C_OrderLine_ID") || 0) > 0) clearDynValue(line, "C_OrderLine_ID");
+                finish(); return;
+            }
             var seq = line._olSeq = (line._olSeq || 0) + 1;
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_249_GRNBottomPanel/FindOrderLine",
@@ -2573,7 +2702,8 @@
             // on and the reversal that undid the receipt (both stamped by the process that
             // produced them, see FORCED_READONLY_COLS). Confirmed / Picked / Scrapped
             // Quantity and Invoiced were dropped on 17-Sep-2026.
-            { col: "C_OrderLine_ID" },
+            // VAS163 2026-12-03: Order Line only on a receipt created with reference to a purchase order
+            { col: "C_OrderLine_ID", when: "poRef" },
             { col: "M_RMALine_ID" },
             // Drop Shipment: only on a receipt whose HEADER is itself flagged
             // M_InOut.IsDropShip. On any other receipt the line flag is meaningless, so
@@ -2597,8 +2727,14 @@
             if (when === "dtd001_") return !!columnMeta["DTD001_ReservedQty"];
             // Receipt whose header carries the drop-shipment flag.
             if (when === "dropShip") return docIsDropShip();
+            // VAS163 2026-12-03: receipt whose header names a purchase order (M_InOut.C_Order_ID)
+            if (when === "poRef") return docHasOrder();
             return true;
         }
+
+        /* VAS163 2026-12-03: the RECEIPT HEADER references a purchase order. Without one the
+           Order Line is neither shown nor picked for the line. */
+        function docHasOrder() { return !!(parent && (+parent.C_Order_ID || 0) > 0); }
 
         /* ---------- collapsible field groups (Additional Info modal) ----------
            Reusable full-row section headers injected before an anchor field. A group owns

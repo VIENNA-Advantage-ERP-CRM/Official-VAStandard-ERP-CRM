@@ -31,6 +31,8 @@
  *
  * Styling reuses the host's vas-cil-* dialog classes (treated as the shared style); the
  * framework PAttributes/* endpoints (GetAttributeData / CreateLot / GetSerNo) are shared.
+ *
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VIS = window.VIS || {};
 
@@ -47,6 +49,14 @@
     function defLbl(key, def) {
         try { if (VIS.Msg && typeof VIS.Msg.getMsg === "function") { var m = VIS.Msg.getMsg(key); if (m && m !== key) return m; } } catch (e) { }
         return def != null ? def : key;
+    }
+    /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+    function msgKeyAttr() {
+        var keys = [];
+        for (var i = 0; i < arguments.length; i++) {
+            if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+        }
+        return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
     }
     function defIcon(name, glyph) { return '<span class="vas-cil-icon" data-icon="' + name + '">' + (glyph || "") + "</span>"; }
     function defBusy() { }
@@ -89,12 +99,18 @@
             // (Cancel / ✕) so the host can restore focus. NOT fired on apply or on the
             // programmatic VIS.AttributeControl.close().
             onClose: (typeof opts.onClose === "function") ? opts.onClose : function () { },
+            // VAI154 OPT-IN: okDismisses = true - OK with nothing selected (or the unchanged current instance) closes like
+            // Cancel, so onClose puts the focus back in the row (otherwise it stays on the page body and Tab stops working)
+            okDismisses: opts.okDismisses === true,
             // OPT-IN (23-Sep-2026, the order panel): gridLabels = { code, guaranteeDate,
             // qtyOnHand } - already-translated captions for those instance-list columns;
             // codeByControl = true - the first column shows the Lot No on a lot-controlled
             // set, the Serial No on a serial-controlled one, else the instance id. A host
             // that passes neither keeps the "Lot No" column exactly as before.
             gridLabels: opts.gridLabels || null,
+            // gridLabelKeys = { code, guaranteeDate, qtyOnHand } - message keys of the
+            // gridLabels captions, for data-msgkey.
+            gridLabelKeys: opts.gridLabelKeys || null,
             codeByControl: !!opts.codeByControl
         };
         closeDialog();
@@ -111,7 +127,7 @@
             // "Show All (include zero and (-ve) qty)" checkbox default. Caller sets it per
             // screen; omitted -> true (no QtyOnHand filter, preserves the prior behaviour).
             showAll: (opts.showAll !== undefined) ? !!opts.showAll : true,
-            options: [], selected: "", mode: "list", search: "", page: 0, error: ""
+            options: [], selected: "", mode: "list", search: "", page: 0, error: "", errorKey: null
         };
         cfg.BUSY(true);
         $.ajax({
@@ -252,6 +268,11 @@
         var hdrCode = gl.code || L("Lot", "Lot No");
         var hdrGuarantee = gl.guaranteeDate || L("GuaranteeDate", "Guarantee Date");
         var hdrOnHand = gl.qtyOnHand || L("QtyOnHand", "On Hand");
+        // data-msgkey: the host's key, else this file's own key while its default caption is shown
+        var glk = cfg.gridLabelKeys || {};
+        var keyCode = glk.code || (gl.code ? null : "Lot");
+        var keyGuarantee = glk.guaranteeDate || (gl.guaranteeDate ? null : "GuaranteeDate");
+        var keyOnHand = glk.qtyOnHand || (gl.qtyOnHand ? null : "QtyOnHand");
         var backdrop = $('<div class="vas-cil-dialog-backdrop" id="vasCilAttr"></div>');
         var dialog = $('<div class="vas-cil-dialog vas-cil-dialog--wide"></div>');
         dialog.html(
@@ -261,43 +282,43 @@
             // "Product Attribute" in create/edit. No header Back button — the create form's
             // footer "Select Existing Record" pill is the way back to the list.
             '<div class="vas-cil-dialog__title-block">' +
-            '<h3 class="vas-cil-dialog__title" id="vasCilAttrTitle">' + E(L("VAS_074_SelectAttribute", "Select attribute")) + "</h3>" +
+            '<h3 class="vas-cil-dialog__title" id="vasCilAttrTitle" data-msgkey="VAS_074_SelectAttribute">' + E(L("VAS_074_SelectAttribute", "Select attribute")) + "</h3>" +
             "</div>" +
             (st.info && st.info.IsCanCreate ?
-                '<button type="button" class="vas-cil-btn vas-cil-btn--outline-pill" data-act="attr-create">' + IC("plus", "+") + "<span>" + E(L("VAS_074_NewAttribute", "New attribute")) + "</span></button>" : "") +
+                '<button type="button" class="vas-cil-btn vas-cil-btn--outline-pill" data-act="attr-create">' + IC("plus", "+") + '<span data-msgkey="VAS_074_NewAttribute">' + E(L("VAS_074_NewAttribute", "New attribute")) + "</span></button>" : "") +
             // Close (dismiss the whole picker). Shown only in create/edit mode (where there is
             // otherwise no way out but Back -> list); the list mode uses its footer Cancel.
-            '<button type="button" class="vas-cil-dialog__close vas-cil-is-hidden" data-act="attr-formclose" aria-label="' + E(L("VAS_074_Close", "Close")) + '" title="' + E(L("VAS_074_Close", "Close")) + '">' + IC("x", "✕") + "</button>" + "</div>" +
-            '<div class="vas-cil-dialog__type"><span class="vas-cil-badge vas-cil-badge--product">' + E(L("VAS_074_Product", "Product")) + '</span><p class="vas-cil-dialog__primary-name">' + E(st.productName) + "</p></div>" +
+            '<button type="button" class="vas-cil-dialog__close vas-cil-is-hidden" data-act="attr-formclose" data-msgkey="VAS_074_Close" aria-label="' + E(L("VAS_074_Close", "Close")) + '" title="' + E(L("VAS_074_Close", "Close")) + '">' + IC("x", "✕") + "</button>" + "</div>" +
+            '<div class="vas-cil-dialog__type"><span class="vas-cil-badge vas-cil-badge--product" data-msgkey="VAS_074_Product">' + E(L("VAS_074_Product", "Product")) + '</span><p class="vas-cil-dialog__primary-name">' + E(st.productName) + "</p></div>" +
             '<div class="vas-cil-attr-listctrls" id="vasCilAttrListCtrls">' +
-            '<div class="vas-cil-search-input" id="vasCilAttrSearchRow">' + IC("search", "🔍") + '<input type="text" id="vasCilAttrSearch" placeholder="' + E(L("VAS_074_AttrSearch", "Search attribute values")) + '" /></div>' +
-            '<label class="vas-cil-attr-showall" id="vasCilAttrShowAllRow"><input type="checkbox" id="vasCilAttrShowAll"' + (st.showAll ? " checked" : "") + ' /><span>' + E(L("VAS_074_ShowAll", "Show All (include zero and (-ve) qty)")) + "</span></label>" +
+            '<div class="vas-cil-search-input" id="vasCilAttrSearchRow">' + IC("search", "🔍") + '<input type="text" id="vasCilAttrSearch" data-msgkey="VAS_074_AttrSearch" placeholder="' + E(L("VAS_074_AttrSearch", "Search attribute values")) + '" /></div>' +
+            '<label class="vas-cil-attr-showall" id="vasCilAttrShowAllRow"><input type="checkbox" id="vasCilAttrShowAll"' + (st.showAll ? " checked" : "") + ' /><span data-msgkey="VAS_074_ShowAll">' + E(L("VAS_074_ShowAll", "Show All (include zero and (-ve) qty)")) + "</span></label>" +
             "</div>" +
             "</header>" +
             '<div class="vas-cil-dialog__body vas-cil-dialog__body--fixed">' +
-            '<div id="vasCilAttrList"' + (st.info && st.info.IsCanEdit ? ' class="vas-cil-attr-grid--editable"' : "") + '><div class="vas-cil-attr-grid__head"><div></div><div>' + E(hdrCode) + "</div><div>" + E(L("Description", "Description")) +
-            "</div><div>" + E(hdrGuarantee) + "</div><div>" + E(L("M_Locator_ID", "Locator")) + '</div><div class="vas-cil-attr-h-right">' + E(hdrOnHand) + "</div>" +
-            (st.info && st.info.IsCanEdit ? "<div>" + E(L("VAS_074_Edit", "Edit")) + "</div>" : "") +
+            '<div id="vasCilAttrList"' + (st.info && st.info.IsCanEdit ? ' class="vas-cil-attr-grid--editable"' : "") + '><div class="vas-cil-attr-grid__head"><div></div><div' + msgKeyAttr(keyCode) + '>' + E(hdrCode) + '</div><div data-msgkey="Description">' + E(L("Description", "Description")) +
+            "</div><div" + msgKeyAttr(keyGuarantee) + ">" + E(hdrGuarantee) + '</div><div data-msgkey="M_Locator_ID">' + E(L("M_Locator_ID", "Locator")) + '</div><div class="vas-cil-attr-h-right"' + msgKeyAttr(keyOnHand) + '>' + E(hdrOnHand) + "</div>" +
+            (st.info && st.info.IsCanEdit ? '<div data-msgkey="VAS_074_Edit">' + E(L("VAS_074_Edit", "Edit")) + "</div>" : "") +
             '</div><div class="vas-cil-attr-grid__body" id="vasCilAttrRows"></div></div>' +
             '<div id="vasCilAttrCreate" class="vas-cil-is-hidden">' + attrCreateForm() + "</div>" +
             "</div>" +
             '<footer class="vas-cil-dialog__footer vas-cil-dialog__footer--end">' +
             '<div id="vasCilAttrListFoot">' +
-            '<div class="vas-cil-attr-pager"><button type="button" class="vas-cil-attr-pagebtn" data-act="attr-prev" aria-label="' + E(L("VAS_074_Prev", "Previous")) + '">' + IC("chevron-left", "‹") + '</button>' +
+            '<div class="vas-cil-attr-pager"><button type="button" class="vas-cil-attr-pagebtn" data-act="attr-prev" data-msgkey="VAS_074_Prev" aria-label="' + E(L("VAS_074_Prev", "Previous")) + '">' + IC("chevron-left", "‹") + '</button>' +
             '<span class="vas-cil-attr-pageinfo" id="vasCilAttrPageInfo"></span>' +
-            '<button type="button" class="vas-cil-attr-pagebtn" data-act="attr-next" aria-label="' + E(L("VAS_074_Next", "Next")) + '">' + IC("chevron-right", "›") + "</button></div>" +
+            '<button type="button" class="vas-cil-attr-pagebtn" data-act="attr-next" data-msgkey="VAS_074_Next" aria-label="' + E(L("VAS_074_Next", "Next")) + '">' + IC("chevron-right", "›") + "</button></div>" +
             // Error (left, red) fills the middle so the buttons stay grouped on the right.
             '<span class="vas-cil-foot-error"></span>' +
             '<div class="vas-cil-dialog__actions">' +
-            '<button type="button" class="vas-cil-btn vas-cil-btn--ghost" data-act="attr-listclose">' + E(L("VAS_074_Cancel", "Cancel")) + "</button>" +
-            '<button type="button" class="vas-cil-btn vas-cil-btn--primary" data-act="attr-ok">' + E(L("VAS_074_OK", "OK")) + "</button></div></div>" +
+            '<button type="button" class="vas-cil-btn vas-cil-btn--ghost" data-act="attr-listclose" data-msgkey="VAS_074_Cancel">' + E(L("VAS_074_Cancel", "Cancel")) + "</button>" +
+            '<button type="button" class="vas-cil-btn vas-cil-btn--primary" data-act="attr-ok" data-msgkey="VAS_074_OK">' + E(L("VAS_074_OK", "OK")) + "</button></div></div>" +
             // No Cancel in create mode - the header "Back" button already returns to the list.
             '<div id="vasCilAttrCreateFoot" class="vas-cil-is-hidden">' +
             // Pill styled like the header Back button; returns to the attribute-details list.
-            '<button type="button" class="vas-cil-btn vas-cil-btn--outline-pill" data-act="attr-back">' + IC("arrow-left", "←") + "<span>" + E(L("VAS_074_ShowAttributeDetails", "Select Existing Record")) + "</span></button>" +
+            '<button type="button" class="vas-cil-btn vas-cil-btn--outline-pill" data-act="attr-back">' + IC("arrow-left", "←") + '<span data-msgkey="VAS_074_ShowAttributeDetails">' + E(L("VAS_074_ShowAttributeDetails", "Select Existing Record")) + "</span></button>" +
             '<span class="vas-cil-foot-error"></span>' +
             '<div class="vas-cil-dialog__actions">' +
-            '<button type="button" class="vas-cil-btn vas-cil-btn--primary" data-act="attr-submit" disabled>' + E(L("VAS_074_AddAttribute", "Add attribute")) + "</button></div></div></footer>");
+            '<button type="button" class="vas-cil-btn vas-cil-btn--primary" data-act="attr-submit" data-msgkey="VAS_074_AddAttribute" disabled>' + E(L("VAS_074_AddAttribute", "Add attribute")) + "</button></div></div></footer>");
         backdrop.append(dialog);
         $("body").append(backdrop);
 
@@ -389,36 +410,36 @@
             // field (#vasCilAttrLot), plus a "New" button to generate one.
             // Sales side (IsSOTrx = true): no lot creation - the Lot is just the plain text field
             // (lots come from the stock being sold), so the "New" button is not rendered at all.
-            var lotBtn = st.IsSOTrx ? null : attrFieldBtn("attr-newlot", L("VAS_074_NewLot", "New"));
+            var lotBtn = st.IsSOTrx ? null : attrFieldBtn("attr-newlot", L("VAS_074_NewLot", "New"), "VAS_074_NewLot");
             if (!st.IsSOTrx)
                 html += '<div id="vasCilAttrLotSearchSlot" class="input-group vis-input-wrap vas-cil-attr-lotsearch"></div>';
-            html += attrField(attrTextInput("vasCilAttrLot", !!lotBtn), L("VAS_074_Lot", "Lot"), lotBtn, false);
+            html += attrField(attrTextInput("vasCilAttrLot", !!lotBtn), L("VAS_074_Lot", "Lot"), lotBtn, false, "VAS_074_Lot");
         }
-        if (info.IsSerNo) { any = true; html += attrField(attrTextInput("vasCilAttrSerNo", true), L("VAS_074_SerialNo", "Serial No"), attrFieldBtn("attr-genserno", L("VAS_074_Generate", "Generate")), false); }
+        if (info.IsSerNo) { any = true; html += attrField(attrTextInput("vasCilAttrSerNo", true), L("VAS_074_SerialNo", "Serial No"), attrFieldBtn("attr-genserno", L("VAS_074_Generate", "Generate"), "VAS_074_Generate"), false, "VAS_074_SerialNo"); }
         if (info.IsGuaranteeDate) {
             any = true;
             // Autofill the guarantee date for a NEW instance from the product/attribute-set
             // config (today + GuaranteeDays, else today) - request #3. On EDIT leave it blank
             // here; prefillCreateForm sets it from the existing instance.
             var gval = (!st.editAsi && info.GuaranteeDateDefault) ? info.GuaranteeDateDefault : "";
-            html += attrField('<input type="date" id="vasCilAttrGuarantee" value="' + E(gval) + '" placeholder=" " data-placeholder="" />', L("VAS_074_GuaranteeDate", "Guarantee Date"), null, false);
+            html += attrField('<input type="date" id="vasCilAttrGuarantee" value="' + E(gval) + '" placeholder=" " data-placeholder="" />', L("VAS_074_GuaranteeDate", "Guarantee Date"), null, false, "VAS_074_GuaranteeDate");
         }
         html += "</div>";
-        if (!any) html = '<p class="vas-cil-empty-message">' + E(L("VAS_074_NoInstanceAttr", "No instance attributes to capture")) + "</p>";
+        if (!any) html = '<p class="vas-cil-empty-message" data-msgkey="VAS_074_NoInstanceAttr">' + E(L("VAS_074_NoInstanceAttr", "No instance attributes to capture")) + "</p>";
         return html;   // save/validation errors render in the footer (.vas-cil-foot-error), not the body
     }
 
-    function attrField(ctrlHtml, caption, btnHtml, mandatory) {
+    function attrField(ctrlHtml, caption, btnHtml, mandatory, captionKey) {
         var cap = cfg.E(caption) + (mandatory ? ' <em class="vas-cil-req">*</em>' : "");
-        var inner = '<div class="vis-control-wrap">' + ctrlHtml + "<label>" + cap + "</label></div>";
+        var inner = '<div class="vis-control-wrap">' + ctrlHtml + "<label" + msgKeyAttr(captionKey) + ">" + cap + "</label></div>";
         if (btnHtml) return '<div class="input-group vis-input-wrap">' + inner + '<div class="input-group-append">' + btnHtml + "</div></div>";
         return '<div class="input-group vis-input-wrap">' + inner + "</div>";
     }
     function attrTextInput(id, hasBtn) {
         return '<input type="text" id="' + id + '" placeholder=" " data-placeholder=""' + (hasBtn ? ' data-hasbtn=" "' : "") + " />";
     }
-    function attrFieldBtn(act, label) {
-        return '<button type="button" class="vas-cil-attr-fieldbtn" data-act="' + act + '">' + cfg.E(label) + "</button>";
+    function attrFieldBtn(act, label, key) {
+        return '<button type="button" class="vas-cil-attr-fieldbtn" data-act="' + act + '"' + msgKeyAttr(key) + '>' + cfg.E(label) + "</button>";
     }
 
     /* Create a new lot via the framework PAttributes/CreateLot endpoint. */
@@ -444,9 +465,9 @@
                         }
                     }
                 }
-                else cfg.TOAST(cfg.L("VAS_074_LotFailed", "Could not create lot"));
+                else cfg.TOAST(cfg.L("VAS_074_LotFailed", "Could not create lot"), "VAS_074_LotFailed");
             },
-            error: function (e) { console.log(e); cfg.BUSY(false); cfg.TOAST(cfg.L("VAS_074_LotFailed", "Could not create lot")); }
+            error: function (e) { console.log(e); cfg.BUSY(false); cfg.TOAST(cfg.L("VAS_074_LotFailed", "Could not create lot"), "VAS_074_LotFailed"); }
         });
     }
     /* Generate the next serial number via the framework PAttributes/GetSerNo endpoint. */
@@ -461,9 +482,9 @@
                 cfg.BUSY(false);
                 var r = (res && typeof res.result !== "undefined") ? res.result : res;
                 if (r != null && String(r).length) $("#vasCilAttrSerNo").val(r);
-                else cfg.TOAST(cfg.L("VAS_074_SerNoFailed", "Could not generate serial number"));
+                else cfg.TOAST(cfg.L("VAS_074_SerNoFailed", "Could not generate serial number"), "VAS_074_SerNoFailed");
             },
-            error: function (e) { console.log(e); cfg.BUSY(false); cfg.TOAST(cfg.L("VAS_074_SerNoFailed", "Could not generate serial number")); }
+            error: function (e) { console.log(e); cfg.BUSY(false); cfg.TOAST(cfg.L("VAS_074_SerNoFailed", "Could not generate serial number"), "VAS_074_SerNoFailed"); }
         });
     }
 
@@ -501,7 +522,7 @@
             // Same borderless floating-label structure as attrField (the slot IS the input-group).
             var $wrap = $('<div class="vis-control-wrap"></div>');
             $wrap.append(ctrl.getControl().attr("placeholder", " ").attr("data-placeholder", "").attr("data-hasbtn", " ").css("width", "100%"))
-                .append("<label>" + E(L("VAS_074_ExistingLot", "Existing Lot")) + "</label>");
+                .append('<label data-msgkey="VAS_074_ExistingLot">' + E(L("VAS_074_ExistingLot", "Existing Lot")) + "</label>");
             $slot.append($wrap).append($('<div class="input-group-append"></div>').append(ctrl.getBtn(0)));
 
             // On pick, the lookup display is "<product>_<lot>"; take the part after the last "_"
@@ -530,7 +551,8 @@
         // Title stays visible in both modes; only the text changes: the create/edit form
         // (Back-button state) shows "Product Attribute", the list shows "Select attribute".
         d.find("#vasCilAttrTitle").removeClass("vas-cil-is-hidden")
-            .text(isCreate ? L("VAS_074_ProductAttribute", "Product Attribute") : L("VAS_074_SelectAttribute", "Select attribute"));
+            .text(isCreate ? L("VAS_074_ProductAttribute", "Product Attribute") : L("VAS_074_SelectAttribute", "Select attribute"))
+            .attr("data-msgkey", isCreate ? "VAS_074_ProductAttribute" : "VAS_074_SelectAttribute");
         d.find("[data-act=attr-formclose]").toggleClass("vas-cil-is-hidden", !isCreate);
         d.find("[data-act=attr-create]").toggleClass("vas-cil-is-hidden", isCreate);
         d.find("#vasCilAttrList").toggleClass("vas-cil-is-hidden", isCreate);
@@ -541,7 +563,8 @@
         // Back returns to the list (the handler sets st.error="" before renderAttr()).
         updateAttrError();
         if (isCreate) {
-            d.find("[data-act=attr-submit]").text(st.editAsi ? L("VAS_074_UpdateAttribute", "Update attribute") : L("VAS_074_AddAttribute", "Add attribute"));
+            d.find("[data-act=attr-submit]").text(st.editAsi ? L("VAS_074_UpdateAttribute", "Update attribute") : L("VAS_074_AddAttribute", "Add attribute"))
+                .attr("data-msgkey", st.editAsi ? "VAS_074_UpdateAttribute" : "VAS_074_AddAttribute");
             updateAttrSubmit();
             setTimeout(function () { d.find("#vasCilAttrCreate").find("input, select").first().focus(); }, 0);
         }
@@ -563,14 +586,14 @@
         var start = st.page * ATTR_PAGE_SIZE;
         var visible = matched.slice(start, start + ATTR_PAGE_SIZE);
         renderAttrPager(matched.length, pageCount, start, visible.length);
-        if (!matched.length) { body.append('<p class="vas-cil-empty-message">' + E(L("VAS_074_NoMatches", "No matches")) + "</p>"); return; }
+        if (!matched.length) { body.append('<p class="vas-cil-empty-message" data-msgkey="VAS_074_NoMatches">' + E(L("VAS_074_NoMatches", "No matches")) + "</p>"); return; }
         visible.forEach(function (o) {
             var $row = $('<div class="vas-cil-attr-grid__row" role="button" tabindex="0"></div>');
             var key = optionKey(o);
             if (key === st.selected) $row.addClass("is-selected");
             var editCell = (canEdit && o.M_AttributeSetInstance_ID > 0) ?
                 '<span class="vas-cil-attr-edit"><button type="button" class="vas-cil-attr-editbtn" data-act="attr-edit" data-key="' + E(key) +
-                '" title="' + E(L("VAS_074_Edit", "Edit")) + '">' + IC("pencil", "✎") + "</button></span>" : (canEdit ? "<span></span>" : "");
+                '" data-msgkey="VAS_074_Edit" title="' + E(L("VAS_074_Edit", "Edit")) + '">' + IC("pencil", "✎") + "</button></span>" : (canEdit ? "<span></span>" : "");
             // Every text cell carries its full value on a title attribute: the grid cells
             // clip with an ellipsis, and a long lot number or description would otherwise be
             // unreadable without selecting the row. Empty cells get no tooltip.
@@ -589,8 +612,8 @@
         var L = cfg.L;
         var info = $("#vasCilAttrPageInfo");
         if (!info.length) return;
-        if (!total) { info.text(L("VAS_074_NoRecords", "No records")); }
-        else { info.text((start + 1) + "-" + (start + shown) + " " + L("VAS_074_Of", "of") + " " + total); }
+        if (!total) { info.text(L("VAS_074_NoRecords", "No records")).attr("data-msgkey", "VAS_074_NoRecords"); }
+        else { info.text((start + 1) + "-" + (start + shown) + " " + L("VAS_074_Of", "of") + " " + total).attr("data-msgkey", "VAS_074_Of"); }
         $("#vasCilAttr [data-act=attr-prev]").prop("disabled", st.page <= 0);
         $("#vasCilAttr [data-act=attr-next]").prop("disabled", st.page >= pageCount - 1);
     }
@@ -640,21 +663,24 @@
     // Error now renders in the footer (left side, red) for BOTH modes - not a toast.
     // Both foots carry a .vas-cil-foot-error span; only the visible one is shown.
     function updateAttrError() {
-        $("#vasCilAttr .vas-cil-foot-error").text(st.error || "");
+        var $err = $("#vasCilAttr .vas-cil-foot-error").text(st.error || "");
+        // st.errorKey is null for a server-supplied error text
+        if (st.error && st.errorKey) $err.attr("data-msgkey", st.errorKey);
+        else $err.removeAttr("data-msgkey");
     }
     function updateAttrSubmit() { $("#vasCilAttr [data-act=attr-submit]").prop("disabled", false); }
-    function attrErr(name) { st.error = cfg.L("VAS_074_FieldRequired", "Required") + ": " + name; updateAttrError(); }
+    function attrErr(name) { st.error = cfg.L("VAS_074_FieldRequired", "Required") + ": " + name; st.errorKey = "VAS_074_FieldRequired"; updateAttrError(); }
 
-    /* Apply a result back to the host and close. */
-    function apply(result) { var fn = cfg.onApply; closeDialog(); fn(result); }
+    /* Apply a result back to the host and close. descKeys: message key(s) inside result.description. */
+    function apply(result, descKeys) { var fn = cfg.onApply; closeDialog(); fn(result, descKeys); }
 
     function commit() {
         var sel = st.options.filter(function (o) { return optionKey(o) === st.selected; })[0];
-        if (!sel) { closeDialog(); return; }
+        if (!sel) { if (cfg.okDismisses) dismiss(); else closeDialog(); return; }   // VAI154: okDismisses
         // Unchanged selection (pre-selected current instance OK'd as-is): no-op close, so the
         // host is not asked to re-apply / re-run a callout.
         var cur = st.M_AttributeSetInstance_ID;
-        if (cur > 0 && (parseInt(sel.M_AttributeSetInstance_ID, 10) || 0) === cur) { closeDialog(); return; }
+        if (cur > 0 && (parseInt(sel.M_AttributeSetInstance_ID, 10) || 0) === cur) { if (cfg.okDismisses) dismiss(); else closeDialog(); return; }   // VAI154: okDismisses
         // Existing instance -> bind it straight to the host (no save needed).
         if (sel.M_AttributeSetInstance_ID > 0) {
             apply({ M_AttributeSetInstance_ID: sel.M_AttributeSetInstance_ID, description: sel.label || sel.code });
@@ -662,7 +688,7 @@
         }
         // Client-created option with no real value id -> display-only.
         if (!sel.M_AttributeValue_ID) {
-            cfg.TOAST(cfg.L("VAS_074_AttrNotPersisted", "New attribute is display-only until it exists in the product attribute set"));
+            cfg.TOAST(cfg.L("VAS_074_AttrNotPersisted", "New attribute is display-only until it exists in the product attribute set"), "VAS_074_AttrNotPersisted");
             apply({ M_AttributeSetInstance_ID: 0, description: sel.code });
             return;
         }
@@ -684,10 +710,11 @@
                 } else {
                     // Accurate server error (empty -> generic) in the footer, left/red - not a toast.
                     st.error = (res && res.Error) ? res.Error : cfg.L("VAS_074_AttrSaveFailed", "Could not save attribute");
+                    st.errorKey = (res && res.Error) ? null : "VAS_074_AttrSaveFailed";
                     updateAttrError();
                 }
             },
-            error: function (err) { console.log(err); cfg.BUSY(false); st.error = cfg.L("VAS_074_AttrSaveFailed", "Could not save attribute"); updateAttrError(); }
+            error: function (err) { console.log(err); cfg.BUSY(false); st.error = cfg.L("VAS_074_AttrSaveFailed", "Could not save attribute"); st.errorKey = "VAS_074_AttrSaveFailed"; updateAttrError(); }
         });
     }
 
@@ -726,7 +753,7 @@
         if (lot) labelParts.push(L("VAS_074_Lot", "Lot") + ": " + lot);
         if (serno) labelParts.push(L("VAS_074_SerialNo", "Serial No") + ": " + serno);
         if (!values.length && !lot && !serno && !guarantee) {
-            st.error = L("VAS_074_NothingEntered", "Enter at least one attribute value"); updateAttrError(); return;
+            st.error = L("VAS_074_NothingEntered", "Enter at least one attribute value"); st.errorKey = "VAS_074_NothingEntered"; updateAttrError(); return;
         }
         cfg.BUSY(true);
         $.ajax({
@@ -743,16 +770,18 @@
                 cfg.BUSY(false);
                 var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                 if (res && res.M_AttributeSetInstance_ID > 0) {
-                    apply({ M_AttributeSetInstance_ID: res.M_AttributeSetInstance_ID, description: res.Description || labelParts.join(", ") });
+                    var descKeys = res.Description ? "" : [lot ? "VAS_074_Lot" : "", serno ? "VAS_074_SerialNo" : ""].filter(Boolean).join(", ");
+                    apply({ M_AttributeSetInstance_ID: res.M_AttributeSetInstance_ID, description: res.Description || labelParts.join(", ") }, descKeys || null);
                 } else {
                     // Surface the ACCURATE server message (framework mandatory / save error)
                     // inline in the create form (where the user is) and as a toast; fall back
                     // to the generic label only when the server sent no message.
                     st.error = (res && res.Error) ? res.Error : L("VAS_074_AttrSaveFailed", "Could not save attribute");
+                    st.errorKey = (res && res.Error) ? null : "VAS_074_AttrSaveFailed";
                     updateAttrError();
                 }
             },
-            error: function (err) { console.log(err); cfg.BUSY(false); st.error = L("VAS_074_AttrSaveFailed", "Could not save attribute"); updateAttrError(); }
+            error: function (err) { console.log(err); cfg.BUSY(false); st.error = L("VAS_074_AttrSaveFailed", "Could not save attribute"); st.errorKey = "VAS_074_AttrSaveFailed"; updateAttrError(); }
         });
     }
 

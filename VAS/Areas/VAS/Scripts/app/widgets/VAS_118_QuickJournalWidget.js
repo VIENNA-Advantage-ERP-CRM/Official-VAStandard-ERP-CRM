@@ -110,6 +110,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function parseResponse(res) {
             var data = res;
             if (typeof data === 'string') { data = JSON.parse(data); }
@@ -211,15 +215,15 @@
 
         function createWidget() {
             var $card = $(
-                '<button type="button" class="vas-qj-card" aria-label="' + escapeHtml(lbl("VAS_118_QuickJournal", "Quick journal")) + '">' +
+                '<button type="button" class="vas-qj-card"' + mk("VAS_118_QuickJournal") + ' aria-label="' + escapeHtml(lbl("VAS_118_QuickJournal", "Quick journal")) + '">' +
                 '<div class="vas-qj-card-head">' +
                 '<span class="vas-qj-ico">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-qj-card-text">' +
-                '<div class="vas-qj-card-title">' + escapeHtml(lbl("VAS_118_QuickJournal", "Quick journal")) + '</div>' +
-                '<div class="vas-qj-card-sub">' + escapeHtml(lbl("VAS_118_TileSubtitle", "2-line entry · stay on this screen")) + '</div>' +
+                '<div class="vas-qj-card-title"' + mk("VAS_118_QuickJournal") + '>' + escapeHtml(lbl("VAS_118_QuickJournal", "Quick journal")) + '</div>' +
+                '<div class="vas-qj-card-sub"' + mk("VAS_118_TileSubtitle") + '>' + escapeHtml(lbl("VAS_118_TileSubtitle", "2-line entry · stay on this screen")) + '</div>' +
                 '</div>' +
                 '</button>'
             );
@@ -247,9 +251,9 @@
 
         /* One field (VAS_065 style) = label on top, then a .vas-qj-control row that
            holds a plain <i> icon before the input, with a bottom underline. */
-        function fieldWrap(iconCls, labelHtml, controlHtml, extraClass) {
+        function fieldWrap(iconCls, labelHtml, controlHtml, extraClass, labelKey) {
             return '<div class="vas-qj-field ' + (extraClass || '') + '">' +
-                '<label>' + labelHtml + '</label>' +
+                '<label' + mk(labelKey) + '>' + labelHtml + '</label>' +
                 '<div class="vas-qj-control">' +
                 '<i class="vas-qj-field-ic ' + iconCls + '" aria-hidden="true"></i>' +
                 controlHtml +
@@ -260,13 +264,13 @@
         /* Every picker (organization, schema, document type, cost center, debit,
            credit) is the same type-to-filter combobox. labelHtml is pre-built by the
            caller (it may include a debit/credit colour dot). */
-        function fieldCombo(iconKey, fieldClass, labelHtml, placeholder, required) {
+        function fieldCombo(iconKey, fieldClass, labelHtml, placeholder, required, labelKey, placeholderKey) {
             return fieldWrap(ICON[iconKey], labelHtml + reqStar(required),
                 '<div class="vas-qj-combo ' + fieldClass + '">' +
-                '<input type="text" class="vas-qj-combo-input" autocomplete="off" placeholder="' + escapeHtml(placeholder) + '" />' +
+                '<input type="text" class="vas-qj-combo-input" autocomplete="off"' + mk(placeholderKey) + ' placeholder="' + escapeHtml(placeholder) + '" />' +
                 '<input type="hidden" class="vas-qj-combo-id" value="" />' +
                 '<div class="vas-qj-combo-list vas-qj-hidden"></div>' +
-                '</div>');
+                '</div>', '', labelKey);
         }
 
         function createDialog() {
@@ -279,15 +283,15 @@
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>' +
                 '</div>' +
                 '<div class="vas-qj-header-text">' +
-                '<div class="vas-qj-modal-title" id="vas-qj-title">' + escapeHtml(lbl("VAS_118_ModalTitle", "Quick Journal Entry")) + '</div>' +
-                '<div class="vas-qj-modal-sub">' + escapeHtml(lbl("VAS_118_ModalSubtitle", "Single debit / single credit · auto-balanced · stays on this dashboard")) + '</div>' +
+                '<div class="vas-qj-modal-title" id="vas-qj-title"' + mk("VAS_118_ModalTitle") + '>' + escapeHtml(lbl("VAS_118_ModalTitle", "Quick Journal Entry")) + '</div>' +
+                '<div class="vas-qj-modal-sub"' + mk("VAS_118_ModalSubtitle") + '>' + escapeHtml(lbl("VAS_118_ModalSubtitle", "Single debit / single credit · auto-balanced · stays on this dashboard")) + '</div>' +
                 '</div>' +
                 /* Shown only after completion — starts a fresh, editable entry. */
                 '<button type="button" class="vas-qj-newjournal vas-qj-hidden">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>' +
-                '<span>' + escapeHtml(lbl("VAS_118_NewJournal", "New Journal")) + '</span>' +
+                '<span' + mk("VAS_118_NewJournal") + '>' + escapeHtml(lbl("VAS_118_NewJournal", "New Journal")) + '</span>' +
                 '</button>' +
-                '<button type="button" class="vas-qj-close" aria-label="' + escapeHtml(lbl("VAS_118_Close", "Close")) + '">' +
+                '<button type="button" class="vas-qj-close"' + mk("VAS_118_Close") + ' aria-label="' + escapeHtml(lbl("VAS_118_Close", "Close")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>' +
                 '</button>' +
                 '</div>' +
@@ -296,36 +300,36 @@
                 '<div class="vas-qj-status vas-qj-hidden"></div>' +
 
                 '<div class="vas-qj-row">' +
-                fieldCombo('org', 'vas-qj-org', escapeHtml(lbl("VAS_118_Organization", "Organization")), lbl("VAS_118_SearchOrg", "Search Organization"), true) +
+                fieldCombo('org', 'vas-qj-org', escapeHtml(lbl("VAS_118_Organization", "Organization")), lbl("VAS_118_SearchOrg", "Search Organization"), true, "VAS_118_Organization", "VAS_118_SearchOrg") +
                 fieldWrap(ICON.calendar, escapeHtml(lbl("VAS_118_JournalDate", "Journal Date")) + reqStar(true),
-                    '<input type="date" max="9999-12-31" class="vas-qj-date" />') +
+                    '<input type="date" max="9999-12-31" class="vas-qj-date" />', '', "VAS_118_JournalDate") +
                 '</div>' +
 
                 '<div class="vas-qj-row">' +
-                fieldCombo('book', 'vas-qj-schema', escapeHtml(lbl("VAS_118_AccountingSchema", "Accounting Schema")), lbl("VAS_118_SearchSchema", "Search Accounting Schema"), true) +
-                fieldCombo('file', 'vas-qj-doctype', escapeHtml(lbl("VAS_118_DocumentType", "Document Type")), lbl("VAS_118_SearchDocType", "Search Document Type"), true) +
+                fieldCombo('book', 'vas-qj-schema', escapeHtml(lbl("VAS_118_AccountingSchema", "Accounting Schema")), lbl("VAS_118_SearchSchema", "Search Accounting Schema"), true, "VAS_118_AccountingSchema", "VAS_118_SearchSchema") +
+                fieldCombo('file', 'vas-qj-doctype', escapeHtml(lbl("VAS_118_DocumentType", "Document Type")), lbl("VAS_118_SearchDocType", "Search Document Type"), true, "VAS_118_DocumentType", "VAS_118_SearchDocType") +
                 '</div>' +
 
                 fieldWrap(ICON.note, escapeHtml(lbl("VAS_118_Description", "Description")) + reqStar(true),
                     '<textarea class="vas-qj-desc" maxlength="255" rows="3" placeholder=""></textarea>',
-                    'vas-qj-field-multiline') +
+                    'vas-qj-field-multiline', "VAS_118_Description") +
 
                 '<div class="vas-qj-row">' +
-                fieldCombo('money', 'vas-qj-debit', '<span class="vas-qj-dr-dot"></span> ' + escapeHtml(lbl("VAS_118_DebitAccount", "Debit Account")), lbl("VAS_118_SearchAccount", "Search account by code or name"), true) +
-                fieldCombo('money', 'vas-qj-credit', '<span class="vas-qj-cr-dot"></span> ' + escapeHtml(lbl("VAS_118_CreditAccount", "Credit Account")), lbl("VAS_118_SearchAccount", "Search account by code or name"), true) +
+                fieldCombo('money', 'vas-qj-debit', '<span class="vas-qj-dr-dot"></span> ' + escapeHtml(lbl("VAS_118_DebitAccount", "Debit Account")), lbl("VAS_118_SearchAccount", "Search account by code or name"), true, "VAS_118_DebitAccount", "VAS_118_SearchAccount") +
+                fieldCombo('money', 'vas-qj-credit', '<span class="vas-qj-cr-dot"></span> ' + escapeHtml(lbl("VAS_118_CreditAccount", "Credit Account")), lbl("VAS_118_SearchAccount", "Search account by code or name"), true, "VAS_118_CreditAccount", "VAS_118_SearchAccount") +
                 '</div>' +
 
                 '<div class="vas-qj-row">' +
                 fieldWrap(ICON.calc, escapeHtml(lbl("VAS_118_Amount", "Amount")) + reqStar(true),
                     '<span class="vas-qj-cur"></span>' +
-                    '<input type="text" class="vas-qj-amount-input" inputmode="decimal" placeholder="0.00" />') +
-                fieldCombo('costcenter', 'vas-qj-costcenter', escapeHtml(lbl("VAS_118_CostCenter", "Cost Center")), lbl("VAS_118_SearchCostCenter", "Search cost center"), false) +
+                    '<input type="text" class="vas-qj-amount-input" inputmode="decimal" placeholder="0.00" />', '', "VAS_118_Amount") +
+                fieldCombo('costcenter', 'vas-qj-costcenter', escapeHtml(lbl("VAS_118_CostCenter", "Cost Center")), lbl("VAS_118_SearchCostCenter", "Search cost center"), false, "VAS_118_CostCenter", "VAS_118_SearchCostCenter") +
                 '</div>' +
 
                 '<div class="vas-qj-preview">' +
-                '<div class="vas-qj-leg"><span>' + escapeHtml(lbl("VAS_118_Debit", "Debit")) + '</span><strong class="vas-qj-dr">' + escapeHtml(formatAmount(0)) + '</strong></div>' +
-                '<div class="vas-qj-leg"><span>' + escapeHtml(lbl("VAS_118_Credit", "Credit")) + '</span><strong class="vas-qj-cr">' + escapeHtml(formatAmount(0)) + '</strong></div>' +
-                '<div class="vas-qj-balanced">' +
+                '<div class="vas-qj-leg"><span' + mk("VAS_118_Debit") + '>' + escapeHtml(lbl("VAS_118_Debit", "Debit")) + '</span><strong class="vas-qj-dr">' + escapeHtml(formatAmount(0)) + '</strong></div>' +
+                '<div class="vas-qj-leg"><span' + mk("VAS_118_Credit") + '>' + escapeHtml(lbl("VAS_118_Credit", "Credit")) + '</span><strong class="vas-qj-cr">' + escapeHtml(formatAmount(0)) + '</strong></div>' +
+                '<div class="vas-qj-balanced"' + mk("VAS_118_Balanced") + '>' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> ' +
                 escapeHtml(lbl("VAS_118_Balanced", "Balanced")) +
                 '</div>' +
@@ -337,8 +341,8 @@
                    triggered them, instead of at the top of the scrolling body. */
                 '<div class="vas-qj-general-err vas-qj-hidden" role="alert"></div>' +
                 '<div class="vas-qj-foot-actions">' +
-                '<button type="button" class="vas-qj-btn vas-qj-btn-secondary vas-qj-draft">' + escapeHtml(lbl("VAS_118_SaveDraft", "Save Draft")) + '</button>' +
-                '<button type="button" class="vas-qj-btn vas-qj-btn-primary vas-qj-post" disabled>' + escapeHtml(lbl("VAS_118_CompleteJournal", "Complete Journal")) + '</button>' +
+                '<button type="button" class="vas-qj-btn vas-qj-btn-secondary vas-qj-draft"' + mk("VAS_118_SaveDraft") + '>' + escapeHtml(lbl("VAS_118_SaveDraft", "Save Draft")) + '</button>' +
+                '<button type="button" class="vas-qj-btn vas-qj-btn-primary vas-qj-post"' + mk("VAS_118_CompleteJournal") + ' disabled>' + escapeHtml(lbl("VAS_118_CompleteJournal", "Complete Journal")) + '</button>' +
                 '</div>' +
                 '</div>' +
 
@@ -787,9 +791,11 @@
         function validate() {
             var missing = [];
             var conflicts = [];
-            function req($f, cond, label) {
+            var missingKeys = [];
+            var conflictKeys = [];
+            function req($f, cond, label, labelKey) {
                 markInvalid($f, !cond);
-                if (!cond) { missing.push(label); }
+                if (!cond) { missing.push(label); missingKeys.push(labelKey); }
             }
 
             var $org = $dialog.find('.vas-qj-org');
@@ -803,21 +809,28 @@
 
             /* Labels are the same message keys the fields are rendered with, so the
                message always names the column exactly as it appears on screen. */
-            req($org, Number($org.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_Organization", "Organization"));
-            req($date, !!$date.val(), lbl("VAS_118_JournalDate", "Journal Date"));
-            req($schema, Number($schema.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_AccountingSchema", "Accounting Schema"));
-            req($doctype, Number($doctype.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_DocumentType", "Document Type"));
-            req($desc, !!$.trim($desc.val()), lbl("VAS_118_Description", "Description"));
+            req($org, Number($org.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_Organization", "Organization"), "VAS_118_Organization");
+            req($date, !!$date.val(), lbl("VAS_118_JournalDate", "Journal Date"), "VAS_118_JournalDate");
+            req($schema, Number($schema.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_AccountingSchema", "Accounting Schema"), "VAS_118_AccountingSchema");
+            req($doctype, Number($doctype.find('.vas-qj-combo-id').val() || 0) > 0, lbl("VAS_118_DocumentType", "Document Type"), "VAS_118_DocumentType");
+            req($desc, !!$.trim($desc.val()), lbl("VAS_118_Description", "Description"), "VAS_118_Description");
             var debitId = Number($debit.find('.vas-qj-combo-id').val() || 0);
             var creditId = Number($credit.find('.vas-qj-combo-id').val() || 0);
-            req($debit, debitId > 0, lbl("VAS_118_DebitAccount", "Debit Account"));
-            req($credit, creditId > 0, lbl("VAS_118_CreditAccount", "Credit Account"));
-            req($amount, parseAmount($amount.val()) > 0, lbl("VAS_118_Amount", "Amount"));
+            req($debit, debitId > 0, lbl("VAS_118_DebitAccount", "Debit Account"), "VAS_118_DebitAccount");
+            req($credit, creditId > 0, lbl("VAS_118_CreditAccount", "Credit Account"), "VAS_118_CreditAccount");
+            req($amount, parseAmount($amount.val()) > 0, lbl("VAS_118_Amount", "Amount"), "VAS_118_Amount");
             if (debitId > 0 && debitId === creditId) {
                 markInvalid($credit, true);
                 conflicts.push(lbl("VAS_118_SameAccounts", "Debit and Credit accounts must be different."));
+                conflictKeys.push("VAS_118_SameAccounts");
             }
-            return { missing: missing, conflicts: conflicts };
+            return { missing: missing, conflicts: conflicts, missingKeys: missingKeys, conflictKeys: conflictKeys };
+        }
+
+        /* data-msgkey: keys behind validationMessage(result). */
+        function validationMessageKeys(result) {
+            var keys = result.missing.length ? ["VAS_118_FillMandatory"].concat(result.missingKeys) : [];
+            return msgKeys.apply(null, keys.concat(result.conflictKeys));
         }
 
         /* Footer message for a validate() result — "" when the form is valid. */
@@ -830,8 +843,8 @@
             return parts.join(' ');
         }
 
-        function showGeneralError(msg) {
-            $dialog.find('.vas-qj-general-err').text(msg || '').removeClass('vas-qj-hidden');
+        function showGeneralError(msg, msgKey) {
+            $dialog.find('.vas-qj-general-err').text(msg || '').attr('data-msgkey', msgKey || null).removeClass('vas-qj-hidden');
         }
 
         /* Transient toast for save / complete confirmations (replaces the blocking
@@ -881,8 +894,10 @@
             var label = docStatus === 'CO' ? lbl("VAS_118_Completed", "Completed")
                 : docStatus === 'CL' ? lbl("VAS_118_Closed", "Closed")
                     : lbl("VAS_118_Draft", "Draft");
+            var labelKey = docStatus === 'CO' ? "VAS_118_Completed" : docStatus === 'CL' ? "VAS_118_Closed" : "VAS_118_Draft";
             $dialog.find('.vas-qj-status')
                 .text(label + (docNo ? ' · ' + docNo : ''))
+                .attr('data-msgkey', labelKey)
                 .removeClass('vas-qj-hidden');
         }
 
@@ -904,12 +919,12 @@
                         cb(true, data);
                     } else {
                         applyFieldErrors(data && data.FieldErrors);
-                        showGeneralError((data && data.Message) || lbl("VAS_118_JournalNotSaved", "The journal could not be saved."));
+                        showGeneralError((data && data.Message) || lbl("VAS_118_JournalNotSaved", "The journal could not be saved."), (data && data.Message) ? null : "VAS_118_JournalNotSaved");
                         cb(false, data);
                     }
                 },
                 error: function () {
-                    showGeneralError(lbl("VAS_118_JournalNotSaved", "The journal could not be saved."));
+                    showGeneralError(lbl("VAS_118_JournalNotSaved", "The journal could not be saved."), "VAS_118_JournalNotSaved");
                     cb(false);
                 }
             });
@@ -931,12 +946,12 @@
                         showToast(data.Message);
                     } else {
                         showStatus(data && data.DocStatus, data && data.DocumentNo);
-                        showGeneralError((data && data.Message) || lbl("VAS_118_JournalNotCompleted", "The journal could not be completed."));
+                        showGeneralError((data && data.Message) || lbl("VAS_118_JournalNotCompleted", "The journal could not be completed."), (data && data.Message) ? null : "VAS_118_JournalNotCompleted");
                     }
                     cb();
                 },
                 error: function () {
-                    showGeneralError(lbl("VAS_118_JournalNotCompleted", "The journal could not be completed."));
+                    showGeneralError(lbl("VAS_118_JournalNotCompleted", "The journal could not be completed."), "VAS_118_JournalNotCompleted");
                     cb();
                 }
             });
@@ -947,8 +962,9 @@
         function onSaveDraft() {
             if (submitting) { return; }
             $dialog.find('.vas-qj-general-err').addClass('vas-qj-hidden').empty();
-            var draftErr = validationMessage(validate());
-            if (draftErr) { showGeneralError(draftErr); return; }
+            var draftResult = validate();
+            var draftErr = validationMessage(draftResult);
+            if (draftErr) { showGeneralError(draftErr, validationMessageKeys(draftResult)); return; }
             setBusy(true);
             postSave(function (ok, data) {
                 setBusy(false);
@@ -961,8 +977,9 @@
         function onComplete() {
             if (submitting || currentJournalId <= 0) { return; }
             $dialog.find('.vas-qj-general-err').addClass('vas-qj-hidden').empty();
-            var completeErr = validationMessage(validate());
-            if (completeErr) { showGeneralError(completeErr); return; }
+            var completeResult = validate();
+            var completeErr = validationMessage(completeResult);
+            if (completeErr) { showGeneralError(completeErr, validationMessageKeys(completeResult)); return; }
             setBusy(true);
             if (isDirty()) {
                 postSave(function (ok) {

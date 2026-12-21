@@ -1,7 +1,7 @@
 /**
  * VAS_126 Open Tickets KPI Widget (Customers module dashboard)
  * Purpose - Clickable 2x1 KPI tile. Main value is the count of open support tickets
- *           (R_Request whose R_Status.IsOpen='Y' / IsClosed<>'Y'); the sub-line is
+ *           (R_Request whose status is not Closed or Final Close); the sub-line is
  *           the click affordance. Clicking (or Enter/Space) opens a paged triage
  *           list of customers with open tickets - key clients first, then by
  *           open-ticket count. Selecting a row zooms the host window to that
@@ -41,6 +41,7 @@
  * 12a | Showing                        | VAS_126_Showing
  * 13  | Close                          | VAS_126_Close
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -125,7 +126,7 @@
                 'VAS_126_Customers',
                 'VAS_126_Tier',
                 'VAS_126_Owner',
-                'VAS_126_ARR',
+                'VAS_126_LifetimeValue',
                 'VAS_126_Segment',
                 'VAS_126_PrevPage',
                 'VAS_126_NextPage',
@@ -151,8 +152,17 @@
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
-            if (!v || v === key || String(v).charAt(0) === '[') { return fallback || key; }
+            if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
+        }
+
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
 
         // Currency symbol split into the text that goes before / after the number for
@@ -275,14 +285,14 @@
         }
 
         // Compact "ARR"/value in the base (accounting-schema) currency. The magnitude
-        // comes from VIS.Util.formatCompactAmount, so the scale follows the base
+        // comes from VIS.Util.BrowserCultureFormatter.formatCompactAmount, so the scale follows the base
         // currency's numbering system (K/M/B or K/L/Cr) at the configured precision.
         function formatArr(value) {
             var n = Number(value || 0);
             if (!isFinite(n)) { n = 0; }
             var sign = n < 0 ? '-' : '';
             var affix = currencyAffixes(searchCurrency.symbol, searchCurrency.iso);
-            return sign + affix.before + VIS.Util.formatCompactAmount(Math.abs(n), searchCurrency.iso, currencyPrecision()) + affix.after;
+            return sign + affix.before + VIS.Util.BrowserCultureFormatter.formatCompactAmount(Math.abs(n), searchCurrency.iso, currencyPrecision()) + affix.after;
         }
         function formatArrFull(value) {
             var n = Number(value || 0);
@@ -307,6 +317,11 @@
             }
         }
 
+        // 2026-11-18: compact amount with the full amount as its hover tooltip.
+        function amountHtml(value) {
+            return '<span title="' + escapeHtml(formatArrFull(value)) + '">' + escapeHtml(formatArr(value)) + '</span>';
+        }
+
         // Segment = the marketing target list(s) the customer belongs to. The server
         // sends the first one plus how many there are in total, so a customer in
         // several lists reads "West Region Prospect +2" instead of hiding the rest.
@@ -328,8 +343,8 @@
 
         function loadKpi() {
             $value.text('—');
-            $sub.text('…');
-            setCardLabel(label('VAS_126_OpenTickets', 'Open tickets'));
+            $sub.text('…').removeAttr('data-msgkey');
+            setCardLabel(label('VAS_126_OpenTickets', 'Open tickets'), 'VAS_126_OpenTickets');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_126_OpenTicketsWidget/GetOpenTickets',
@@ -348,19 +363,19 @@
             lastCount = Number(data.open_ticket_count || 0);
 
             $value.text(formatCount(lastCount)).attr('title', formatCount(lastCount));
-            $sub.text(subText());
-            setCardLabel(label('VAS_126_OpenTickets', 'Open tickets') + ': ' + formatCount(lastCount) + '. ' + label('VAS_126_OpenTriageList', 'Open triage list.'));
+            $sub.text(subText()).attr('data-msgkey', 'VAS_126_Click');
+            setCardLabel(label('VAS_126_OpenTickets', 'Open tickets') + ': ' + formatCount(lastCount) + '. ' + label('VAS_126_OpenTriageList', 'Open triage list.'), 'VAS_126_OpenTickets, VAS_126_OpenTriageList');
         }
 
         function showError() {
             lastCount = 0;
             $value.text('—').removeAttr('title');
-            $sub.text(label('VAS_126_UnableToLoad', 'Unable to load'));
-            setCardLabel(label('VAS_126_UnableToLoad', 'Unable to load'));
+            $sub.text(label('VAS_126_UnableToLoad', 'Unable to load')).attr('data-msgkey', 'VAS_126_UnableToLoad');
+            setCardLabel(label('VAS_126_UnableToLoad', 'Unable to load'), 'VAS_126_UnableToLoad');
         }
 
-        function setCardLabel(text) {
-            if ($card) { $card.attr('aria-label', text); }
+        function setCardLabel(text, msgKey) {
+            if ($card) { $card.attr('aria-label', text).attr('data-msgkey', msgKey); }
         }
 
         /* ---------- Triage dialog ---------- */
@@ -383,7 +398,7 @@
 
         function loadList() {
             listLoading = true;
-            renderListState(label('Loading', 'Loading…'));
+            renderListState(label('Loading', 'Loading…'), 'Loading');
             $dialogPager.empty();
 
             $.ajax({
@@ -394,7 +409,7 @@
                 success: function (response) {
                     listLoading = false;
                     var data = parseResponse(response);
-                    if (data && data.error) { renderListState(label('VAS_126_UnableToLoad', 'Unable to load')); return; }
+                    if (data && data.error) { renderListState(label('VAS_126_UnableToLoad', 'Unable to load'), 'VAS_126_UnableToLoad'); return; }
                     listTotal = Number(data.total || 0);
                     searchCurrency.symbol = data.currency_symbol || '';
                     searchCurrency.iso = data.currency_iso || '';
@@ -404,7 +419,7 @@
                 },
                 error: function () {
                     listLoading = false;
-                    renderListState(label('VAS_126_UnableToLoad', 'Unable to load'));
+                    renderListState(label('VAS_126_UnableToLoad', 'Unable to load'), 'VAS_126_UnableToLoad');
                 }
             });
         }
@@ -412,26 +427,27 @@
         function updateCount(total) {
             if (!$dialogCount) { return; }
             var word = total === 1 ? label('VAS_126_Customer', 'customer') : label('VAS_126_Customers', 'customers');
-            $dialogCount.text(formatCount(total) + ' ' + word);
+            $dialogCount.text(formatCount(total) + ' ' + word).attr('data-msgkey', total === 1 ? 'VAS_126_Customer' : 'VAS_126_Customers');
         }
 
-        function renderListState(message) {
-            $dialogBody.html('<div class="vas126-list-state">' + escapeHtml(message) + '</div>');
+        function renderListState(message, msgKey) {
+            $dialogBody.html('<div class="vas126-list-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>');
         }
 
         function renderList(items) {
             if (!items.length) {
-                renderListState(label('VAS_126_NothingHere', 'Nothing here right now.'));
+                renderListState(label('VAS_126_NothingHere', 'Nothing here right now.'), 'VAS_126_NothingHere');
                 $dialogPager.empty();
                 return;
             }
 
             var head = '<div class="vas126-grid-head">' +
-                '<span>' + escapeHtml(label('VAS_126_Customer', 'Customer')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_126_Tier', 'Tier')) + '</span>' +
-                '<span>' + escapeHtml(label('VAS_126_Owner', 'Owner')) + '</span>' +
-                '<span class="is-right">' + escapeHtml(label('VAS_126_ARR', 'ARR')) + '</span>' +
-                '<span class="is-right">' + escapeHtml(label('VAS_126_Segment', 'Segment')) + '</span>' +
+                '<span data-msgkey="VAS_126_Customer">' + escapeHtml(label('VAS_126_Customer', 'Customer')) + '</span>' +
+                '<span class="is-right" data-msgkey="VAS_126_OpenTickets">' + escapeHtml(label('VAS_126_OpenTickets', 'Open tickets')) + '</span>' +
+                '<span data-msgkey="VAS_126_Tier">' + escapeHtml(label('VAS_126_Tier', 'Tier')) + '</span>' +
+                '<span data-msgkey="VAS_126_Owner">' + escapeHtml(label('VAS_126_Owner', 'Owner')) + '</span>' +
+                '<span class="is-right" data-msgkey="VAS_126_LifetimeValue">' + escapeHtml(label('VAS_126_LifetimeValue', 'Lifetime value')) + '</span>' +
+                '<span class="is-right" data-msgkey="VAS_126_Segment">' + escapeHtml(label('VAS_126_Segment', 'Segment')) + '</span>' +
             '</div>';
 
             // Bare em dash for "no owner on this customer". Deliberately NOT read from
@@ -453,6 +469,7 @@
                             '<span class="vas126-c-contact" title="' + escapeHtml(contact) + '">' + escapeHtml(contact) + '</span>' +
                         '</span>' +
                     '</span>' +
+                    '<span class="vas126-c-arr is-right">' + escapeHtml(formatCount(customer.openTickets || 0)) + '</span>' +
                     '<span class="vas126-c-tier">' + tierTagHtml(customer.tier, customer.tierCode) + '</span>' +
                     '<span class="vas126-c-owner" title="' + escapeHtml(owner) + '">' + escapeHtml(owner) + '</span>' +
                     '<span class="vas126-c-arr is-right" title="' + escapeHtml(formatArrFull(customer.value)) + '">' + escapeHtml(arr) + '</span>' +
@@ -474,11 +491,11 @@
                left, compact prev · "N of M" · next right. */
             var of = label('VAS_126_Of', 'of');
             $dialogPager.html(
-                '<span class="vas126-pglabel">' + escapeHtml(label('VAS_126_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal)) + '</span>' +
+                '<span class="vas126-pglabel" data-msgkey="VAS_126_Showing, VAS_126_Of">' + escapeHtml(label('VAS_126_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal)) + '</span>' +
                 '<span class="vas126-pgctl">' +
-                    '<button type="button" class="vas126-pgbtn" data-dir="prev" ' + (currentPage <= 0 ? 'disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_126_PrevPage', 'Previous')) + '">' + icon('chevL') + '</button>' +
-                    '<span class="vas126-pgtext">' + escapeHtml(formatCount(currentPage + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas126-pgbtn" data-dir="next" ' + (currentPage >= pages - 1 ? 'disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_126_NextPage', 'Next')) + '">' + icon('chevR') + '</button>' +
+                    '<button type="button" class="vas126-pgbtn" data-dir="prev" ' + (currentPage <= 0 ? 'disabled' : '') + ' data-msgkey="VAS_126_PrevPage" aria-label="' + escapeHtml(label('VAS_126_PrevPage', 'Previous')) + '">' + icon('chevL') + '</button>' +
+                    '<span class="vas126-pgtext" data-msgkey="VAS_126_Of">' + escapeHtml(formatCount(currentPage + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas126-pgbtn" data-dir="next" ' + (currentPage >= pages - 1 ? 'disabled' : '') + ' data-msgkey="VAS_126_NextPage" aria-label="' + escapeHtml(label('VAS_126_NextPage', 'Next')) + '">' + icon('chevR') + '</button>' +
                 '</span>'
             );
         }
@@ -500,11 +517,25 @@
             closeTriage();
             try {
                 if ($self.windowNo >= 0) {
-                    $self.widgetFirevalueChanged({
-                        "TabLayout": "N",
-                        "TabIndex": "0",
-                        "ActionName": hostWindowName() || CUSTOMER_WINDOW_NAME,
-                        "ActionType": "W"
+                    // Filter the host grid to the customers that have open tickets. A flat
+                    // C_BPartner_ID IN (...) list is used (not a subquery): the host window's
+                    // grid SQL handling mishandles nested SELECTs in the tab where clause.
+                    $.ajax({
+                        url: VIS.Application.contextUrl + 'VAS_126_OpenTicketsWidget/GetOpenTicketCustomerIds',
+                        type: 'GET',
+                        cache: false,
+                        success: function (response) {
+                            var data = parseResponse(response);
+                            if (data && data.error) { return; }
+                            var ids = (data && data.ids) || [];
+                            $self.widgetFirevalueChanged({
+                                "TabWhereClause": "C_BPartner.C_BPartner_ID IN (" + (ids.length ? ids.join(',') : '-1') + ")",
+                                "TabLayout": "N",
+                                "TabIndex": "0",
+                                "ActionName": hostWindowName() || CUSTOMER_WINDOW_NAME,
+                                "ActionType": "W"
+                            });
+                        }
                     });
                 }
                 else {
@@ -564,8 +595,8 @@
             currentDetailId = bpId;
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas126-modal-open');
-            $detailSummary.text('');
-            $detailBody.html('<div class="vas126-list-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detailSummary.text('').removeAttr('data-msgkey');
+            $detailBody.html('<div class="vas126-list-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_126_OpenTicketsWidget/GetCustomerDetail',
@@ -574,28 +605,28 @@
                 data: { C_BPartner_ID: bpId },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $detailBody.html('<div class="vas126-list-state">' + escapeHtml(label('VAS_126_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $detailBody.html('<div class="vas126-list-state" data-msgkey="VAS_126_UnableToLoad">' + escapeHtml(label('VAS_126_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     renderCustomerDetail(data || {});
                 },
                 error: function () {
-                    $detailBody.html('<div class="vas126-list-state">' + escapeHtml(label('VAS_126_UnableToLoad', 'Unable to load')) + '</div>');
+                    $detailBody.html('<div class="vas126-list-state" data-msgkey="VAS_126_UnableToLoad">' + escapeHtml(label('VAS_126_UnableToLoad', 'Unable to load')) + '</div>');
                 }
             });
         }
 
         function fact(labelKey, fallback, valueHtml) {
             return '<div class="vas126-fact">' +
-                '<div class="vas126-fl">' + escapeHtml(label(labelKey, fallback)) + '</div>' +
+                '<div class="vas126-fl"' + msgKeyAttr(labelKey) + '>' + escapeHtml(label(labelKey, fallback)) + '</div>' +
                 '<div class="vas126-fv">' + valueHtml + '</div>' +
             '</div>';
         }
 
-        function signalRow(iconName, color, titleHtml, detailText) {
+        function signalRow(iconName, color, titleHtml, detailText, titleKey, detailKey) {
             return '<div class="vas126-signal">' +
                 '<span class="vas126-sig-ic" style="color:' + color + ';background:' + color + '1f">' + icon(iconName) + '</span>' +
                 '<div class="vas126-sig-main">' +
-                    '<div class="vas126-sig-name">' + titleHtml + '</div>' +
-                    '<div class="vas126-sig-detail">' + escapeHtml(detailText) + '</div>' +
+                    '<div class="vas126-sig-name"' + msgKeyAttr(titleKey) + '>' + titleHtml + '</div>' +
+                    '<div class="vas126-sig-detail"' + msgKeyAttr(detailKey) + '>' + escapeHtml(detailText) + '</div>' +
                 '</div>' +
             '</div>';
         }
@@ -616,6 +647,8 @@
             if (tierLabel) { summaryParts.push(tierLabel); }
             if (data.isKeyClient) { summaryParts.push(label('VAS_126_KeyClient', 'Key client')); }
             $detailSummary.text(summaryParts.join(' · '));
+            if (data.isKeyClient) { $detailSummary.attr('data-msgkey', 'VAS_126_KeyClient'); }
+            else { $detailSummary.removeAttr('data-msgkey'); }
 
             var tierFactVal = tierLabel ? escapeHtml(tierLabel) : dash;
             var projects = Number(data.projects || 0);
@@ -625,10 +658,10 @@
                 fact('VAS_126_Tier', 'Tier', tierFactVal) +
                 fact('VAS_126_Segment', 'Segment', escapeHtml(data.segment || dash)) +
                 fact('VAS_126_Owner', 'Owner', escapeHtml(data.rep || dash)) +
-                fact('VAS_126_ARR', 'ARR', escapeHtml(formatArr(data.value))) +
+                fact('VAS_126_LifetimeValue', 'Lifetime value', amountHtml(data.value)) +
                 fact('VAS_126_OpenTicketsFact', 'Open tickets', escapeHtml(formatCount(data.openTickets || 0))) +
                 fact('VAS_126_Projects', 'Projects', projectText(data.projectName, projects, dash)) +
-                fact('VAS_126_Pipeline', 'Pipeline', pipeline > 0 ? escapeHtml(formatArr(pipeline)) : dash) +
+                fact('VAS_126_Pipeline', 'Pipeline', pipeline > 0 ? amountHtml(pipeline) : dash) +
                 fact('VAS_126_Onboarding', 'Onboarding', data.onboardingPercent == null ? dash : escapeHtml(formatCount(data.onboardingPercent) + '%')) +
             '</div>';
 
@@ -637,17 +670,19 @@
             if (openT > 0) {
                 signals += signalRow('ticket', '#ED1C24',
                     escapeHtml(formatCount(openT) + ' ' + label('VAS_126_OpenSupportTickets', 'open support tickets')),
-                    data.isKeyClient ? label('VAS_126_KeyPrioritise', 'Key client — prioritise') : label('VAS_126_OpenRequests', 'Open support requests'));
+                    data.isKeyClient ? label('VAS_126_KeyPrioritise', 'Key client — prioritise') : label('VAS_126_OpenRequests', 'Open support requests'),
+                    'VAS_126_OpenSupportTickets', data.isKeyClient ? 'VAS_126_KeyPrioritise' : 'VAS_126_OpenRequests');
             }
             var overdue = Number(data.overdueAmount || 0);
             if (overdue > 0) {
                 var invPart = data.overdueInvoice ? ' · ' + data.overdueInvoice : '';
                 signals += signalRow('cash', '#ED1C24',
-                    escapeHtml(formatArr(overdue) + ' ' + label('VAS_126_Overdue', 'overdue') + invPart),
-                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_126_DaysPastDue', 'days past due'));
+                    amountHtml(overdue) + escapeHtml(' ' + label('VAS_126_Overdue', 'overdue') + invPart),
+                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_126_DaysPastDue', 'days past due'),
+                    'VAS_126_Overdue', 'VAS_126_DaysPastDue');
             }
             var signalsBlock = signals
-                ? '<div class="vas126-signals"><div class="vas126-sig-title">' + escapeHtml(label('VAS_126_Signals', 'Signals')) + '</div>' + signals + '</div>'
+                ? '<div class="vas126-signals"><div class="vas126-sig-title" data-msgkey="VAS_126_Signals">' + escapeHtml(label('VAS_126_Signals', 'Signals')) + '</div>' + signals + '</div>'
                 : '';
 
             var identity = '<div class="vas126-id">' +
@@ -671,19 +706,19 @@
 
         function createDetailDialog() {
             $detail = $(
-                '<div class="vas126-detail" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_126_CustomerDetails', 'Customer details')) + '">' +
+                '<div class="vas126-detail" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_126_CustomerDetails" aria-label="' + escapeHtml(label('VAS_126_CustomerDetails', 'Customer details')) + '">' +
                     '<div class="vas126-scrim"></div>' +
                     '<section class="vas126-dpanel">' +
                         '<header class="vas126-dhead">' +
-                            '<h2 class="vas126-panel-title">' + escapeHtml(label('VAS_126_CustomerDetails', 'Customer details')) + '</h2>' +
+                            '<h2 class="vas126-panel-title" data-msgkey="VAS_126_CustomerDetails">' + escapeHtml(label('VAS_126_CustomerDetails', 'Customer details')) + '</h2>' +
                             '<div class="vas126-dhead-right">' +
                                 '<span class="vas126-dsummary"></span>' +
-                                '<button type="button" class="vas126-close" data-detail-close aria-label="' + escapeHtml(label('VAS_126_Close', 'Close')) + '">' + icon('close') + '</button>' +
+                                '<button type="button" class="vas126-close" data-detail-close data-msgkey="VAS_126_Close" aria-label="' + escapeHtml(label('VAS_126_Close', 'Close')) + '">' + icon('close') + '</button>' +
                             '</div>' +
                         '</header>' +
                         '<div class="vas126-dbody"></div>' +
                         '<footer class="vas126-dfoot">' +
-                            '<button type="button" class="vas126-btn vas126-btn-primary" data-detail-act="open">' + icon('arrow') + escapeHtml(label('VAS_126_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas126-btn vas126-btn-primary" data-detail-act="open" data-msgkey="VAS_126_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_126_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -702,22 +737,22 @@
 
         function createDialog() {
             $dialog = $(
-                '<div class="vas126-dialog" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_126_CustomersWithOpenTickets', 'Customers with open tickets')) + '">' +
+                '<div class="vas126-dialog" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_126_CustomersWithOpenTickets" aria-label="' + escapeHtml(label('VAS_126_CustomersWithOpenTickets', 'Customers with open tickets')) + '">' +
                     '<div class="vas126-scrim"></div>' +
                     '<section class="vas126-panel">' +
                         '<header class="vas126-panel-head">' +
-                            '<h2 class="vas126-panel-title">' + escapeHtml(label('VAS_126_CustomersWithOpenTickets', 'Customers with open tickets')) + '</h2>' +
+                            '<h2 class="vas126-panel-title" data-msgkey="VAS_126_CustomersWithOpenTickets">' + escapeHtml(label('VAS_126_CustomersWithOpenTickets', 'Customers with open tickets')) + '</h2>' +
                             '<div class="vas126-head-right">' +
                                 '<span class="vas126-count"></span>' +
-                                '<button type="button" class="vas126-close" aria-label="' + escapeHtml(label('VAS_126_Close', 'Close')) + '">' + icon('close') + '</button>' +
+                                '<button type="button" class="vas126-close" data-msgkey="VAS_126_Close" aria-label="' + escapeHtml(label('VAS_126_Close', 'Close')) + '">' + icon('close') + '</button>' +
                             '</div>' +
                         '</header>' +
                         '<div class="vas126-panel-body"></div>' +
                         '<footer class="vas126-panel-foot">' +
                             '<div class="vas126-pager"></div>' +
                             '<div class="vas126-foot-actions">' +
-                                '<button type="button" class="vas126-btn vas126-btn-ghost" data-act="close">' + escapeHtml(label('VAS_126_Close', 'Close')) + '</button>' +
-                                '<button type="button" class="vas126-btn vas126-btn-primary" data-act="open">' + icon('arrow') + escapeHtml(label('VAS_126_OpenInBrowser', 'Open in browser')) + '</button>' +
+                                '<button type="button" class="vas126-btn vas126-btn-ghost" data-act="close" data-msgkey="VAS_126_Close">' + escapeHtml(label('VAS_126_Close', 'Close')) + '</button>' +
+                                '<button type="button" class="vas126-btn vas126-btn-primary" data-act="open" data-msgkey="VAS_126_OpenInBrowser">' + icon('arrow') + escapeHtml(label('VAS_126_OpenInBrowser', 'Open in browser')) + '</button>' +
                             '</div>' +
                         '</footer>' +
                     '</section>' +
@@ -742,14 +777,14 @@
             loadMessages();
             $card = $(
                 '<div class="vas126-card" role="button" tabindex="0" aria-live="polite">' +
-                    '<div class="vas126-label">' + escapeHtml(label('VAS_126_OpenTickets', 'Open tickets')) +
+                    '<div class="vas126-label" data-msgkey="VAS_126_OpenTickets">' + escapeHtml(label('VAS_126_OpenTickets', 'Open tickets')) +
                         '<span class="vas126-tap">' + icon('arrow') + '</span>' +
                     '</div>' +
                     '<div class="vas126-group">' +
                         '<div class="vas126-value">—</div>' +
                         '<div class="vas126-foot">' +
                             '<span class="vas126-sub"></span>' +
-                            '<span class="vas126-cta">' + icon('trend') + escapeHtml(label('VAS_126_Triage', 'triage')) + '</span>' +
+                            '<span class="vas126-cta" data-msgkey="VAS_126_Triage">' + icon('trend') + escapeHtml(label('VAS_126_Triage', 'triage')) + '</span>' +
                         '</div>' +
                     '</div>' +
                 '</div>'

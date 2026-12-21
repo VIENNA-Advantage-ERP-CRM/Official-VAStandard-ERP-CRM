@@ -173,6 +173,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoint returns a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -238,9 +242,27 @@
             return entry ? label(entry.key, entry.text) : label("VAS_220_Other", "Other");
         }
 
+        /* The message key typeLabel() translates for the same code. */
+        function typeKey(code) {
+            var entry = TYPE_MAP[code];
+            return entry ? entry.key : "VAS_220_Other";
+        }
+
         function frequencyLabel(code) {
             var entry = FREQUENCY_MAP[code];
             return entry ? label(entry.key, entry.text) : label("VAS_220_Other", "Other");
+        }
+
+        /* The message key frequencyLabel() translates for the same code. */
+        function frequencyKey(code) {
+            var entry = FREQUENCY_MAP[code];
+            return entry ? entry.key : "VAS_220_Other";
+        }
+
+        /* The message key partnerLabel() shows for the row ("" when it shows data or a dash). */
+        function partnerKey(row) {
+            if (row.BPartnerName || !GL_TYPES[row.RecurringType]) { return ""; }
+            return "VAS_220_Internal";
         }
 
         /* GL setups carry no business partner - they are labelled as internal and
@@ -286,12 +308,12 @@
                card so it inherits no native button chrome; role and tabindex keep the
                drill-down reachable by keyboard and announced as actionable. */
             $card = $(
-                '<div class="vas-220-card vas-widget-bg" role="button" tabindex="0" aria-disabled="false" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-220-card vas-widget-bg"' + mk("VAS_220_SchedulesDue") + ' role="button" tabindex="0" aria-disabled="false" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-220-top">' +
                 '<span class="vas-220-icon">' + ICON_SCHEDULE + '</span>' +
                 '<span class="vas-220-titles">' +
-                '<span class="vas-220-label">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-220-subtitle">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-220-label"' + mk("VAS_220_SchedulesDue") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-220-subtitle"' + mk("VAS_220_NextNDays") + '>' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-220-value">—</div>' +
@@ -392,15 +414,15 @@
             /* The server clamps the window, so the card names the span it really
                queried rather than the one that was asked for. */
             var subtitle = windowSubtitle(Number(data.WindowDays) || DEFAULT_WINDOW_DAYS);
-            $subtitleEl.text(subtitle).attr('title', subtitle);
+            $subtitleEl.text(subtitle).attr('title', subtitle).attr('data-msgkey', "VAS_220_NextNDays");
 
             var todayText = formatCount(data.DueToday) + ' ' + label("VAS_220_DueToday", "due today");
-            $todayEl.text(todayText).attr('title', todayText);
+            $todayEl.text(todayText).attr('title', todayText).attr('data-msgkey', "VAS_220_DueToday");
 
             var linkText = label("VAS_220_ViewList", "View list");
-            $linkEl.text(linkText + ' ›').attr('title', linkText);
+            $linkEl.text(linkText + ' ›').attr('title', linkText).attr('data-msgkey', "VAS_220_ViewList");
 
-            $metaEl.text('').removeAttr('title');
+            $metaEl.text('').removeAttr('title').removeAttr('data-msgkey');
             $card.removeClass('vas-220-card-error');
             setCardDisabled(false);
 
@@ -414,11 +436,11 @@
             closeModal();
 
             $valueEl.text('—').removeAttr('title');
-            $todayEl.text('').removeAttr('title');
-            $linkEl.text('').removeAttr('title');
+            $todayEl.text('').removeAttr('title').removeAttr('data-msgkey');
+            $linkEl.text('').removeAttr('title').removeAttr('data-msgkey');
 
             var msg = label("VAS_220_CouldntLoad", "Couldn't load");
-            $metaEl.text(msg).attr('title', msg);
+            $metaEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_220_CouldntLoad");
 
             /* Nothing to drill into while the load is broken. */
             $card.addClass('vas-220-card-error');
@@ -448,17 +470,17 @@
             var closeText = label("VAS_220_Close", "Close");
 
             $modal = $(
-                '<div class="vas-220-mask" role="dialog" aria-modal="true" aria-label="' + escapeHtml(title) + '">' +
+                '<div class="vas-220-mask"' + mk("VAS_220_SchedulesDue", "VAS_220_NextNDays") + ' role="dialog" aria-modal="true" aria-label="' + escapeHtml(title) + '">' +
                 '<div class="vas-220-modal">' +
                 '<div class="vas-220-modal-head">' +
                 /* Same glyph and well as the card header, so the dialog reads as this
                    widget's own surface rather than a generic list. */
                 '<span class="vas-220-modal-ico">' + ICON_SCHEDULE + '</span>' +
                 '<div class="vas-220-htxt">' +
-                '<h2 class="vas-220-mtitle">' + escapeHtml(title) + '</h2>' +
-                '<div class="vas-220-msub">' + escapeHtml(subtitle) + '</div>' +
+                '<h2 class="vas-220-mtitle"' + mk("VAS_220_SchedulesDue", "VAS_220_NextNDays") + '>' + escapeHtml(title) + '</h2>' +
+                '<div class="vas-220-msub"' + mk("VAS_220_ScheduledBetween") + '>' + escapeHtml(subtitle) + '</div>' +
                 '</div>' +
-                '<button type="button" class="vas-220-xbtn" data-close="1" aria-label="' + escapeHtml(closeText) + '">' +
+                '<button type="button" class="vas-220-xbtn" data-close="1"' + mk("VAS_220_Close") + ' aria-label="' + escapeHtml(closeText) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
                 '<path d="M18 6 6 18M6 6l12 12"/>' +
                 '</svg>' +
@@ -519,13 +541,13 @@
                no currency of its own - each row states its unit in that column. */
             var headHtml =
                 '<div class="vas-220-trow vas-220-due-grid vas-220-thead">' +
-                headCell(label("VAS_220_NextRun", "Next run"), false) +
-                headCell(label("VAS_220_Setup", "Setup"), false) +
-                headCell(label("VAS_220_Type", "Type"), false) +
-                headCell(label("VAS_220_BusinessPartner", "Business partner"), false) +
-                headCell(label("VAS_220_Frequency", "Frequency"), false) +
-                headCell(label("VAS_220_Currency", "Currency"), false) +
-                headCell(label("VAS_220_Amount", "Amount"), true) +
+                headCell(label("VAS_220_NextRun", "Next run"), false, "VAS_220_NextRun") +
+                headCell(label("VAS_220_Setup", "Setup"), false, "VAS_220_Setup") +
+                headCell(label("VAS_220_Type", "Type"), false, "VAS_220_Type") +
+                headCell(label("VAS_220_BusinessPartner", "Business partner"), false, "VAS_220_BusinessPartner") +
+                headCell(label("VAS_220_Frequency", "Frequency"), false, "VAS_220_Frequency") +
+                headCell(label("VAS_220_Currency", "Currency"), false, "VAS_220_Currency") +
+                headCell(label("VAS_220_Amount", "Amount"), true, "VAS_220_Amount") +
                 '</div>';
 
             var bodyHtml = '';
@@ -549,23 +571,23 @@
                 var amountTitle = amountText + (row.AmountCurrencyIso ? ' ' + row.AmountCurrencyIso : '');
 
                 var todayChip = row.IsDueToday
-                    ? '<span class="vas-220-chip">' + escapeHtml(label("VAS_220_Today", "Today")) + '</span>'
+                    ? '<span class="vas-220-chip"' + mk("VAS_220_Today") + '>' + escapeHtml(label("VAS_220_Today", "Today")) + '</span>'
                     : '';
 
                 bodyHtml +=
                     '<div class="vas-220-trow vas-220-due-grid vas-220-tbody-row' + (row.IsDueToday ? ' vas-220-row-today' : '') + '">' +
                     '<span class="vas-220-cell vas-220-c-num" title="' + escapeHtml(dateText) + '">' + escapeHtml(dateText) + todayChip + '</span>' +
                     '<span class="vas-220-cell vas-220-c-prim" title="' + escapeHtml(setupText) + '">' + escapeHtml(setupText) + '</span>' +
-                    '<span class="vas-220-cell vas-220-c-std" title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
-                    '<span class="vas-220-cell vas-220-c-std" title="' + escapeHtml(partnerText) + '">' + escapeHtml(partnerText) + '</span>' +
-                    '<span class="vas-220-cell vas-220-c-std" title="' + escapeHtml(freqText) + '">' + escapeHtml(freqText) + '</span>' +
+                    '<span class="vas-220-cell vas-220-c-std"' + mk(typeKey(row.RecurringType)) + ' title="' + escapeHtml(typeText) + '">' + escapeHtml(typeText) + '</span>' +
+                    '<span class="vas-220-cell vas-220-c-std"' + mk(partnerKey(row)) + ' title="' + escapeHtml(partnerText) + '">' + escapeHtml(partnerText) + '</span>' +
+                    '<span class="vas-220-cell vas-220-c-std"' + mk(frequencyKey(row.FrequencyType)) + ' title="' + escapeHtml(freqText) + '">' + escapeHtml(freqText) + '</span>' +
                     '<span class="vas-220-cell vas-220-c-cur" title="' + escapeHtml(currencyTitle) + '">' + escapeHtml(currencyText) + '</span>' +
                     '<span class="vas-220-cell vas-220-c-val" title="' + escapeHtml(amountTitle) + '">' + escapeHtml(amountText) + '</span>' +
                     '</div>';
             }
 
             if (slice.length === 0) {
-                bodyHtml = '<div class="vas-220-empty">' +
+                bodyHtml = '<div class="vas-220-empty"' + mk("VAS_220_NoRecordsFound") + '>' +
                     escapeHtml(label("VAS_220_NoRecordsFound", "No records found")) + '</div>';
             }
 
@@ -589,17 +611,18 @@
                     + ' ' + label("VAS_220_Of", "of") + ' ' + formatCount(totalRows);
             }
 
-            $modal.find('.vas-220-foot-note').text(footNote).attr('title', footNote);
+            var $footNote = $modal.find('.vas-220-foot-note').text(footNote).attr('title', footNote);
+            if (footNote) { $footNote.attr('data-msgkey', msgKeys("VAS_220_Showing", "VAS_220_Of")); } else { $footNote.removeAttr('data-msgkey'); }
 
             var pagerHtml = '';
             if (totalPages > 1) {
                 pagerHtml =
-                    '<button type="button" class="vas-220-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') +
+                    '<button type="button" class="vas-220-pbtn" data-page="prev"' + mk("VAS_220_Previous") + (currentPage === 0 ? ' disabled' : '') +
                     ' aria-label="' + escapeHtml(label("VAS_220_Previous", "Previous")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-220-ptxt">' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_220_Of", "of")) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-220-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') +
+                    '<span class="vas-220-ptxt"' + mk("VAS_220_Of") + '>' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_220_Of", "of")) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-220-pbtn" data-page="next"' + mk("VAS_220_Next") + (currentPage >= totalPages - 1 ? ' disabled' : '') +
                     ' aria-label="' + escapeHtml(label("VAS_220_Next", "Next")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>' +
                     '</button>';
@@ -615,8 +638,8 @@
             });
         }
 
-        function headCell(text, isRight) {
-            return '<span class="vas-220-cell' + (isRight ? ' vas-220-c-right' : '') + '" title="' +
+        function headCell(text, isRight, msgKey) {
+            return '<span class="vas-220-cell' + (isRight ? ' vas-220-c-right' : '') + '"' + mk(msgKey) + ' title="' +
                 escapeHtml(text) + '">' + escapeHtml(text) + '</span>';
         }
 

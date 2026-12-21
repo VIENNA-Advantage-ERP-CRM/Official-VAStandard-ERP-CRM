@@ -175,12 +175,23 @@
     /* Money label with the sign OUTSIDE the currency symbol — "-$220.00", not
        "$-220.00": the symbol belongs to the number, the minus to the value. The
        amount is formatted from its absolute value so toLocaleString can't
-       reintroduce its own minus after the symbol. */
-    function formatMoney(symbol, amount, precision) {
+       reintroduce its own minus after the symbol. With the shared formatter the
+       browser culture places the minus and the currency sign ("-$220.00" en-US,
+       "-220,00 $" de-DE); the hand composition below is the fallback. */
+    function formatMoney(symbol, amount, precision, isoCode) {
         var numericAmount = Number(amount || 0);
 
         if (isNaN(numericAmount)) {
             numericAmount = 0;
+        }
+
+        // Shared formatter only with an ISO code; without one keep the symbol + number fallback.
+        if (isoCode && window.VAS && typeof VAS.formatAmountByBrowser === "function") {
+            try {
+                return VAS.formatAmountByBrowser(numericAmount, isoCode || "", precision,
+                    { symbol: symbol || "" });
+            }
+            catch (e) { if (window.console) { console.log(e); } }
         }
 
         return (
@@ -489,6 +500,37 @@
         );
     }
 
+    /* data-msgkey: key behind getAjaxErrorMessage(xhr, fallback) (none for plain server text). */
+    function getAjaxErrorKey(
+        xhr,
+        fallbackKey
+    ) {
+        var response =
+            normalizeResponse(
+                xhr &&
+                xhr.responseText
+            );
+
+        if (response) {
+            if (response.errorKey || response.messageKey) {
+                return response.errorKey || response.messageKey;
+            }
+
+            return response.errorText || response.error || response.message
+                ? null
+                : (fallbackKey || "VIS_Error");
+        }
+
+        if (
+            xhr &&
+            xhr.status
+        ) {
+            return "VAS_044_RequestFailedHttp";
+        }
+
+        return fallbackKey || "VIS_Error";
+    }
+
     var PILL_CLASS = {
         "DR":
             "VAS-gljr-pill-draft",
@@ -649,7 +691,7 @@
 
                     '<div class="VAS-gljr-title-wrap">' +
 
-                    '<div class="w-title">' +
+                    '<div class="w-title" data-msgkey="VAS_044_RecentJournalEntries">' +
 
                     esc(
                         lbl(
@@ -660,7 +702,7 @@
 
                     "</div>" +
 
-                    '<div class="VAS-gljr-subtitle">' +
+                    '<div class="VAS-gljr-subtitle" data-msgkey="VAS_044_RecentSubtitle">' +
 
                     esc(
                         lbl(
@@ -699,6 +741,8 @@
 
                     'class="VAS-gljr-page-btn VAS-gljr-prev" ' +
 
+                    'data-msgkey="VIS_Previous" ' +
+
                     'aria-label="' +
 
                     esc(
@@ -719,6 +763,8 @@
                     '<button type="button" ' +
 
                     'class="VAS-gljr-page-btn VAS-gljr-next" ' +
+
+                    'data-msgkey="VIS_Next" ' +
 
                     'aria-label="' +
 
@@ -974,7 +1020,8 @@
                                             "VAS_044_LoadFailed",
                                             "Error loading journal entries."
                                         )
-                                    )
+                                    ),
+                                    getAjaxErrorKey(xhr, "VAS_044_LoadFailed")
                                 );
                             },
 
@@ -1006,6 +1053,10 @@
                     data.ISOCode ||
                     "";
 
+                var isoCode =
+                    data.ISOCode ||
+                    "";
+
                 var precision =
                     Number(
                         data.StdPrecision
@@ -1025,7 +1076,7 @@
                     );
 
                     $list.html(
-                        '<div class="VAS-gljr-empty">' +
+                        '<div class="VAS-gljr-empty" data-msgkey="VIS_NoData">' +
 
                         esc(
                             lbl(
@@ -1143,6 +1194,10 @@
                         entry.ISOCode ||
                         symbol;
 
+                    var rowIso =
+                        entry.ISOCode ||
+                        isoCode;
+
                     var rowPrecision =
                         (
                             entry.StdPrecision !== undefined &&
@@ -1159,7 +1214,8 @@
                             ? formatMoney(
                                 rowSymbol,
                                 entry.TotalDebit,
-                                rowPrecision
+                                rowPrecision,
+                                rowIso
                             )
                             : "—";
 
@@ -1170,7 +1226,8 @@
                             ? formatMoney(
                                 rowSymbol,
                                 entry.TotalCredit,
-                                rowPrecision
+                                rowPrecision,
+                                rowIso
                             )
                             : "—";
 
@@ -1235,6 +1292,8 @@
 
                         'tabindex="0" ' +
 
+                        'data-msgkey="VAS_044_Debit, VAS_044_Credit" ' +
+
                         'title="' +
                         rowInformation +
                         '">' +
@@ -1251,6 +1310,7 @@
                         'data-id="' +
                         journalId +
                         '" role="link" tabindex="0" ' +
+                        'data-msgkey="VAS_044_OpenRecord" ' +
                         'title="' +
                         esc(lbl("VAS_044_OpenRecord", "Open record")) +
                         '">' +
@@ -1296,7 +1356,7 @@
                         (
                             entry.IsUnbalanced
                                 ? (
-                                    '<span class="VAS-gljr-meta-unbal">· ' +
+                                    '<span class="VAS-gljr-meta-unbal" data-msgkey="VAS_044_Unbalanced">· ' +
                                     esc(
                                         lbl(
                                             "VAS_044_Unbalanced",
@@ -1317,14 +1377,14 @@
                         '<div class="VAS-gljr-amounts">' +
 
                         '<span class="VAS-gljr-amt VAS-gljr-amt-dr">' +
-                        '<span class="VAS-gljr-amt-lbl">' +
+                        '<span class="VAS-gljr-amt-lbl" data-msgkey="VAS_044_DrShort">' +
                         esc(lbl("VAS_044_DrShort", "Dr")) +
                         "</span> " +
                         esc(debitText) +
                         "</span>" +
 
                         '<span class="VAS-gljr-amt VAS-gljr-amt-cr">' +
-                        '<span class="VAS-gljr-amt-lbl">' +
+                        '<span class="VAS-gljr-amt-lbl" data-msgkey="VAS_044_CrShort">' +
                         esc(lbl("VAS_044_CrShort", "Cr")) +
                         "</span> " +
                         esc(creditText) +
@@ -1450,7 +1510,7 @@
                             pageSize,
                             totalCount
                         )
-                    );
+                    ).attr("data-msgkey", "VAS_044_Showing, VIS_Of");
 
                     $pageCount.text(
                         pageNo +
@@ -1461,16 +1521,16 @@
                         ) +
                         " " +
                         totalPages
-                    );
+                    ).attr("data-msgkey", "VIS_Of");
                 }
                 else {
                     $pageText.text(
                         ""
-                    );
+                    ).attr("data-msgkey", null);
 
                     $pageCount.text(
                         ""
-                    );
+                    ).attr("data-msgkey", null);
                 }
 
                 $previousButton.prop(
@@ -1546,7 +1606,7 @@
                 catch (e) { /* zoom is best-effort */ }
             }
 
-            function showEmpty(message) {
+            function showEmpty(message, msgKey) {
                 var $list =
                     $root.find(
                         "#VAS-gljr-list-" +
@@ -1568,8 +1628,13 @@
                     "is-empty"
                 );
 
+                var emptyKey =
+                    message ? msgKey : "VIS_Error";
+
                 $list.html(
-                    '<div class="VAS-gljr-empty">' +
+                    '<div class="VAS-gljr-empty"' +
+                    (emptyKey ? ' data-msgkey="' + esc(emptyKey) + '"' : "") +
+                    '>' +
 
                     esc(
                         message ||

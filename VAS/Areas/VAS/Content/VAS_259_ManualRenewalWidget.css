@@ -247,10 +247,46 @@
 
 .vas259-pager:empty { display: none; }
 
-.vas259-pglabel {
-    font-size: 0.73rem;
+.vas259-pager {
+    gap: 0.5rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid #D9E2EB;
+}
+
+.vas259-pager .vas259-pglabel {
+    font-size: 0.8125rem;
     color: #5F7283;
 }
+
+.vas259-pager .vas259-pgctl { gap: 0.875rem; }
+
+.vas259-pager .vas259-pgnum {
+    font-size: 0.9375rem;
+    color: #5F7283;
+    white-space: nowrap;
+}
+
+.vas259-pager b {
+    font-weight: 700;
+    color: #102C3F;
+}
+
+.vas259-pager .vas259-pgbtn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    color: #0083DA;
+}
+
+    .vas259-pager .vas259-pgbtn:disabled {
+        opacity: 1;
+        color: #B8C6D2;
+    }
+
+    .vas259-pager .vas259-pgbtn svg {
+        width: 14px;
+        height: 14px;
+    }
 
 /* ── Notice status chip: tinted surface (danger/warn), NOT neutral ──────── */
 

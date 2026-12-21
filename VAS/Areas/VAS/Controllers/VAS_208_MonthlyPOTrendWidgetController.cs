@@ -3,6 +3,7 @@
  * Purpose        : Controller for Widget 06: Monthly Purchase Order Trend (VAS_208_MonthlyPOTrendWidget)
  * Created Date   : 17 Aug 2026
  * Created by     : AI-Dev (Builder Agent 6)
+ * VAS163 2026-12-14: Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 using CoreLibrary.DataBase;
 using Newtonsoft.Json;
@@ -15,6 +16,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Areas.VAS.Controllers
@@ -146,7 +148,8 @@ namespace VAS.Areas.VAS.Controllers
 
                 // Standard Authoritative Query for Widget 06
                 string orderAccessSql = @"
-                    SELECT o.C_Order_ID, o.DateOrdered, o.C_BPartner_ID, o.C_Currency_ID, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID
+                    SELECT o.C_Order_ID, o.DateOrdered, o.C_BPartner_ID, o.C_Currency_ID, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID,
+                           " + PoValueExclTaxSql("o") + @" AS PoValueExTax
                     FROM C_Order o
                     WHERE o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
@@ -168,7 +171,8 @@ namespace VAS.Areas.VAS.Controllers
                         base_o.C_ConversionType_ID,
                         base_o.AD_Client_ID,
                         base_o.AD_Org_ID,
-                        SUM(COALESCE(ol.LineNetAmt, 0)) AS po_value_document_currency
+                        -- VAS163 2026-11-13: Row 304 - PO Sub total WITHOUT tax, also on a tax-inclusive price list.
+                        MAX(base_o.PoValueExTax) AS po_value_document_currency
                     FROM (" + orderAccessSql + @") base_o
                     INNER JOIN C_OrderLine ol
                         ON ol.C_Order_ID = base_o.C_Order_ID
@@ -272,8 +276,11 @@ namespace VAS.Areas.VAS.Controllers
                 // Month filter options: only months that actually hold PO data,
                 // so the From/To pickers do not offer empty months.
                 var availableMonths = new List<object>();
+                // VAS163 2026-12-07: EXTRACT(... FROM ...) sits in an outer query, not in the string passed
+                // to AddAccessSQL - its FROM keyword in the SELECT list made AccessSqlParser misread the
+                // main table ("TableName not correctly parsed", no record access on C_Order).
                 string monthsSql = @"
-                    SELECT DISTINCT EXTRACT(YEAR FROM o.DateOrdered) AS Yr, EXTRACT(MONTH FROM o.DateOrdered) AS Mo
+                    SELECT o.DateOrdered
                     FROM C_Order o
                     WHERE o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
@@ -283,7 +290,8 @@ namespace VAS.Areas.VAS.Controllers
                       AND o.DocStatus <> 'VO'
                       AND o.DateOrdered IS NOT NULL";
                 monthsSql = MRole.GetDefault(ctx).AddAccessSQL(monthsSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-                monthsSql += " ORDER BY Yr, Mo";
+                monthsSql = "SELECT DISTINCT EXTRACT(YEAR FROM d.DateOrdered) AS Yr, EXTRACT(MONTH FROM d.DateOrdered) AS Mo FROM ("
+                    + monthsSql + ") d ORDER BY Yr, Mo";
                 using (IDataReader mdr = CoreLibrary.DataBase.DB.ExecuteReader(monthsSql, null, null))
                 {
                     while (mdr != null && mdr.Read())
@@ -349,7 +357,8 @@ namespace VAS.Areas.VAS.Controllers
                 string orderAccessSql = @"
                     SELECT o.C_Order_ID, o.DocumentNo, o.DateOrdered, o.DocStatus,
                            o.C_BPartner_ID, o.M_Warehouse_ID, o.SalesRep_ID,
-                           o.C_Currency_ID, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID, o.TotalLines
+                           o.C_Currency_ID, o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID, o.TotalLines,
+                           " + PoValueExclTaxSql("o") + @" AS PoValueExTax
                     FROM C_Order o
                     WHERE o.AD_Client_ID = " + clientId + @"
                       AND o.IsActive = 'Y'
@@ -370,12 +379,13 @@ namespace VAS.Areas.VAS.Controllers
                         base_o.DocStatus,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        usr.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("usr") + @" AS SalesRepName,
                         base_o.C_Currency_ID,
                         base_o.C_ConversionType_ID,
                         base_o.AD_Client_ID,
                         base_o.AD_Org_ID,
-                        MAX(base_o.TotalLines) AS LineNetTotal, -- Sub total (excl. taxes) per specification
+                        -- VAS163 2026-11-13: Row 304 - Sub total WITHOUT tax (TotalLines is gross on a tax-inclusive price list).
+                        MAX(base_o.PoValueExTax) AS LineNetTotal, -- Sub total (excl. taxes) per specification
                         -- Qty pending (ordered/delivered) counts ITEM type products only;
                         -- charges and other non-item lines are excluded per specification.
                         SUM(CASE WHEN prod.ProductType = 'I' THEN COALESCE(ol.QtyOrdered, 0) ELSE 0 END) AS TotalQtyOrdered,
@@ -397,7 +407,7 @@ namespace VAS.Areas.VAS.Controllers
                         base_o.DocStatus,
                         bp.Name,
                         wh.Name,
-                        usr.Name,
+                        " + VAS_UserNameSql.FullName("usr") + @",
                         base_o.C_Currency_ID,
                         base_o.C_ConversionType_ID,
                         base_o.AD_Client_ID,
@@ -596,14 +606,20 @@ namespace VAS.Areas.VAS.Controllers
                         COALESCE(ol.QtyEntered, ol.QtyOrdered, 0) AS QtyEntered,
                         ol.QtyDelivered,
                         ol.PriceActual,
-                        ol.LineNetAmt,
-                        o.DocStatus
+                        ol.LineNetAmt AS LineGrossAmt,
+                        -- VAS163 2026-11-13: Row 304 - line amount without tax (tax-inclusive price list).
+                        " + LineAmtExclTaxSql("o", "ol") + @" AS LineNetAmt,
+                        o.DocStatus,
+                        cur.ISO_Code AS CurIso,
+                        cur.CurSymbol AS CurSymbol,
+                        cur.StdPrecision AS CurPrecision
                     FROM C_OrderLine ol
                     INNER JOIN C_Order o ON o.C_Order_ID = ol.C_Order_ID
                     LEFT JOIN M_Product p ON p.M_Product_ID = ol.M_Product_ID
                     LEFT JOIN C_Charge ch ON (ch.C_Charge_ID = ol.C_Charge_ID)
                     LEFT JOIN M_AttributeSetInstance asi ON asi.M_AttributeSetInstance_ID = ol.M_AttributeSetInstance_ID
                     LEFT JOIN C_UOM uom ON uom.C_UOM_ID = ol.C_UOM_ID
+                    LEFT JOIN C_Currency cur ON cur.C_Currency_ID = o.C_Currency_ID
                     WHERE ol.C_Order_ID = " + orderId + @"
                       AND ol.IsActive = 'Y'
                     ORDER BY ol.Line ASC, ol.C_OrderLine_ID ASC";
@@ -623,6 +639,12 @@ namespace VAS.Areas.VAS.Controllers
                         decimal qtyDelivered = Util.GetValueOfDecimal(dr["QtyDelivered"]);
                         decimal rate = Util.GetValueOfDecimal(dr["PriceActual"]);
                         decimal amount = Util.GetValueOfDecimal(dr["LineNetAmt"]);
+                        // VAS163 2026-11-13: Row 304 - rate restated ex-tax in the same proportion as the amount.
+                        decimal lineGross = Util.GetValueOfDecimal(dr["LineGrossAmt"]);
+                        if (lineGross != 0m && amount != lineGross)
+                        {
+                            rate = Math.Round(rate * amount / lineGross, 6, MidpointRounding.AwayFromZero);
+                        }
                         string parentDocStatus = Util.GetValueOfString(dr["DocStatus"]);
 
                         // QtyEntered is expressed in the line's own C_UOM_ID (the UOM the buyer
@@ -681,7 +703,12 @@ namespace VAS.Areas.VAS.Controllers
                             // for received, pending and line status.
                             isNonStock = Util.GetValueOfString(dr["IsNonStock"]) == "Y",
                             status = lineStatus,
-                            statusChip = lineChip
+                            statusChip = lineChip,
+                            // VAS163 2026-11-12: rate / amount are in the order's own currency - send it so the
+                            // client formats them with that currency instead of the base one.
+                            currencyIso = Util.GetValueOfString(dr["CurIso"]),
+                            currencySymbol = Util.GetValueOfString(dr["CurSymbol"]),
+                            currencyPrecision = dr["CurPrecision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["CurPrecision"])
                         });
                     }
                 }
@@ -693,6 +720,38 @@ namespace VAS.Areas.VAS.Controllers
                 Log.Log(Level.SEVERE, "VAS_208_MonthlyPOTrendWidget.GetPOLineDetails", ex);
                 return Json(JsonConvert.SerializeObject(new { error = Msg.GetMsg(ctx, "Error") ?? "Error", message = ex.Message }), JsonRequestBehavior.AllowGet);
             }
+        }
+
+        /// <summary>
+        /// VAS163 2026-11-13: Rows 304/315/331/369/471 - PO value WITHOUT tax (the "Sub total" of the PO
+        /// screen), same rule as VAS_273: when the order or its price list is tax-inclusive, TotalLines
+        /// holds the gross, so the order's extracted tax (C_OrderTax.TaxAmt) is taken off.
+        /// </summary>
+        private static string PoValueExclTaxSql(string o)
+        {
+            return "(CASE WHEN " + TaxIncludedSql(o) + " = 'Y' "
+                + "THEN COALESCE(" + o + ".TotalLines, 0) - (SELECT COALESCE(SUM(COALESCE(ot.TaxAmt, 0)), 0) FROM C_OrderTax ot "
+                + "WHERE ot.C_Order_ID = " + o + ".C_Order_ID AND ot.IsActive = 'Y') "
+                + "ELSE COALESCE(" + o + ".TotalLines, 0) END)";
+        }
+
+        /// <summary>
+        /// VAS163 2026-11-13: Rows 304/315/331/369/471 - PO line amount WITHOUT tax: on a tax-inclusive
+        /// order / price list LineNetAmt is gross, so the line's own TaxAmt is taken off.
+        /// </summary>
+        private static string LineAmtExclTaxSql(string o, string ol)
+        {
+            return "(CASE WHEN " + TaxIncludedSql(o) + " = 'Y' "
+                + "THEN COALESCE(" + ol + ".LineNetAmt, 0) - COALESCE(" + ol + ".TaxAmt, 0) "
+                + "ELSE COALESCE(" + ol + ".LineNetAmt, 0) END)";
+        }
+
+        /// <summary>VAS163 2026-11-13: 'Y' when the order's own flag or its price list's flag is tax-inclusive.</summary>
+        private static string TaxIncludedSql(string o)
+        {
+            return "(CASE WHEN COALESCE(" + o + ".IsTaxIncluded, 'N') = 'Y' "
+                + "OR COALESCE((SELECT pl.IsTaxIncluded FROM M_PriceList pl WHERE pl.M_PriceList_ID = " + o + ".M_PriceList_ID), 'N') = 'Y' "
+                + "THEN 'Y' ELSE 'N' END)";
         }
 
         private static string ToSqlDate(DateTime date)

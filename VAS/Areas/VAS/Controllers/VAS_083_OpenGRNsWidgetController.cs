@@ -3,6 +3,7 @@ using System;
 using System.Globalization;
 using System.Data;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -22,7 +23,9 @@ namespace VIS.Controllers
     ///               applied to the single physical table M_InOut.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-17 Created
+    ///   VAS163      2026-12-07 Performance: read-only session, so this KPI no longer queues behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_083_OpenGRNsWidgetController : Controller
     {
         /* Review #40: open = In Progress, Waiting Confirmation, or Drafted only.

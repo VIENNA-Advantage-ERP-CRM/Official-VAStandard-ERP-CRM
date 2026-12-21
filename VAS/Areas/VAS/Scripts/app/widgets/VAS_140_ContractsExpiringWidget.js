@@ -15,10 +15,9 @@
  * Backend - VAS_140_ContractsExpiringWidget/GetBuckets                (three windows + totals)
  *           VAS_140_ContractsExpiringWidget/GetContracts (bucket)     (paged drill-down list)
  *
- * Routing - 2026-08-17: hosted on a window, opening the customer navigates the host
- *           grid in place (widgetFirevalueChanged); on the Home / landing dashboard
- *           (windowNo < 0) there is no host grid, so the record is opened in the
- *           standard Customer window via VAS.ZoomUtil.
+ * Routing - 2026-12-14: a list row opens the CONTRACT record (not the customer),
+ *           in the window of the register it came from: VAS_ContractMaster for
+ *           Contract Master rows, the Service Contract window for C_Contract rows.
  *
  * ── Labels / Message Keys ─────────────────────────────────────────────────
  *  #  | Current Text                       | Message Key
@@ -50,20 +49,20 @@
  * 22  | expires in                         | VAS_140_ExpiresIn
  * 23  | d                                  | VAS_140_Days
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
 ; (function (VAS, $) {
 
-    var CUSTOMER_WINDOW_NAME = 'Business Partner';
-
-    /* 2026-08-17: zoom target when the widget is NOT hosted inside a window
-       (windowNo < 0 - the Home / landing dashboard). There is no host grid to navigate
-       there, so the record is opened in the standard Customer window; VAS.ZoomUtil
-       resolves the AD_Window_ID from the new name, then the old name, then
-       VAS_ZoomScreenConfig. */
-    var ZOOM_WINDOW_NAME_NEW = 'VAS_CustomerMaster';
-    var ZOOM_WINDOW_NAME_OLD = CUSTOMER_WINDOW_NAME;
+    /* A list row opens the contract record. The list combines two contract
+       registers, so the target depends on the row's source ('VAS' or 'CORE').
+       VAS.ZoomUtil resolves the AD_Window_ID from the new name, then the old name,
+       then VAS_ZoomScreenConfig. */
+    var CONTRACT_ZOOM = {
+        VAS: { column: 'VAS_ContractMaster_ID', newName: 'VAS_ContractMaster', oldName: 'Contract Master' },
+        CORE: { column: 'C_Contract_ID', newName: 'VAS_ServiceContract', oldName: 'Service Contract' }
+    };
 
     // 2026-09-23: ".vis-widget-container" is the dashboard's outer 9-column grid
     // wrapper shared by every widget on the page, not this widget's own cell -
@@ -100,9 +99,6 @@
         var listCurrency = { symbol: '', iso: '', precision: 2 };
         var LIST_PAGE = 7;
 
-        // AD_Window_ID of the Customer window, resolved once on the first Home-page
-        // zoom and reused afterwards (0 = not resolved yet).
-        var zoomWindowId = 0;
 
         // Urgency windows (red -> amber -> blue).
         var WINDOWS = [
@@ -151,9 +147,17 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
         function escapeHtml(value) {
             if (value == null) { return ''; }
@@ -202,21 +206,38 @@
             return !isNaN(p) && p >= 0 ? p : 0;
         }
         // Compact money against the base (accounting-schema) currency the endpoint
-        // reported. VIS.Util.formatCompactAmount supplies the scaled magnitude at the
+        // reported. VIS.Util.BrowserCultureFormatter.formatCompactAmount supplies the scaled magnitude at the
         // system-configured precision; the sign is composed before the symbol here.
         function formatMoney(value, cur) {
             var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
             var sign = n < 0 ? '-' : '';
             var iso = (cur && cur.iso) || '';
             var aff = currencyAffix(iso, cur && cur.symbol);
-            var compact = VIS.Util.formatCompactAmount(n, iso, precisionOf(cur));
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, iso, precisionOf(cur));
             return sign + (aff.before ? aff.symbol + aff.space + compact : compact + aff.space + aff.symbol);
+        }
+        // 2026-11-18: hover tooltip - the FULL amount (browser culture, currency precision)
+        // behind a compact amount (title text / ' title="..."' fragment, '' when unavailable).
+        function fullMoney(value, cur) {
+            if (!(window.VIS && VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatFullAmount === 'function')) { return ''; }
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            return VIS.Util.BrowserCultureFormatter.formatFullAmount(n, (cur && cur.iso) || '', precisionOf(cur));
+        }
+        function fullTitleAttr(value, cur) {
+            var full = fullMoney(value, cur);
+            return full ? ' title="' + escapeHtml(full) + '"' : '';
         }
         function renewalLabel(code) {
             // VAS Contract Master uses ATC/MNL; core C_Contract used A/M.
             if (code === 'ATC' || code === 'A') { return label('VAS_140_RenewalA', 'Automatic'); }
             if (code === 'MNL' || code === 'M') { return label('VAS_140_RenewalM', 'Manual'); }
             return code || '';
+        }
+        // Message key behind renewalLabel(); a code shown as received has none.
+        function renewalKey(code) {
+            if (code === 'ATC' || code === 'A') { return 'VAS_140_RenewalA'; }
+            if (code === 'MNL' || code === 'M') { return 'VAS_140_RenewalM'; }
+            return '';
         }
         function urgencyColor(days) {
             var d = Number(days || 0);
@@ -250,29 +271,30 @@
         /* ---------- Cards ---------- */
 
         function loadBuckets() {
-            renderCardsState(label('Loading', 'Loading…'));
+            renderCardsState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_140_ContractsExpiringWidget/GetBuckets',
                 type: 'GET', cache: false,
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { renderCardsError(data.error); return; }
+                    if (data && data.error) { console.log(data.error); renderCardsError(); return; }
                     widgetCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     var hv90 = Number(data.highValueCount90 || 0);
-                    $sub.text(label('VAS_140_Next90Days', 'Next 90 days') + ' · ' + formatCount(hv90) + ' ' + label('VAS_140_HighValue', 'high-value'));
+                    $sub.text(label('VAS_140_Next90Days', 'Next 90 days') + ' · ' + formatCount(hv90) + ' ' + label('VAS_140_HighValue', 'high-value'))
+                        .attr('data-msgkey', 'VAS_140_Next90Days, VAS_140_HighValue');
                     renderCards(data.buckets || []);
                 },
                 error: function () { renderCardsError(); }
             });
         }
 
-        function renderCardsState(message) {
-            $band.html('<div class="vas140-state">' + escapeHtml(message) + '</div>');
+        function renderCardsState(message, msgKey) {
+            $band.html('<div class="vas140-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>');
         }
         function renderCardsError(detail) {
             var extra = detail ? '<div class="vas140-errdetail">' + escapeHtml(String(detail)) + '</div>' : '';
-            $band.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) +
-                ' <button type="button" class="vas140-retry">' + escapeHtml(label('VAS_140_Retry', 'Retry')) + '</button>' + extra + '</div>');
+            $band.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) +
+                ' <button type="button" class="vas140-retry" data-msgkey="VAS_140_Retry">' + escapeHtml(label('VAS_140_Retry', 'Retry')) + '</button>' + extra + '</div>');
         }
 
         function cardHtml(win, bucket) {
@@ -280,15 +302,18 @@
             var value = Number((bucket && bucket.valueAtStake) || 0);
             var hv = Number((bucket && bucket.highValueCount) || 0);
             var winLabel = label(win.labelKey, win.labelText);
-            var valLine = formatMoney(value, widgetCurrency) + ' ' + label('VAS_140_Value', 'value') +
+            var valTail = ' ' + label('VAS_140_Value', 'value') +
                 (hv > 0 ? ' · ' + formatCount(hv) + ' ' + label('VAS_140_HighValue', 'high-value') : '');
+            var valLine = formatMoney(value, widgetCurrency) + valTail;
+            // Tooltip = the same line with the amount shown in full (2026-11-18).
+            var valTitle = (fullMoney(value, widgetCurrency) || formatMoney(value, widgetCurrency)) + valTail;
             return '<button type="button" class="vas140-col" data-bucket="' + win.key + '" data-label="' + escapeHtml(winLabel) + '" ' +
                 'style="background:' + win.color + '0d;border-color:' + win.color + '33">' +
                 '<div class="vas140-col-top">' +
-                    '<div class="vas140-col-win">' + escapeHtml(label('VAS_140_Expiring', 'Expiring')) + ' ' + escapeHtml(winLabel) + '</div>' +
+                    '<div class="vas140-col-win"' + msgKeyAttr('VAS_140_Expiring', win.labelKey) + '>' + escapeHtml(label('VAS_140_Expiring', 'Expiring')) + ' ' + escapeHtml(winLabel) + '</div>' +
                     '<div class="vas140-col-n" style="color:' + win.color + '">' + formatCount(count) + '</div>' +
                 '</div>' +
-                '<div class="vas140-col-val" title="' + escapeHtml(valLine) + '">' + escapeHtml(valLine) + '</div>' +
+                '<div class="vas140-col-val"' + msgKeyAttr('VAS_140_Value', hv > 0 ? 'VAS_140_HighValue' : '') + ' title="' + escapeHtml(valTitle) + '">' + escapeHtml(valLine) + '</div>' +
             '</button>';
         }
 
@@ -306,10 +331,21 @@
             return label('VAS_140_ContractsExpiring', 'Contracts expiring') + ' ' + (cardLabel || '');
         }
 
+        // Message key(s) behind listTitleFor().
+        function listTitleKeys(bucket) {
+            if (bucket === 'HIGH_VALUE') { return 'VAS_140_HighValueTitle'; }
+            if (bucket === 'ALL_90') { return 'VAS_140_ContractsExpiring, VAS_140_All90Title'; }
+            var keys = 'VAS_140_ContractsExpiring';
+            for (var i = 0; i < WINDOWS.length; i++) {
+                if (WINDOWS[i].key === bucket) { keys += ', ' + WINDOWS[i].labelKey; }
+            }
+            return keys;
+        }
+
         function openList(bucket, cardLabel) {
             listBucket = bucket;
             listOffset = 0;
-            $listTitle.text(listTitleFor(bucket, cardLabel));
+            $listTitle.text(listTitleFor(bucket, cardLabel)).attr('data-msgkey', listTitleKeys(bucket));
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas140-modal-open');
             loadList();
@@ -321,7 +357,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas140-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas140-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_140_ContractsExpiringWidget/GetContracts',
@@ -330,38 +366,38 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); return; }
                     listTotal = Number(data.total || 0);
                     listCurrency = { symbol: data.currency_symbol || widgetCurrency.symbol, iso: data.currency_iso || widgetCurrency.iso, precision: data.std_precision };
                     renderList(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_UnableToLoad">' + escapeHtml(label('VAS_140_UnableToLoad', 'Unable to load contracts.')) + '</div>'); } }
             });
         }
 
         function contractRowHtml(item) {
             var days = Number(item.daysToExpiry || 0);
             var color = urgencyColor(days);
-            var hvStar = item.isHighValue ? '<span class="vas140-hv" title="' + escapeHtml(label('VAS_140_HighValue', 'high-value')) + '">' + icon('star') + '</span>' : '';
+            var hvStar = item.isHighValue ? '<span class="vas140-hv" data-msgkey="VAS_140_HighValue" title="' + escapeHtml(label('VAS_140_HighValue', 'high-value')) + '">' + icon('star') + '</span>' : '';
             var metaParts = [item.contractNumber, renewalLabel(item.renewalTypeCode), item.salesRepName || label('VAS_140_NoOwner', 'No owner')]
                 .filter(function (p) { return p; });
             var meta = metaParts.join(' · ');
-            return '<div class="vas140-row" data-cid="' + Number(item.customerId) + '">' +
+            return '<div class="vas140-row" data-id="' + Number(item.id) + '" data-source="' + escapeHtml(item.source) + '">' +
                 '<span class="vas140-row-ic" style="color:' + color + ';background:' + color + '1f">' + icon('doc') + '</span>' +
                 '<span class="vas140-row-main">' +
                     '<span class="vas140-row-title" title="' + escapeHtml(item.customerName) + '">' + escapeHtml(item.customerName) + hvStar + '</span>' +
-                    '<span class="vas140-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                    '<span class="vas140-row-meta"' + msgKeyAttr(renewalKey(item.renewalTypeCode), item.salesRepName ? '' : 'VAS_140_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                 '</span>' +
                 '<span class="vas140-row-right">' +
-                    '<span class="vas140-row-val">' + escapeHtml(formatMoney(item.contractValue, listCurrency)) + '</span>' +
-                    '<span class="vas140-row-days" style="color:' + color + ';background:' + color + '14">' + formatCount(days) + escapeHtml(label('VAS_140_Days', 'd')) + '</span>' +
+                    '<span class="vas140-row-val"' + fullTitleAttr(item.contractValue, listCurrency) + '>' + escapeHtml(formatMoney(item.contractValue, listCurrency)) + '</span>' +
+                    '<span class="vas140-row-days" style="color:' + color + ';background:' + color + '14" data-msgkey="VAS_140_Days">' + formatCount(days) + escapeHtml(label('VAS_140_Days', 'd')) + '</span>' +
                 '</span>' +
             '</div>';
         }
 
         function renderList(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas140-state">' + escapeHtml(label('VAS_140_NoContracts', 'No contracts.')) + '</div>');
+                $listBody.html('<div class="vas140-state" data-msgkey="VAS_140_NoContracts">' + escapeHtml(label('VAS_140_NoContracts', 'No contracts.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -375,11 +411,11 @@
             var of = label('VAS_140_Of', 'of');
             var helper = label('VAS_140_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal);
             $listPager.html(
-                '<span class="vas140-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas140-pglabel" data-msgkey="VAS_140_Showing, VAS_140_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas140-pgctl">' +
-                    '<button type="button" class="vas140-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_140_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas140-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas140-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_140_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas140-pgbtn" data-dir="prev" data-msgkey="VAS_140_PrevPage" aria-label="' + escapeHtml(label('VAS_140_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas140-pgtext" data-msgkey="VAS_140_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas140-pgbtn" data-dir="next" data-msgkey="VAS_140_NextPage" aria-label="' + escapeHtml(label('VAS_140_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -391,20 +427,12 @@
             loadList();
         }
 
-        function zoomToCustomer(bpId) {
-            if (!bpId) { return; }
+        function zoomToContract(source, contractId) {
+            var target = CONTRACT_ZOOM[source];
+            if (!target || !contractId) { return; }
             closeList();
             try {
-                if ($self.windowNo >= 0) {
-                    $self.widgetFirevalueChanged({ "TabWhereClause": "C_BPartner.C_BPartner_ID=" + Number(bpId), "TabLayout": "Y", "TabIndex": "0", "ActionName": CUSTOMER_WINDOW_NAME, "ActionType": "W" });
-                }
-                else {
-                    /* Home / landing page: no host grid, so open the standard Customer window. */
-                    VAS.ZoomUtil.zoomToRecord("C_BPartner_ID", Number(bpId), zoomWindowId, ZOOM_WINDOW_NAME_NEW, ZOOM_WINDOW_NAME_OLD)
-                        .done(function (id) {
-                            if (id > 0) { zoomWindowId = id; }
-                        });
-                }
+                VAS.ZoomUtil.zoomToRecord(target.column, Number(contractId), 0, target.newName, target.oldName);
             } catch (e) { /* best-effort */ }
         }
 
@@ -414,7 +442,7 @@
                     '<div class="vas140-scrim"></div>' +
                     '<section class="vas140-panel">' +
                         '<header class="vas140-phead"><h2 class="vas140-ptitle"></h2>' +
-                            '<button type="button" class="vas140-close" data-list-close aria-label="' + escapeHtml(label('VAS_140_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas140-close" data-list-close data-msgkey="VAS_140_Close" aria-label="' + escapeHtml(label('VAS_140_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas140-pbody"></div>' +
                         '<footer class="vas140-pfoot"><div class="vas140-pager"></div></footer>' +
                     '</section>' +
@@ -425,7 +453,7 @@
             $listPager = $list.find('.vas140-pager');
             $listTitle = $list.find('.vas140-ptitle');
             $list.on('click', '[data-list-close]', closeList);
-            $list.on('click', '.vas140-row', function () { zoomToCustomer(Number($(this).attr('data-cid'))); });
+            $list.on('click', '.vas140-row', function () { zoomToContract($(this).attr('data-source'), Number($(this).attr('data-id'))); });
             $list.on('click', '.vas140-pgbtn', function () { turnPage($(this).attr('data-dir')); });
         }
 
@@ -437,10 +465,10 @@
                     '<div class="vas140-head">' +
                         '<div class="vas140-head-l">' +
                             '<span class="vas140-iconwell">' + icon('doc') + '</span>' +
-                            '<div class="vas140-head-txt"><div class="vas140-title">' + escapeHtml(label('VAS_140_ContractsExpiring', 'Contracts expiring')) + '</div>' +
+                            '<div class="vas140-head-txt"><div class="vas140-title" data-msgkey="VAS_140_ContractsExpiring">' + escapeHtml(label('VAS_140_ContractsExpiring', 'Contracts expiring')) + '</div>' +
                                 '<div class="vas140-sub"></div></div>' +
                         '</div>' +
-                        '<button type="button" class="vas140-hvlink">' + escapeHtml(label('VAS_140_HighValueLink', 'High-value')) + ' ' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas140-hvlink" data-msgkey="VAS_140_HighValueLink">' + escapeHtml(label('VAS_140_HighValueLink', 'High-value')) + ' ' + icon('chev') + '</button>' +
                     '</div>' +
                     '<div class="vas140-body"><div class="vas140-band"></div></div>' +
                 '</div>'

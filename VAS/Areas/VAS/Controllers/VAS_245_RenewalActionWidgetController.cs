@@ -38,7 +38,7 @@ namespace VAS.Controllers
     ///               alias "co" only. A drill row's detail (its Renew / Generate
     ///               invoice actions, and its "Renewal notice" attention card)
     ///               reuses the already-built VAS_241_ContractSearchWidget/
-    ///               GetContract, RunRenew and RunGenerateInvoice endpoints rather
+    ///               GetContract, GetContractProcess endpoints rather
     ///               than duplicating that logic - the same shared-endpoint reuse
     ///               VAS_120's Log-activity quick action already established
     ///               against VAS_126, and VAS_244 already reused here too. Read-
@@ -69,6 +69,9 @@ namespace VAS.Controllers
     ///                          past its notice window regardless of renewal
     ///                          type, matching VAS_261_NeedsAttentionWidget's
     ///                          own NoticeOverdue tile (also reverted).
+    ///   VAS         2026-12-08 The drill list's Value column is shown without tax
+    ///                          and surcharge.
+    ///   VAI052      2026-12-08 Contract value is the whole contract's (all periods), not one period's.
     /// </summary>
     public class VAS_245_RenewalActionWidgetController : Controller
     {
@@ -212,7 +215,7 @@ namespace VAS.Controllers
                 SELECT cs.C_Currency_ID AS Acct_Currency_ID,
                        cur.StdPrecision AS Std_Precision,
                        cur.ISO_Code     AS ISO_Code,
-                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE cur.ISO_Code END AS Cur_Symbol
+                       CASE WHEN cur.CurSymbol IS NOT NULL THEN cur.CurSymbol ELSE " + VAS_ContractSqlCompat.AsNationalText("cur.ISO_Code") + @" END AS Cur_Symbol
                   FROM AD_ClientInfo ci
                   JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID AND cs.IsActive = 'Y' )
                   JOIN C_Currency cur  ON ( cur.C_Currency_ID  = cs.C_Currency_ID    AND cur.IsActive = 'Y' )
@@ -231,7 +234,7 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
+                dr = VAS_ContractSqlCompat.ExecuteReader(SchemaCurrencySql(), new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) });
                 if (dr != null && dr.Read())
                 {
                     baseCurrencyId = Util.GetValueOfInt(dr["Acct_Currency_ID"]);
@@ -263,7 +266,7 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
-                dr = DB.ExecuteReader(sql, BuildPredicateParameters(ctx));
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, BuildPredicateParameters(ctx));
                 if (dr != null && dr.Read())
                 {
                     result.RenewalActionCount = Util.GetValueOfInt(dr["Renewal_Action_Count"]);
@@ -294,7 +297,7 @@ namespace VAS.Controllers
                        co.DocumentNo     AS Document_No,
                        COALESCE(bp.Name, N'') AS Customer_Name,
                        COALESCE(pr.Name, N'') AS Product_Name,
-                       CurrencyConvert(co.GrandTotal, co.C_Currency_ID, @BaseCurrency_ID,
+                       CurrencyConvert(" + VAS_ContractSqlCompat.ContractValueSql + @", co.C_Currency_ID, @BaseCurrency_ID,
                               CURRENT_DATE, co.C_ConversionType_ID, co.AD_Client_ID, co.AD_Org_ID) AS Grand_Total,
                        co.RenewalType    AS Renewal_Type_Code,
                        co.CancelBeforeDays AS Cancel_Before_Days,
@@ -306,7 +309,7 @@ namespace VAS.Controllers
                   LEFT JOIN M_Product  pr  ON ( pr.M_Product_ID  = co.M_Product_ID )
                  WHERE " + RenewalActionWhereSql();
 
-            baseSql = MRole.GetDefault(ctx).AddAccessSQL(baseSql, "co", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            baseSql = VAS_ContractSqlCompat.AddAccessSQL(ctx, baseSql, "co");
 
             string listSql = baseSql + @"
                 ORDER BY ( DAYSBETWEEN(co.EndDate, CURRENT_DATE) - co.CancelBeforeDays ) ASC
@@ -322,7 +325,7 @@ namespace VAS.Controllers
                 parameters.Add(new SqlParameter("@Off", offset));
                 parameters.Add(new SqlParameter("@Lim", DrillPageSize));
 
-                dr = DB.ExecuteReader(listSql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(listSql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     string renewalTypeCode = Util.GetValueOfString(dr["Renewal_Type_Code"]);
@@ -358,7 +361,7 @@ namespace VAS.Controllers
                 List<SqlParameter> countParameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 countParameters.Add(new SqlParameter("@BaseCurrency_ID", baseCurrencyId));
 
-                countReader = DB.ExecuteReader(countSql, countParameters.ToArray());
+                countReader = VAS_ContractSqlCompat.ExecuteReader(countSql, countParameters.ToArray());
                 if (countReader != null && countReader.Read())
                 {
                     result.Total = Util.GetValueOfInt(countReader["Total_Count"]);
@@ -398,7 +401,7 @@ namespace VAS.Controllers
                 List<SqlParameter> parameters = new List<SqlParameter>(BuildPredicateParameters(ctx));
                 parameters.Add(new SqlParameter("@MaxIds", MaxZoomIds));
 
-                dr = DB.ExecuteReader(sql, parameters.ToArray());
+                dr = VAS_ContractSqlCompat.ExecuteReader(sql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     ids.Add(Util.GetValueOfInt(dr["Contract_Id"]));
@@ -437,7 +440,7 @@ namespace VAS.Controllers
             if (columnId > 0)
             {
                 string sql = @"
-                    SELECT rl.Value AS Code, COALESCE(rlt.Name, rl.Name, rl.Value) AS Label
+                    SELECT rl.Value AS Code, COALESCE(rlt.Name, rl.Name, " + VAS_ContractSqlCompat.AsNationalText("rl.Value") + @") AS Label
                       FROM AD_Ref_List rl
                       JOIN AD_Column col ON ( col.AD_Reference_Value_ID = rl.AD_Reference_ID )
                       LEFT JOIN AD_Ref_List_Trl rlt ON ( rlt.AD_Ref_List_ID = rl.AD_Ref_List_ID AND rlt.AD_Language = @AD_Language )
@@ -447,7 +450,7 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new[]
+                    dr = VAS_ContractSqlCompat.ExecuteReader(sql, new[]
                     {
                         new SqlParameter("@AD_Column_ID", columnId),
                         new SqlParameter("@AD_Language", SqlDbType.NVarChar) { Value = language }
@@ -480,7 +483,7 @@ namespace VAS.Controllers
             int cached;
             if (ColumnIdCache.TryGetValue(cacheKey, out cached)) { return cached; }
 
-            int columnId = Util.GetValueOfInt(DB.ExecuteScalar(
+            int columnId = Util.GetValueOfInt(VAS_ContractSqlCompat.ExecuteScalar(
                 "SELECT AD_Column_ID FROM AD_Column WHERE ColumnName = @Col AND AD_Table_ID = (SELECT AD_Table_ID FROM AD_Table WHERE TableName = @Tbl)",
                 new[]
                 {

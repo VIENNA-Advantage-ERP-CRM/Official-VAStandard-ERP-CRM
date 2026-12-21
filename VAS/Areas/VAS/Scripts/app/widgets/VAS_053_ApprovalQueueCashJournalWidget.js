@@ -106,6 +106,15 @@
             }
 
             var numericValue = safeNumber(item && item.amount);
+
+            /* Full amount (row hover): browser culture places sign and currency via VAS.formatAmountByBrowser. */
+            var iso = item && item.currencyISO;
+            if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(numericValue, iso, precision, { symbol: currency });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+
             var amount = Math.abs(numericValue).toLocaleString(window.navigator.language, {
                 minimumFractionDigits: precision,
                 maximumFractionDigits: precision
@@ -129,6 +138,37 @@
                 maximumFractionDigits: precision
             });
             var decimalMatch = amount.match(/([.,]\d+)$/);
+
+            /* Row amount: browser culture places minus and currency (VAS.formatAmountByBrowser); the text
+               before / after the number keeps the prefix style, the number keeps its main + decimal spans. */
+            var iso = item && item.currencyISO;
+            if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    var fullText = VAS.formatAmountByBrowser(numericValue, iso, precision, { symbol: currency });
+                    var numberAt = fullText.indexOf(amount);
+                    if (numberAt >= 0) {
+                        var beforeText = fullText.substring(0, numberAt);
+                        var afterText = fullText.substring(numberAt + amount.length);
+                        $target.empty();
+                        if (beforeText) {
+                            $target.append($('<span>', { 'class': 'VAS-cash-amount-prefix', 'text': beforeText }));
+                        }
+                        $target
+                            .append($('<span>', {
+                                'class': 'VAS-cash-amount-main',
+                                'text': decimalMatch ? amount.substring(0, amount.length - decimalMatch[1].length) : amount
+                            }))
+                            .append($('<span>', {
+                                'class': 'VAS-cash-amount-decimal',
+                                'text': decimalMatch ? decimalMatch[1] : ''
+                            }));
+                        if (afterText) {
+                            $target.append($('<span>', { 'class': 'VAS-cash-amount-prefix', 'text': afterText }));
+                        }
+                        return;
+                    }
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
 
             $target.empty()
                 .append($('<span>', {
@@ -244,6 +284,7 @@
 
             var $card = $('<section>', {
                 'class': 'VAS_053_approval-card',
+                'data-msgkey': 'VAS_053_ApprovalQueue',
                 'aria-label': lbl('VAS_053_ApprovalQueue', 'Approval Queue')
             });
 
@@ -278,6 +319,7 @@
             var $title = $('<span>', {
                 'class': 'VAS_053_approval-title',
                 'id': 'VAS_053_approval-title-' + widgetId,
+                'data-msgkey': 'VAS_053_ApprovalQueue',
                 'text': lbl('VAS_053_ApprovalQueue', 'Approval Queue')
             });
 
@@ -286,6 +328,7 @@
             var $subtitle = $('<span>', {
                 'class': 'VAS_053_approval-subtitle',
                 'id': 'VAS_053_approval-subtitle-' + widgetId,
+                'data-msgkey': 'VAS_053_Subtitle',
                 'text': subtitleText,
                 'title': subtitleText
             });
@@ -295,6 +338,7 @@
             var $meta = $('<span>', {
                 'class': 'VAS_053_approval-meta',
                 'id': 'VAS_053_approval-meta-' + widgetId,
+                'data-msgkey': 'VAS_053_Pending',
                 'text': '0 ' + lbl('VAS_053_Pending', 'Pending')
             });
 
@@ -307,9 +351,9 @@
 
             var $pager = $(
                 '<div class="VAS_053_approval-pager">' +
-                '<button type="button" class="VAS_053_approval-page-btn" id="VAS_053_approval-prev-' + widgetId + '" aria-label="' + lbl('VAS_053_Previous', 'Previous') + '">&lsaquo;</button>' +
+                '<button type="button" class="VAS_053_approval-page-btn" id="VAS_053_approval-prev-' + widgetId + '" data-msgkey="VAS_053_Previous" aria-label="' + lbl('VAS_053_Previous', 'Previous') + '">&lsaquo;</button>' +
                 '<span class="VAS_053_approval-page-text" id="VAS_053_approval-page-text-' + widgetId + '"></span>' +
-                '<button type="button" class="VAS_053_approval-page-btn" id="VAS_053_approval-next-' + widgetId + '" aria-label="' + lbl('VAS_053_Next', 'Next') + '">&rsaquo;</button>' +
+                '<button type="button" class="VAS_053_approval-page-btn" id="VAS_053_approval-next-' + widgetId + '" data-msgkey="VAS_053_Next" aria-label="' + lbl('VAS_053_Next', 'Next') + '">&rsaquo;</button>' +
                 '</div>'
             );
 
@@ -375,7 +419,7 @@
             $footer.toggle(totalPages > 1);
 
             if ($pageText) {
-                $pageText.text(totalPages > 1 ? pageNo + ' ' + lbl('VAS_053_Of', 'of') + ' ' + totalPages : '');
+                $pageText.text(totalPages > 1 ? pageNo + ' ' + lbl('VAS_053_Of', 'of') + ' ' + totalPages : '').attr('data-msgkey', totalPages > 1 ? 'VAS_053_Of' : null);
             }
 
             if ($prev) {
@@ -425,7 +469,7 @@
             resizeObserver.observe($list[0]);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -433,7 +477,7 @@
             var widgetId = $self.AD_UserHomeWidgetID;
             totalPages = 0;
             updatePager();
-            $root.find('#VAS_053_approval-state-' + widgetId).text(message || '').addClass('is-visible');
+            $root.find('#VAS_053_approval-state-' + widgetId).text(message || '').attr('data-msgkey', msgKey || null).addClass('is-visible');
             $root.find('#VAS_053_approval-list-' + widgetId).empty();
         }
 
@@ -451,18 +495,18 @@
             if (pageNo < 1) { pageNo = 1; }
             if (totalPages > 0 && pageNo > totalPages) { pageNo = totalPages; }
 
-            $root.find('#VAS_053_approval-state-' + widgetId).removeClass('is-visible').text('');
+            $root.find('#VAS_053_approval-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
             var title = data.title || lbl('VAS_053_ApprovalQueue', 'Approval Queue');
             var metaText = safeNumber(data.pendingCount).toLocaleString(window.navigator.language) + ' ' + (data.pendingText || lbl('VAS_053_Pending', 'Pending'));
-            $root.find('#VAS_053_approval-title-' + widgetId).text(title).attr('title', title);
-            $root.find('#VAS_053_approval-meta-' + widgetId).text(metaText).attr('title', metaText);
-            $root.find('#VAS_053_approval-view-all-' + widgetId).text(data.viewAllText || lbl('VAS_053_ViewAll', 'View all ->'));
+            $root.find('#VAS_053_approval-title-' + widgetId).text(title).attr('title', title).attr('data-msgkey', data.title ? null : 'VAS_053_ApprovalQueue');
+            $root.find('#VAS_053_approval-meta-' + widgetId).text(metaText).attr('title', metaText).attr('data-msgkey', data.pendingText ? null : 'VAS_053_Pending');
+            $root.find('#VAS_053_approval-view-all-' + widgetId).text(data.viewAllText || lbl('VAS_053_ViewAll', 'View all ->')).attr('data-msgkey', data.viewAllText ? null : 'VAS_053_ViewAll');
             updatePager();
 
             $list.empty();
 
             if (!items.length) {
-                setState(lbl('VAS_053_NoData', 'No in-progress cash journals'));
+                setState(lbl('VAS_053_NoData', 'No in-progress cash journals'), 'VAS_053_NoData');
                 return;
             }
 
@@ -527,6 +571,7 @@
                 var subText = (data.submittedByText || lbl('VAS_053_SubmittedBy', 'Submitted by')) + ' ' + (item.createdByName || '-') + (item.relativeTime ? ' · ' + item.relativeTime : '');
                 var $sub = $('<div>', {
                     'class': 'VAS_053_approval-row-sub',
+                    'data-msgkey': data.submittedByText ? null : 'VAS_053_SubmittedBy',
                     'text': subText,
                     'title': subText
                 });
@@ -594,17 +639,17 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_053_LoadError', 'Unable to load approval queue'));
+                        setState(lbl('VAS_053_LoadError', 'Unable to load approval queue'), 'VAS_053_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_053_SessionExpired') {
-                        setState(lbl('VAS_053_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_053_SessionExpired', 'Session Expired'), 'VAS_053_SessionExpired');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_053_LoadError', 'Unable to load approval queue'));
+                        setState(response.error || lbl('VAS_053_LoadError', 'Unable to load approval queue'), response.error ? null : 'VAS_053_LoadError');
                         return;
                     }
 
@@ -612,7 +657,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_053_LoadError', 'Unable to load approval queue'));
+                        setState(lbl('VAS_053_LoadError', 'Unable to load approval queue'), 'VAS_053_LoadError');
                     }
                 },
                 complete: function () {

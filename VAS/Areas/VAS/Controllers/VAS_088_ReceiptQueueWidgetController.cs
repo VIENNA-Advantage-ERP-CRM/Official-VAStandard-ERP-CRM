@@ -5,8 +5,10 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
+using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
 using VIS.Filters;
@@ -23,7 +25,10 @@ namespace VIS.Controllers
     ///               the primary fetched table (M_InOut) in the header query.
     /// Chronological development:
     ///   &lt;EmpCode&gt;   2026-06-18 Created
+    ///   VAS163      2026-12-07 Performance: read-only session, so the queue no longer waits behind the user's other requests
+    ///   VAS163      2026-12-08 Access-filter failures return the error JSON instead of HTTP 500
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_088_ReceiptQueueWidgetController : Controller
     {
         /// <summary>
@@ -76,7 +81,9 @@ namespace VIS.Controllers
                +03), so the server sends how many hours ago it was created - measured on that same clock -
                and the browser subtracts it from its own now. */
             string createdAgeExpr = DB.IsPostgreSQL()
-                ? "ROUND(CAST(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - InOut.Created)) / 3600 AS NUMERIC), 4)"
+                /* VAS163 2026-12-07: date_part('epoch', ...) instead of EXTRACT(EPOCH FROM ...) - the FROM
+                   inside EXTRACT made MRole.AddAccessSQL's parser run away (OutOfMemoryException on PostgreSQL). */
+                ? "ROUND(CAST(date_part('epoch', (LOCALTIMESTAMP - InOut.Created)) / 3600 AS NUMERIC), 4)"
                 : "ROUND((SYSDATE - InOut.Created) * 24, 4)";
 
             string headerSql = @"
@@ -99,12 +106,22 @@ namespace VIS.Controllers
                   AND COALESCE(InOut.DateReceived, InOut.MovementDate, InOut.Created)>=@Month_From
                   AND COALESCE(InOut.DateReceived, InOut.MovementDate, InOut.Created)<@Month_To";
 
-            headerSql = MRole.GetDefault(ctx).AddAccessSQL(
-                headerSql,
-                "InOut",
-                MRole.SQL_FULLYQUALIFIED,
-                MRole.SQL_RO
-            );
+            // VAS163 2026-12-08: the access filter ran outside the try, so a failure in it (e.g. the old EXTRACT
+            // expression on PostgreSQL) reached IIS as a bare HTTP 500 - it now returns the widget's error JSON.
+            try
+            {
+                headerSql = MRole.GetDefault(ctx).AddAccessSQL(
+                    headerSql,
+                    "InOut",
+                    MRole.SQL_FULLYQUALIFIED,
+                    MRole.SQL_RO
+                );
+            }
+            catch (Exception ex)
+            {
+                VLogger.Get().Severe("VAS_088 GetReceiptQueue access filter: " + ex.Message);
+                return Json(new { error = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
 
             string sql = @"
                 SELECT QueueData.GRN_ID,
@@ -255,12 +272,21 @@ namespace VIS.Controllers
                   AND InOut.M_InOut_ID=@GRN_ID
                   AND InOut.AD_Client_ID=@AD_Client_ID";
 
-            linesSql = MRole.GetDefault(ctx).AddAccessSQL(
-                linesSql,
-                "InOut",
-                MRole.SQL_FULLYQUALIFIED,
-                MRole.SQL_RO
-            );
+            try
+            {
+                linesSql = MRole.GetDefault(ctx).AddAccessSQL(
+                    linesSql,
+                    "InOut",
+                    MRole.SQL_FULLYQUALIFIED,
+                    MRole.SQL_RO
+                );
+            }
+            catch (Exception ex)
+            {
+                // VAS163 2026-12-08: as in GetReceiptQueue - an access-filter failure returns the error JSON, not HTTP 500
+                VLogger.Get().Severe("VAS_088 GetReceiptQueueLines access filter: " + ex.Message);
+                return Json(new { error = ex.Message }, JsonRequestBehavior.AllowGet);
+            }
 
             linesSql += @"
                 ORDER BY InOutLine.Line";

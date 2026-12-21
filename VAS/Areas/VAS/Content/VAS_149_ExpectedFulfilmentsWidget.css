@@ -1,8 +1,7 @@
 /* Expected Fulfilments Widget (VAS_149) - 3x2 document-list widget + Generate
-   Delivery Order modal. Sibling of Due Fulfilments (upcoming date filter).
-   Widget internals in em on the dashboard-width lever; borders/radii/shadows
-   in px. Modal internals in rem (app shell). Lists are paged - never an inner
-   scrollbar. The grid owns the widget's outer size. */
+   Delivery Order modal. Sibling of Due Fulfilments (upcoming date filter). Widget internals in em on the dashboard-width lever;
+   borders/radii/shadows in px. Modal internals in rem (app shell). Lists are
+   paged - never an inner scrollbar. The grid owns the widget's outer size. */
 
 /* ===================== WIDGET (3x2 list) ===================== */
 .vas-exf-root {
@@ -163,7 +162,10 @@
 .vas-exf-mbusy.vas-exf-hidden { display: none; }
 
 .vas-exf-optrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 1.25em; }
-.vas-exf-shiprow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0 1em; }
+/* VAS163 2026-11-30: Sr 90 six shipment fields (Shipper added) */
+.vas-exf-shiprow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 1em; }
+.vas-exf-field.off .vas-exf-flabel { opacity: .55; }
+.vas-exf-f:disabled { opacity: .55; cursor: default; }
 .vas-exf-field { display: flex; flex-direction: column; padding: 0.45em 0.125em 0.35em; }
 .vas-exf-flabel { font-size: .75em; color: #5F7283; margin-bottom: 0.25em; }
 .vas-exf-f {
@@ -180,6 +182,9 @@ select.vas-exf-f {
     text-align: left;
     text-align-last: left;
 }
+/* VAS163 2026-11-30: Sr 86 / Sr 87 space between the text and the border, in the box and in the open list */
+.vas-exf-f { padding-left: .6em; padding-right: .6em; }
+.vas-exf-f option, .vas-exf-loc option { padding: .3em .6em; }
 .vas-exf-f:hover, .vas-exf-f:focus { border-bottom-color: #0083DA; }
 
 .vas-exf-note { display: flex; align-items: center; gap: 0.375em; font-size: .76em; color: #748494; margin: 0.55em 0; }
@@ -222,6 +227,31 @@ select.vas-exf-f {
 .vas-exf-qty:hover, .vas-exf-qty:focus { border-color: #0083DA; }
 .vas-exf-qty:disabled { opacity: .5; }
 .vas-exf-uom { font-size: .72em; color: #748494; }
+
+/* VAS163 2026-11-30: Sr 97 column headings on the same grid as the lines (check | Product + availability |
+   Attribute | Locator | Remaining Quantity | UOM); Sr 96 attribute column (blank for products without one);
+   Sr 88 smaller line text. */
+.vas-exf-lhead,
+.vas-exf-line {
+    display: grid;
+    grid-template-columns: 1.125em minmax(0, 1.7fr) minmax(0, 1.1fr) 10em 7em 5.5em;
+    align-items: center;
+    column-gap: 0.75em;
+}
+/* the grid tracks are in em of the row, so heading and line rows keep the same font size; only the cells scale */
+.vas-exf-lhead { padding: 0.75em calc(0.75em + 1px) 0.3em; color: #5F7283; font-weight: 500; }
+.vas-exf-lhead > span { font-size: .72em; line-height: 1.2; overflow-wrap: anywhere; }
+.vas-exf-lhead > span.r { text-align: right; }
+.vas-exf-lines { gap: 0.4em; }
+.vas-exf-line { padding: 0.4em 0.75em; }
+.vas-exf-lprod { display: flex; align-items: center; gap: .5em; min-width: 0; }
+.vas-exf-lname { flex: 0 1 auto; font-size: .82em; font-weight: 600; }
+.vas-exf-lattr { min-width: 0; font-size: .76em; color: #5F7283; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vas-exf-badge { font-size: .68em; }
+.vas-exf-badge.none { display: none; }
+.vas-exf-loc { max-width: none; width: 100%; font-size: .76em; }
+.vas-exf-qty { width: 100%; font-size: .82em; }
+.vas-exf-uom { font-size: .74em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .vas-exf-linepager { display: flex; align-items: center; justify-content: space-between; gap: .5em; margin: 0.625em 0 0.375em; min-height: 1.5em; }
 .vas-exf-linepager .vas-exf-pager { gap: 0.5em; }

@@ -107,16 +107,27 @@
             return isNaN(stdPrecision) || stdPrecision < 0 ? 2 : stdPrecision;
         }
 
-        function formatCurrencyAmount(value, currencySymbol, currencyISO, precision) {
+        /* Exact amount; the shared browser-culture formatter places the sign and the
+           currency sign like the compact KPI value. positiveSign ("+") marks amounts
+           above zero. Falls back to sign + currency + number. */
+        function formatCurrencyAmount(value, currencySymbol, currencyISO, precision, positiveSign) {
             var numericValue = Number(value || 0);
             var stdPrecision = getPrecision(precision);
             var currencyLabel = getCurrencyLabel(currencySymbol, currencyISO);
+
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(numericValue, currencyISO, stdPrecision,
+                        { symbol: currencyLabel, positiveSign: positiveSign || '' });
+                }
+                catch (e) { if (window.console) { console.log(e); } }
+            }
 
             var amount = Math.abs(numericValue).toLocaleString(window.navigator.language, {
                 minimumFractionDigits: stdPrecision,
                 maximumFractionDigits: stdPrecision
             });
-            var sign = numericValue < 0 ? '-' : '';
+            var sign = numericValue < 0 ? '-' : (numericValue > 0 && positiveSign ? positiveSign : '');
 
             return currencyLabel ? sign + currencyLabel + amount : sign + amount;
         }
@@ -143,41 +154,31 @@
             return isNaN(numberValue) ? 0 : numberValue;
         }
 
-        function formatAmount(value, precision) {
-            return safeNumber(value).toLocaleString(window.navigator.language, {
-                minimumFractionDigits: getPrecision(precision),
-                maximumFractionDigits: getPrecision(precision)
-            });
-        }
-
         function formatSignedAmount(value, currencySymbol, currencyISO, precision, showPositiveSign) {
-            var numberValue = safeNumber(value);
-            var sign = '';
-
-            if (numberValue < 0) {
-                sign = '-';
-            } else if (numberValue > 0 && showPositiveSign === true) {
-                sign = '+';
-            }
-
-            return sign + formatCurrencyAmount(Math.abs(numberValue), currencySymbol, currencyISO, precision);
+            return formatCurrencyAmount(safeNumber(value), currencySymbol, currencyISO, precision,
+                showPositiveSign === true ? '+' : '');
         }
 
         /*
-         * KPI hero value — compact, locale-aware magnitude via
-         * VIS.Util.formatCompactAmount (K/L/Cr or M/B tiers by base currency).
-         * The formatter returns a non-negative magnitude, so we compose the
-         * final string ourselves: sign, then currency, then magnitude — a
-         * negative renders as e.g. -$200.56 (leading minus, before the symbol).
+         * KPI hero value — compact amount (K/L/Cr or M/B tiers by base currency)
+         * composed by VAS.formatAmountByBrowser ("+" for positives when
+         * showPositiveSign); the browser culture places the sign and the currency.
+         * Falls back to sign + currency + magnitude.
          */
         function renderSignedAmount($target, value, currencySymbol, currencyISO, precision, showPositiveSign) {
             var numericValue = safeNumber(value);
+            var currency = getCurrencyLabel(currencySymbol, currencyISO);
+
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                $target.text(VAS.formatAmountByBrowser(numericValue, currencyISO, getPrecision(precision),
+                    { compact: true, symbol: currency, positiveSign: showPositiveSign === true ? '+' : '' }));
+                return;
+            }
+
             var sign = numericValue < 0
                 ? '-'
                 : (numericValue > 0 && showPositiveSign === true ? '+' : '');
-            var currency = getCurrencyLabel(currencySymbol, currencyISO);
             var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
-
             $target.text(sign + currency + magnitude);
         }
 
@@ -193,6 +194,12 @@
             }
 
             return lbl('VAS_050_NoCashLeft', 'no cash left');
+        }
+
+        /* data-msgkey: key behind getStatusText(balance). */
+        function getStatusKey(balance) {
+            var numberValue = safeNumber(balance);
+            return numberValue < 0 ? 'VAS_050_ShortOfFloat' : numberValue > 0 ? 'VAS_050_CashOnHand' : 'VAS_050_NoCashLeft';
         }
 
         function getStateClass(value, prefix) {
@@ -229,9 +236,9 @@
             }
         }
 
-        function renderDialogMessage(message) {
+        function renderDialogMessage(message, msgKey) {
             if ($dialogTbody) {
-                $dialogTbody.html('<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7">' + escapeHtml(message) + '</td></tr>');
+                $dialogTbody.html('<tr><td class="VAS-047-cash-in-dialog-empty" colspan="7"' + (msgKey ? ' data-msgkey="' + escapeHtml(msgKey) + '"' : '') + '>' + escapeHtml(message) + '</td></tr>');
             }
         }
 
@@ -247,7 +254,7 @@
             $dialogTbody.empty();
 
             if (!rows || !rows.length) {
-                renderDialogMessage(lbl('VAS_050_NoData', 'No Data Found'));
+                renderDialogMessage(lbl('VAS_050_NoData', 'No Data Found'), 'VAS_050_NoData');
                 return;
             }
 
@@ -256,11 +263,8 @@
                 var cashDate = row.statementDate || '-';
                 var cashType = row.cashTypeName || row.cashTypeValue || '-';
                 var charge = row.chargeName || '-';
-                var numericAmount = safeNumber(row.amount);
-                var amountSign = numericAmount < 0 ? '-' : '';
-                var currencyLabel = getCurrencyLabel(row.currencySymbol, row.currencyISO);
-                var amountText = formatAmount(Math.abs(numericAmount), row.stdPrecision);
-                var amountWithCurrency = amountSign + currencyLabel + amountText;
+                var amountWithCurrency = formatCurrencyAmount(safeNumber(row.amount),
+                    row.currencySymbol, row.currencyISO, row.stdPrecision);
                 var status = row.docStatusName || row.docStatusValue || '-';
                 var description = row.description || '-';
 
@@ -282,14 +286,16 @@
             var from = totalRecords ? ((pageNo - 1) * pageSize) + 1 : 0;
             var to = Math.min(pageNo * pageSize, totalRecords);
 
+            var journalKey = totalRecords === 1 ? 'VAS_050_Journal' : 'VAS_050_Journals';
             if ($pagerHelper) {
                 $pagerHelper.text(totalRecords ?
                     lbl('VAS_050_Showing', 'Showing') + ' ' + from + '\u2013' + to + ' ' +
                     lbl('VAS_050_Of', 'of') + ' ' + totalRecords + ' ' +
-                    lbl(totalRecords === 1 ? 'VAS_050_Journal' : 'VAS_050_Journals', totalRecords === 1 ? 'journal' : 'journals') : '');
+                    lbl(totalRecords === 1 ? 'VAS_050_Journal' : 'VAS_050_Journals', totalRecords === 1 ? 'journal' : 'journals') : '')
+                    .attr('data-msgkey', totalRecords ? 'VAS_050_Showing, VAS_050_Of, ' + journalKey : null);
             }
             if ($pagerText) {
-                $pagerText.text(totalPages ? pageNo + ' ' + lbl('VAS_050_Of', 'of') + ' ' + totalPages : '');
+                $pagerText.text(totalPages ? pageNo + ' ' + lbl('VAS_050_Of', 'of') + ' ' + totalPages : '').attr('data-msgkey', totalPages ? 'VAS_050_Of' : null);
             }
             if ($pagerPrev) { $pagerPrev.prop('disabled', rowsLoading || pageNo <= 1); }
             if ($pagerNext) { $pagerNext.prop('disabled', rowsLoading || totalPages <= 1 || pageNo >= totalPages); }
@@ -297,7 +303,7 @@
 
         function loadDialogRows() {
             if (!$dialogTbody || rowsLoading || selectedCashBookId <= 0) {
-                if (selectedCashBookId <= 0) { renderDialogMessage(lbl('VAS_050_NoData', 'No Data Found')); }
+                if (selectedCashBookId <= 0) { renderDialogMessage(lbl('VAS_050_NoData', 'No Data Found'), 'VAS_050_NoData'); }
                 return;
             }
 
@@ -314,7 +320,9 @@
                     if (!response || response.success === false || response.error) {
                         renderDialogMessage(response && response.error === 'VAS_050_SessionExpired' ?
                             lbl('VAS_050_SessionExpired', 'Session Expired') :
-                            (response && response.error) || lbl('VAS_050_LoadError', 'Could not load data'));
+                            (response && response.error) || lbl('VAS_050_LoadError', 'Could not load data'),
+                            response && response.error === 'VAS_050_SessionExpired' ? 'VAS_050_SessionExpired' :
+                            ((response && response.error) ? null : 'VAS_050_LoadError'));
                         return;
                     }
                     pageNo = Number(response.pageNo || pageNo);
@@ -322,7 +330,7 @@
                     totalRecords = Number(response.totalRecords || 0);
                     renderDialogRows(response.rows || []);
                 },
-                error: function () { renderDialogMessage(lbl('VAS_050_LoadError', 'Could not load data')); },
+                error: function () { renderDialogMessage(lbl('VAS_050_LoadError', 'Could not load data'), 'VAS_050_LoadError'); },
                 complete: function () {
                     rowsLoading = false;
                     rowsRequest = null;
@@ -423,7 +431,7 @@
             var heading = function (key, fallback, cssClass) {
                 var text = escapeHtml(lbl(key, fallback));
                 var align = cssClass.indexOf('-amount') >= 0 ? 'right' : 'left';
-                return '<th class="' + cssClass + '" title="' + text + '" style="text-align:' + align + '">' + text + '</th>';
+                return '<th class="' + cssClass + '" data-msgkey="' + escapeHtml(key) + '" title="' + text + '" style="text-align:' + align + '">' + text + '</th>';
             };
 
             $dialog = $(
@@ -431,9 +439,9 @@
                 '<div class="VAS-047-cash-in-dialog-scrim"></div><div class="VAS-047-cash-in-dialog-card">' +
                 '<div class="VAS-047-cash-in-dialog-header"><div class="VAS-047-cash-in-dialog-icon" aria-hidden="true">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M8 15h3"/></svg></div>' +
-                '<div class="VAS-047-cash-in-dialog-title-group"><div class="VAS-047-cash-in-dialog-title" id="' + titleId + '">' + escapeHtml(lbl('VAS_050_DialogTitle', 'Cash Book Balance History')) + '</div>' +
-                '<div class="VAS-047-cash-in-dialog-subtitle">' + escapeHtml(lbl('VAS_050_DialogSubtitle', 'Journals for the selected cash book of last 15 days')) + '</div></div>' +
-                '<button type="button" class="VAS-047-cash-in-dialog-close" aria-label="' + escapeHtml(lbl('VAS_050_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>' +
+                '<div class="VAS-047-cash-in-dialog-title-group"><div class="VAS-047-cash-in-dialog-title" id="' + titleId + '" data-msgkey="VAS_050_DialogTitle">' + escapeHtml(lbl('VAS_050_DialogTitle', 'Cash Book Balance History')) + '</div>' +
+                '<div class="VAS-047-cash-in-dialog-subtitle" data-msgkey="VAS_050_DialogSubtitle">' + escapeHtml(lbl('VAS_050_DialogSubtitle', 'Journals for the selected cash book of last 15 days')) + '</div></div>' +
+                '<button type="button" class="VAS-047-cash-in-dialog-close" data-msgkey="VAS_050_Close" aria-label="' + escapeHtml(lbl('VAS_050_Close', 'Close')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>' +
                 '<div class="VAS-047-cash-in-dialog-body"><div class="VAS-047-cash-in-dialog-busy"><div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div></div>' +
                 '<table class="VAS-047-cash-in-dialog-table VAS-050-current-cash-table"><thead><tr>' +
                 heading('VAS_050_DocumentNo', 'Document No.', 'VAS-050-current-cash-th-document') +
@@ -445,8 +453,8 @@
                 heading('VAS_050_Description', 'Description', 'VAS-050-current-cash-th-description') +
                 '</tr></thead><tbody class="VAS-047-cash-in-dialog-tbody"></tbody></table></div>' +
                 '<div class="VAS-047-cash-in-dialog-footer"><span class="VAS-047-cash-in-pager-helper"></span><div class="VAS-047-cash-in-dialog-actions">' +
-                '<div class="VAS-047-cash-in-pager"><button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" aria-label="' + escapeHtml(lbl('VAS_050_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>' +
-                '<span class="VAS-047-cash-in-pager-text"></span><button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" aria-label="' + escapeHtml(lbl('VAS_050_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button></div>' +
+                '<div class="VAS-047-cash-in-pager"><button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-prev" data-msgkey="VAS_050_Previous" aria-label="' + escapeHtml(lbl('VAS_050_Previous', 'Previous')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>' +
+                '<span class="VAS-047-cash-in-pager-text"></span><button type="button" class="VAS-047-cash-in-pager-btn VAS-047-cash-in-pager-next" data-msgkey="VAS_050_Next" aria-label="' + escapeHtml(lbl('VAS_050_Next', 'Next')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button></div>' +
                 '</div></div></div></div>'
             );
 
@@ -481,6 +489,7 @@
                 'class': 'VAS_current-cash-cash-journal-card',
                 'role': 'button',
                 'tabindex': '0',
+                'data-msgkey': 'VAS_050_DialogTitle',
                 'aria-label': lbl('VAS_050_DialogTitle', 'Cash Book Balance History')
             });
 
@@ -497,6 +506,7 @@
             var $title = $('<span>', {
                 'class': 'VAS_current-cash-cash-journal-label',
                 'id': 'VAS_050_current-cash-title-' + widgetId,
+                'data-msgkey': 'VAS_050_WidgetTitle',
                 'text': lbl('VAS_050_WidgetTitle', 'Cash on hand')
             });
 
@@ -507,6 +517,7 @@
             var $select = $('<select>', {
                 'class': 'VAS_current-cash-cash-journal-select',
                 'id': 'VAS_050_current-cash-cashbook-' + widgetId,
+                'data-msgkey': 'VAS_050_Drawer',
                 'aria-label': lbl('VAS_050_Drawer', 'Drawer')
             });
 
@@ -538,6 +549,7 @@
             var $description = $('<span>', {
                 'class': 'VAS_current-cash-cash-journal-description',
                 'id': 'VAS_050_current-cash-description-' + widgetId,
+                'data-msgkey': getStatusKey(0),
                 'text': getStatusText(0)
             });
 
@@ -598,6 +610,7 @@
             if (!cashBooks || !cashBooks.length) {
                 $('<option>', {
                     value: '0',
+                    'data-msgkey': 'VAS_050_Drawer',
                     text: lbl('VAS_050_Drawer', 'Drawer')
                 }).appendTo($select);
                 return;
@@ -606,6 +619,7 @@
             $.each(cashBooks, function (index, cashBook) {
                 $('<option>', {
                     value: cashBook.cCashBookId || cashBook.C_CashBook_ID || 0,
+                    'data-msgkey': cashBook.name ? null : 'VAS_050_Drawer',
                     text: cashBook.name || lbl('VAS_050_Drawer', 'Drawer')
                 }).appendTo($select);
             });
@@ -615,7 +629,7 @@
             }
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -624,6 +638,7 @@
 
             $root.find('#VAS_050_current-cash-state-' + widgetId)
                 .text(message || '')
+                .attr('data-msgkey', msgKey || null)
                 .addClass('is-visible');
 
             $root.find('#VAS_050_current-cash-value-' + widgetId)
@@ -643,7 +658,8 @@
 
             $root.find('#VAS_050_current-cash-description-' + widgetId)
                 .text('')
-                .attr('title', '');
+                .attr('title', '')
+                .attr('data-msgkey', null);
 
             $root.find('.VAS_current-cash-cash-journal-footer').hide();
         }
@@ -665,7 +681,7 @@
 
             renderCashBookOptions(data.cashBooks || []);
 
-            $root.find('#VAS_050_current-cash-state-' + widgetId).removeClass('is-visible').text('');
+            $root.find('#VAS_050_current-cash-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
 
             $root.find('#VAS_050_current-cash-value-' + widgetId)
                 .removeClass('VAS_current-cash-cash-journal-value-positive VAS_current-cash-cash-journal-value-negative VAS_current-cash-cash-journal-value-neutral')
@@ -687,7 +703,8 @@
             var description = data.description || getStatusText(balance);
             $root.find('#VAS_050_current-cash-description-' + widgetId)
                 .text(description)
-                .attr('title', description);
+                .attr('title', description)
+                .attr('data-msgkey', data.description ? null : getStatusKey(balance));
         }
 
         function loadData() {
@@ -715,23 +732,23 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_050_LoadError', 'Unable to load current cash'));
+                        setState(lbl('VAS_050_LoadError', 'Unable to load current cash'), 'VAS_050_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_050_SessionExpired') {
-                        setState(lbl('VAS_050_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_050_SessionExpired', 'Session Expired'), 'VAS_050_SessionExpired');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_050_LoadError', 'Unable to load current cash'));
+                        setState(response.error || lbl('VAS_050_LoadError', 'Unable to load current cash'), response.error ? null : 'VAS_050_LoadError');
                         return;
                     }
 
                     if (response.hasData === false) {
                         renderCashBookOptions(response.cashBooks || []);
-                        setState(lbl('VAS_050_NoData', 'No Data Found'));
+                        setState(lbl('VAS_050_NoData', 'No Data Found'), 'VAS_050_NoData');
                         return;
                     }
 
@@ -739,7 +756,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_050_LoadError', 'Unable to load current cash'));
+                        setState(lbl('VAS_050_LoadError', 'Unable to load current cash'), 'VAS_050_LoadError');
                     }
                 },
                 complete: function () {

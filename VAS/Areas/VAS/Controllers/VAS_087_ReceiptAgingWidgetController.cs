@@ -1,10 +1,12 @@
 using Newtonsoft.Json;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
@@ -23,9 +25,17 @@ namespace VIS.Controllers
     ///   &lt;EmpCode&gt;   2026-06-20 Created
     ///   VAI154      2026-07-06 Review #18: show only DR/IP receipts (was CO +
     ///                          no completed put-away confirmation)
+    ///   VAS163      2026-12-07 Performance: read-only session (no session lock), table check cached per process
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_087_ReceiptAgingWidgetController : Controller
     {
+        /* VAS163 2026-12-07: the physical-table check (information_schema on PostgreSQL) is cached
+           per process - a table that exists is kept, a missing one is re-checked after SchemaMissRecheck. */
+        private static readonly ConcurrentDictionary<string, KeyValuePair<bool, DateTime>> TableCache =
+            new ConcurrentDictionary<string, KeyValuePair<bool, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan SchemaMissRecheck = TimeSpan.FromMinutes(10);
+
         /// <summary>
         /// Renders a string literal compatible with the active database: Oracle uses
         /// the national-character N'...' prefix, PostgreSQL a plain quoted literal
@@ -39,17 +49,18 @@ namespace VIS.Controllers
         }
 
         /// <summary>
-        /// Hours between a timestamp column and the database clock. Created is stamped by the
-        /// database, so both ends share one clock and the result does not depend on the browser's
-        /// or the web server's time zone.
+        /// VAS163 2026-11-13: row 557 - age of a receipt in whole days from its MovementDate
+        /// (date-only) to the database server's current date, returned as hours (days * 24) so the
+        /// existing Age_Hours contract is kept. Created is no longer used: receipt 1000001 was created
+        /// on Jun 04 but has Movement Date Jul 09, and the widget showed 161d instead of ~127d.
         /// </summary>
-        /// <param name="column">Qualified timestamp column.</param>
-        /// <returns>A dialect-appropriate numeric hours expression.</returns>
-        private static string AgeHoursSql(string column)
+        /// <param name="column">Qualified date column (MovementDate).</param>
+        /// <returns>A dialect-appropriate numeric hours expression (multiple of 24).</returns>
+        private static string AgeDaysAsHoursSql(string column)
         {
             return DB.IsPostgreSQL()
-                ? "ROUND(CAST(EXTRACT(EPOCH FROM (LOCALTIMESTAMP - " + column + ")) / 3600 AS NUMERIC), 4)"
-                : "ROUND((SYSDATE - " + column + ") * 24, 4)";
+                ? "((CURRENT_DATE - CAST(" + column + " AS DATE)) * 24)"
+                : "((TRUNC(SYSDATE) - TRUNC(" + column + ")) * 24)";
         }
 
         /// <summary>
@@ -86,7 +97,7 @@ namespace VIS.Controllers
                        InOut.MovementDate AS Received_On,
                        InOut.DocStatus AS Doc_Status,
                        Warehouse.Name AS Warehouse_Name,
-                       " + AgeHoursSql("InOut.Created") + @" AS Age_Hours
+                       " + AgeDaysAsHoursSql("InOut.MovementDate") + @" AS Age_Hours
                 FROM M_InOut InOut
                 INNER JOIN C_BPartner BPartner ON (BPartner.C_BPartner_ID=InOut.C_BPartner_ID AND BPartner.IsActive='Y')
                 LEFT OUTER JOIN M_Warehouse Warehouse ON (Warehouse.M_Warehouse_ID=InOut.M_Warehouse_ID AND Warehouse.IsActive='Y')
@@ -108,8 +119,8 @@ namespace VIS.Controllers
                - quantity is the received quantity in the unit the lines were entered in (QtyEntered, e.g.
                  2,000 ml); MovementQty is the product UOM. A total is only meaningful when every line shares
                  one UOM, so Uom is NULL for a mixed receipt and the row then shows no total;
-               - time on dock is Age_Hours (database clock minus Created). MovementDate is date-only, so
-                 hours measured from it were wrong; rows are ordered oldest first by that age. */
+               - time on dock is Age_Hours = whole days from MovementDate to the database server date,
+                 times 24 (VAS163 2026-11-13: row 557); rows are ordered oldest first by that age. */
             string sql = @"
                 SELECT AgingData.Receipt_Id,
                        AgingData.GRN_No,
@@ -371,6 +382,12 @@ namespace VIS.Controllers
 
         private bool HasTable(string tableName)
         {
+            KeyValuePair<bool, DateTime> cached;
+            if (TableCache.TryGetValue(tableName, out cached) && (cached.Key || DateTime.UtcNow - cached.Value < SchemaMissRecheck))
+            {
+                return cached.Key;
+            }
+
             string sql;
             if (DB.IsPostgreSQL())
             {
@@ -391,7 +408,9 @@ namespace VIS.Controllers
 
             try
             {
-                return Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                bool exists = Util.GetValueOfInt(DB.ExecuteScalar(sql, parameters, null)) > 0;
+                TableCache[tableName] = new KeyValuePair<bool, DateTime>(exists, DateTime.UtcNow);
+                return exists;
             }
             catch
             {

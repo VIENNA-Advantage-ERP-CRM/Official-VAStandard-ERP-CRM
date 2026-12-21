@@ -52,6 +52,7 @@
  * 23  | On hold                            | VAS_139_StatusHD
  * 24  | likely close                       | VAS_139_LikelyClose
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -150,7 +151,7 @@
                 'VAS_139_Tier',
                 'VAS_139_Segment',
                 'VAS_139_Owner',
-                'VAS_139_ARR',
+                'VAS_139_LifetimeValue',
                 'VAS_139_OpenTicketsFact',
                 'VAS_139_Projects',
                 'VAS_139_Onboarding',
@@ -172,9 +173,17 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
 
         function escapeHtml(value) {
@@ -247,15 +256,26 @@
         }
 
         // Compact money against the base (accounting-schema) currency the endpoint
-        // reported. VIS.Util.formatCompactAmount supplies the scaled magnitude at the
+        // reported. VIS.Util.BrowserCultureFormatter.formatCompactAmount supplies the scaled magnitude at the
         // system-configured precision; the sign is composed before the symbol here.
         function formatMoney(value, cur) {
             var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
             var sign = n < 0 ? '-' : '';
             var iso = (cur && cur.iso) || '';
             var aff = currencyAffix(iso, cur && cur.symbol);
-            var compact = VIS.Util.formatCompactAmount(n, iso, precisionOf(cur));
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, iso, precisionOf(cur));
             return sign + (aff.before ? aff.symbol + aff.space + compact : compact + aff.space + aff.symbol);
+        }
+        // 2026-11-18: hover tooltip - the FULL amount (browser culture, currency precision)
+        // behind a compact amount. fullTitleAttr() gives a ' title="..."' fragment (or '').
+        function fullTitleAttr(value, cur) {
+            if (!(window.VIS && VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatFullAmount === 'function')) { return ''; }
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var full = VIS.Util.BrowserCultureFormatter.formatFullAmount(n, (cur && cur.iso) || '', precisionOf(cur));
+            return full ? ' title="' + escapeHtml(full) + '"' : '';
+        }
+        function moneyHtml(value, cur) {
+            return '<span' + fullTitleAttr(value, cur) + '>' + escapeHtml(formatMoney(value, cur)) + '</span>';
         }
 
         function formatDate(iso) {
@@ -279,6 +299,17 @@
             if (code === '15') { return label('VAS_139_Stage15', 'Negotiation'); }
             if (!code) { return label('VAS_139_StageNone', 'Unassigned'); }
             return code;
+        }
+
+        // Message key behind statusLabel(); a code shown as received has none.
+        function statusKey(code) {
+            if (code === '10') { return 'VAS_139_Stage10'; }
+            if (code === '11') { return 'VAS_139_Stage11'; }
+            if (code === '12') { return 'VAS_139_Stage12'; }
+            if (code === '13') { return 'VAS_139_Stage13'; }
+            if (code === '15') { return 'VAS_139_Stage15'; }
+            if (!code) { return 'VAS_139_StageNone'; }
+            return '';
         }
 
         function icon(name) {
@@ -328,7 +359,7 @@
 
         function loadRows() {
             var seq = ++rowsSeq;
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_139_HighValuePipelineWidget/GetRows',
                 type: 'GET', cache: false,
@@ -341,25 +372,28 @@
                     widgetCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     var clients = listTotal;
                     var clientWord = clients === 1 ? label('VAS_139_Client', 'client') : label('VAS_139_Clients', 'clients');
-                    $sub.text(formatCount(clients) + ' ' + clientWord + ' · ' + formatMoney(data.totalPipeline, widgetCurrency) + ' ' + label('VAS_139_Open', 'open'));
+                    var clientKey = clients === 1 ? 'VAS_139_Client' : 'VAS_139_Clients';
+                    $sub.html(escapeHtml(formatCount(clients) + ' ' + clientWord + ' · ') + moneyHtml(data.totalPipeline, widgetCurrency) + escapeHtml(' ' + label('VAS_139_Open', 'open')))
+                        .attr('data-msgkey', clientKey + ', VAS_139_Open');
                     renderRows(data.items || []);
                 },
                 error: function () { if (seq === rowsSeq) { renderErrorState(); } }
             });
         }
 
-        function renderState(message) {
-            $body.html('<div class="vas139-state">' + escapeHtml(message) + '</div>');
+        function renderState(message, msgKey) {
+            $body.html('<div class="vas139-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>');
         }
 
         function renderErrorState() {
-            $body.html('<div class="vas139-state">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) +
-                ' <button type="button" class="vas139-retry">' + escapeHtml(label('VAS_139_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas139-state" data-msgkey="VAS_139_UnableToLoad">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) +
+                ' <button type="button" class="vas139-retry" data-msgkey="VAS_139_Retry">' + escapeHtml(label('VAS_139_Retry', 'Retry')) + '</button></div>');
         }
 
         function rowHtml(item, cur) {
             var opps = Number(item.openOpps || 0);
             var oppWord = opps === 1 ? label('VAS_139_Opp', 'opp') : label('VAS_139_Opps', 'opps');
+            var oppKey = opps === 1 ? 'VAS_139_Opp' : 'VAS_139_Opps';
             var bar = Math.max(0, Math.min(100, Number(item.barPercent || 0)));
             var name = item.customerName || '';
             return '<div class="vas139-row" data-id="' + Number(item.customerId) + '" data-lead="' + Number(item.leadId || 0) + '">' +
@@ -369,15 +403,15 @@
                     '<span class="vas139-bar"><div style="width:' + bar + '%"></div></span>' +
                 '</span>' +
                 '<span class="vas139-row-amt">' +
-                    '<span class="vas139-amt-val">' + escapeHtml(formatMoney(item.pipeline, cur)) + '</span>' +
-                    '<span class="vas139-amt-lab">' + formatCount(opps) + ' ' + escapeHtml(oppWord) + '</span>' +
+                    '<span class="vas139-amt-val"' + fullTitleAttr(item.pipeline, cur) + '>' + escapeHtml(formatMoney(item.pipeline, cur)) + '</span>' +
+                    '<span class="vas139-amt-lab" data-msgkey="' + oppKey + '">' + formatCount(opps) + ' ' + escapeHtml(oppWord) + '</span>' +
                 '</span>' +
             '</div>';
         }
 
         function renderRows(items) {
             if (!items.length) {
-                renderState(label('VAS_139_NothingHere', 'Nothing here right now.'));
+                renderState(label('VAS_139_NothingHere', 'Nothing here right now.'), 'VAS_139_NothingHere');
                 return;
             }
             var cur = widgetCurrency;
@@ -393,11 +427,11 @@
             var of = label('VAS_139_Of', 'of');
             var helper = label('VAS_139_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal);
             var pager = '<div class="vas139-pager">' +
-                '<span class="vas139-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas139-pglabel" data-msgkey="VAS_139_Showing, VAS_139_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas139-pgctl">' +
-                    '<button type="button" class="vas139-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_139_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas139-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas139-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_139_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas139-pgbtn" data-dir="prev" data-msgkey="VAS_139_PrevPage" aria-label="' + escapeHtml(label('VAS_139_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas139-pgtext" data-msgkey="VAS_139_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas139-pgbtn" data-dir="next" data-msgkey="VAS_139_NextPage" aria-label="' + escapeHtml(label('VAS_139_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>' +
             '</div>';
             // Divide the body into pageSize equal rows so records fill the widget
@@ -432,16 +466,16 @@
             $pipe.toggleClass('is-lead', !bpId);
             $pipe.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas139-modal-open');
-            $pipeBody.html('<div class="vas139-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $pipeBody.html('<div class="vas139-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_139_HighValuePipelineWidget/GetOpportunities',
                 type: 'GET', cache: false, data: { C_BPartner_ID: bpId || 0, C_Lead_ID: leadId || 0 },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $pipeBody.html('<div class="vas139-state">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); return; }
+                    if (data && data.error) { $pipeBody.html('<div class="vas139-state" data-msgkey="VAS_139_UnableToLoad">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); return; }
                     renderPipeline(data || {});
                 },
-                error: function () { $pipeBody.html('<div class="vas139-state">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); }
+                error: function () { $pipeBody.html('<div class="vas139-state" data-msgkey="VAS_139_UnableToLoad">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); }
             });
         }
         function closePipeline() {
@@ -462,9 +496,9 @@
                 '<span class="vas139-opp-ic">' + icon('trend') + '</span>' +
                 '<span class="vas139-opp-main">' +
                     '<span class="vas139-opp-name" title="' + escapeHtml(opp.name) + '">' + escapeHtml(opp.name) + '</span>' +
-                    (meta ? '<span class="vas139-opp-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' : '') +
+                    (meta ? '<span class="vas139-opp-meta"' + msgKeyAttr(statusKey(opp.statusCode), close ? 'VAS_139_LikelyClose' : '') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' : '') +
                 '</span>' +
-                '<span class="vas139-opp-val">' + escapeHtml(formatMoney(opp.value, cur)) + '</span>' +
+                '<span class="vas139-opp-val"' + fullTitleAttr(opp.value, cur) + '>' + escapeHtml(formatMoney(opp.value, cur)) + '</span>' +
             '</div>';
         }
 
@@ -476,21 +510,22 @@
             var name = currentPipeName;
             var count = opps.length;
             var oppWord = count === 1 ? label('VAS_139_OpenOpportunity', 'open opportunity') : label('VAS_139_OpenOpportunities', 'open opportunities');
+            var oppKey = count === 1 ? 'VAS_139_OpenOpportunity' : 'VAS_139_OpenOpportunities';
 
             var identity = '<div class="vas139-id">' +
                 '<span class="vas139-id-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<div class="vas139-id-main"><div class="vas139-id-name" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</div>' +
-                    '<div class="vas139-id-sub">' + formatCount(count) + ' ' + escapeHtml(oppWord) + ' · ' + escapeHtml(formatMoney(total, pipeCurrency)) + ' ' + escapeHtml(label('VAS_139_Total', 'total')) + '</div></div>' +
+                    '<div class="vas139-id-sub" data-msgkey="' + oppKey + ', VAS_139_Total">' + formatCount(count) + ' ' + escapeHtml(oppWord) + ' · ' + moneyHtml(total, pipeCurrency) + ' ' + escapeHtml(label('VAS_139_Total', 'total')) + '</div></div>' +
             '</div>';
 
             var rows = count
                 ? opps.map(function (o) { return oppRowHtml(o, pipeCurrency); }).join('')
-                : '<div class="vas139-state">' + escapeHtml(label('VAS_139_NoOpportunities', 'No open opportunities.')) + '</div>';
+                : '<div class="vas139-state" data-msgkey="VAS_139_NoOpportunities">' + escapeHtml(label('VAS_139_NoOpportunities', 'No open opportunities.')) + '</div>';
 
             var totalRow = count
                 ? '<div class="vas139-opp vas139-opp-total">' +
-                    '<span class="vas139-opp-main"><span class="vas139-opp-name">' + escapeHtml(label('VAS_139_TotalPipeline', 'Total pipeline')) + '</span></span>' +
-                    '<span class="vas139-opp-val vas139-total-val">' + escapeHtml(formatMoney(total, pipeCurrency)) + '</span>' +
+                    '<span class="vas139-opp-main"><span class="vas139-opp-name" data-msgkey="VAS_139_TotalPipeline">' + escapeHtml(label('VAS_139_TotalPipeline', 'Total pipeline')) + '</span></span>' +
+                    '<span class="vas139-opp-val vas139-total-val"' + fullTitleAttr(total, pipeCurrency) + '>' + escapeHtml(formatMoney(total, pipeCurrency)) + '</span>' +
                 '</div>'
                 : '';
 
@@ -517,16 +552,16 @@
 
         function createPipelineDialog() {
             $pipe = $(
-                '<div class="vas139-pipe" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_139_Pipeline', 'Pipeline')) + '">' +
+                '<div class="vas139-pipe" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_139_Pipeline" aria-label="' + escapeHtml(label('VAS_139_Pipeline', 'Pipeline')) + '">' +
                     '<div class="vas139-scrim"></div>' +
                     '<section class="vas139-dpanel">' +
-                        '<header class="vas139-phead"><h2 class="vas139-ptitle">' + escapeHtml(label('VAS_139_Pipeline', 'Pipeline')) + '</h2>' +
+                        '<header class="vas139-phead"><h2 class="vas139-ptitle" data-msgkey="VAS_139_Pipeline">' + escapeHtml(label('VAS_139_Pipeline', 'Pipeline')) + '</h2>' +
                             '<div class="vas139-phead-right"><span class="vas139-pcust"></span>' +
-                                '<button type="button" class="vas139-close" data-pipe-close aria-label="' + escapeHtml(label('VAS_139_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas139-close" data-pipe-close data-msgkey="VAS_139_Close" aria-label="' + escapeHtml(label('VAS_139_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas139-dbody"></div>' +
                         '<footer class="vas139-dfoot">' +
-                            '<button type="button" class="vas139-btn vas139-btn-ghost" data-pipe-act="customer">' + escapeHtml(label('VAS_139_Customer', 'Customer')) + '</button>' +
-                            '<button type="button" class="vas139-btn vas139-btn-primary" data-pipe-act="open">' + icon('arrow') + escapeHtml(label('VAS_139_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas139-btn vas139-btn-ghost" data-pipe-act="customer" data-msgkey="VAS_139_Customer">' + escapeHtml(label('VAS_139_Customer', 'Customer')) + '</button>' +
+                            '<button type="button" class="vas139-btn vas139-btn-primary" data-pipe-act="open" data-msgkey="VAS_139_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_139_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -549,26 +584,26 @@
             currentDetailName = name || '';
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas139-modal-open');
-            $detailSummary.text('');
-            $detailBody.html('<div class="vas139-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detailSummary.text('').removeAttr('data-msgkey');
+            $detailBody.html('<div class="vas139-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + CUSTOMER_ENDPOINT + 'GetCustomerDetail',
                 type: 'GET', cache: false, data: { C_BPartner_ID: bpId },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $detailBody.html('<div class="vas139-state">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); return; }
+                    if (data && data.error) { $detailBody.html('<div class="vas139-state" data-msgkey="VAS_139_UnableToLoad">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); return; }
                     renderCustomerDetail(data || {});
                 },
-                error: function () { $detailBody.html('<div class="vas139-state">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); }
+                error: function () { $detailBody.html('<div class="vas139-state" data-msgkey="VAS_139_UnableToLoad">' + escapeHtml(label('VAS_139_UnableToLoad', 'Unable to load pipeline.')) + '</div>'); }
             });
         }
 
-        function fact(fallback, valueHtml) {
-            return '<div class="vas139-fact"><div class="vas139-fl">' + escapeHtml(fallback) + '</div><div class="vas139-fv">' + valueHtml + '</div></div>';
+        function fact(fallback, valueHtml, msgKey) {
+            return '<div class="vas139-fact"><div class="vas139-fl"' + msgKeyAttr(msgKey) + '>' + escapeHtml(fallback) + '</div><div class="vas139-fv">' + valueHtml + '</div></div>';
         }
-        function signalRow(iconName, color, titleHtml, detailText) {
+        function signalRow(iconName, color, titleHtml, detailText, titleKeys, detailKeys) {
             return '<div class="vas139-signal"><span class="vas139-sig-ic" style="color:' + color + ';background:' + color + '1f">' + icon(iconName) + '</span>' +
-                '<div class="vas139-sig-main"><div class="vas139-sig-name">' + titleHtml + '</div><div class="vas139-sig-detail">' + escapeHtml(detailText) + '</div></div></div>';
+                '<div class="vas139-sig-main"><div class="vas139-sig-name"' + msgKeyAttr(titleKeys) + '>' + titleHtml + '</div><div class="vas139-sig-detail"' + msgKeyAttr(detailKeys) + '>' + escapeHtml(detailText) + '</div></div></div>';
         }
 
         function renderCustomerDetail(data) {
@@ -581,37 +616,42 @@
             if (tierLabel) { summaryParts.push(tierLabel); }
             if (data.isKeyClient) { summaryParts.push(label('VAS_139_KeyClient', 'Key client')); }
             $detailSummary.text(summaryParts.join(' · '));
+            if (data.isKeyClient) { $detailSummary.attr('data-msgkey', 'VAS_139_KeyClient'); }
+            else { $detailSummary.removeAttr('data-msgkey'); }
 
             var projects = Number(data.projects || 0), pipeline = Number(data.pipelineValue || 0);
             var facts = '<div class="vas139-factgrid">' +
-                fact(label('VAS_139_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
-                fact(label('VAS_139_Segment', 'Segment'), escapeHtml(data.segment || dash)) +
-                fact(label('VAS_139_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_139_ARR', 'ARR'), escapeHtml(formatMoney(data.value, detailCurrency))) +
-                fact(label('VAS_139_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
-                fact(label('VAS_139_Projects', 'Projects'), projectText(data.projectName, projects, dash)) +
-                fact(label('VAS_139_Pipeline', 'Pipeline'), pipeline > 0 ? escapeHtml(formatMoney(pipeline, detailCurrency)) : dash) +
-                fact(label('VAS_139_Onboarding', 'Onboarding'), data.onboardingPercent == null ? dash : escapeHtml(formatPercent(data.onboardingPercent, 2))) +
+                fact(label('VAS_139_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash, 'VAS_139_Tier') +
+                fact(label('VAS_139_Segment', 'Segment'), escapeHtml(data.segment || dash), 'VAS_139_Segment') +
+                fact(label('VAS_139_Owner', 'Owner'), escapeHtml(data.rep || dash), 'VAS_139_Owner') +
+                fact(label('VAS_139_LifetimeValue', 'Lifetime value'), moneyHtml(data.value, detailCurrency), 'VAS_139_LifetimeValue') +
+                fact(label('VAS_139_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0)), 'VAS_139_OpenTicketsFact') +
+                fact(label('VAS_139_Projects', 'Projects'), projectText(data.projectName, projects, dash), 'VAS_139_Projects') +
+                fact(label('VAS_139_Pipeline', 'Pipeline'), pipeline > 0 ? moneyHtml(pipeline, detailCurrency) : dash, 'VAS_139_Pipeline') +
+                fact(label('VAS_139_Onboarding', 'Onboarding'), data.onboardingPercent == null ? dash : escapeHtml(formatPercent(data.onboardingPercent, 2)), 'VAS_139_Onboarding') +
             '</div>';
 
             var signals = '';
             var pipe = Number(data.pipelineValue || 0), pipeCount = Number(data.pipelineCount || 0);
             if (pipe > 0) {
-                signals += signalRow('trend', '#0083DA', escapeHtml(formatMoney(pipe, detailCurrency) + ' ' + label('VAS_139_OpenPipelineSig', 'open pipeline')),
-                    formatCount(pipeCount) + ' ' + (pipeCount === 1 ? label('VAS_139_OpenOpportunity', 'open opportunity') : label('VAS_139_OpenOpportunities', 'open opportunities')));
+                signals += signalRow('trend', '#0083DA', moneyHtml(pipe, detailCurrency) + escapeHtml(' ' + label('VAS_139_OpenPipelineSig', 'open pipeline')),
+                    formatCount(pipeCount) + ' ' + (pipeCount === 1 ? label('VAS_139_OpenOpportunity', 'open opportunity') : label('VAS_139_OpenOpportunities', 'open opportunities')),
+                    'VAS_139_OpenPipelineSig', pipeCount === 1 ? 'VAS_139_OpenOpportunity' : 'VAS_139_OpenOpportunities');
             }
             var overdue = Number(data.overdueAmount || 0);
             if (overdue > 0) {
                 var invPart = data.overdueInvoice ? ' · ' + data.overdueInvoice : '';
-                signals += signalRow('cash', '#ED1C24', escapeHtml(formatMoney(overdue, detailCurrency) + ' ' + label('VAS_139_Overdue', 'overdue') + invPart),
-                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_139_DaysPastDue', 'days past due'));
+                signals += signalRow('cash', '#ED1C24', moneyHtml(overdue, detailCurrency) + escapeHtml(' ' + label('VAS_139_Overdue', 'overdue') + invPart),
+                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_139_DaysPastDue', 'days past due'),
+                    'VAS_139_Overdue', 'VAS_139_DaysPastDue');
             }
             var openT = Number(data.openTickets || 0);
             if (openT > 0) {
                 signals += signalRow('ticket', '#ED1C24', escapeHtml(formatCount(openT) + ' ' + label('VAS_139_OpenSupportTickets', 'open support tickets')),
-                    data.isKeyClient ? label('VAS_139_KeyPrioritise', 'Key client — prioritise') : label('VAS_139_OpenRequests', 'Open support requests'));
+                    data.isKeyClient ? label('VAS_139_KeyPrioritise', 'Key client — prioritise') : label('VAS_139_OpenRequests', 'Open support requests'),
+                    'VAS_139_OpenSupportTickets', data.isKeyClient ? 'VAS_139_KeyPrioritise' : 'VAS_139_OpenRequests');
             }
-            var signalsBlock = signals ? '<div class="vas139-signals"><div class="vas139-sig-title">' + escapeHtml(label('VAS_139_Signals', 'Signals')) + '</div>' + signals + '</div>' : '';
+            var signalsBlock = signals ? '<div class="vas139-signals"><div class="vas139-sig-title" data-msgkey="VAS_139_Signals">' + escapeHtml(label('VAS_139_Signals', 'Signals')) + '</div>' + signals + '</div>' : '';
 
             var identity = '<div class="vas139-id">' +
                 '<span class="vas139-id-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
@@ -632,15 +672,15 @@
 
         function createDetailDialog() {
             $detail = $(
-                '<div class="vas139-detail" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_139_CustomerDetails', 'Customer details')) + '">' +
+                '<div class="vas139-detail" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_139_CustomerDetails" aria-label="' + escapeHtml(label('VAS_139_CustomerDetails', 'Customer details')) + '">' +
                     '<div class="vas139-scrim"></div>' +
                     '<section class="vas139-dpanel">' +
-                        '<header class="vas139-phead"><h2 class="vas139-ptitle">' + escapeHtml(label('VAS_139_CustomerDetails', 'Customer details')) + '</h2>' +
+                        '<header class="vas139-phead"><h2 class="vas139-ptitle" data-msgkey="VAS_139_CustomerDetails">' + escapeHtml(label('VAS_139_CustomerDetails', 'Customer details')) + '</h2>' +
                             '<div class="vas139-phead-right"><span class="vas139-dsummary"></span>' +
-                                '<button type="button" class="vas139-close" data-detail-close aria-label="' + escapeHtml(label('VAS_139_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas139-close" data-detail-close data-msgkey="VAS_139_Close" aria-label="' + escapeHtml(label('VAS_139_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas139-dbody"></div>' +
                         '<footer class="vas139-dfoot">' +
-                            '<button type="button" class="vas139-btn vas139-btn-primary" data-detail-act="open">' + icon('arrow') + escapeHtml(label('VAS_139_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas139-btn vas139-btn-primary" data-detail-act="open" data-msgkey="VAS_139_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_139_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -660,7 +700,7 @@
                     '<div class="vas139-head">' +
                         '<div class="vas139-head-l">' +
                             '<span class="vas139-iconwell">' + icon('trend') + '</span>' +
-                            '<div class="vas139-head-txt"><div class="vas139-title">' + escapeHtml(label('VAS_139_HighValuePipeline', 'High-value pipeline')) + '</div>' +
+                            '<div class="vas139-head-txt"><div class="vas139-title" data-msgkey="VAS_139_HighValuePipeline">' + escapeHtml(label('VAS_139_HighValuePipeline', 'High-value pipeline')) + '</div>' +
                                 '<div class="vas139-sub"></div></div>' +
                         '</div>' +
                     '</div>' +

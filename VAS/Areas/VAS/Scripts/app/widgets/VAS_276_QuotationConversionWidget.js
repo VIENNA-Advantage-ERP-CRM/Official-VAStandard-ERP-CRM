@@ -69,6 +69,8 @@
  * 35  | of                                                                    | VAS_276_Of
  * 36  | Showing                                                               | VAS_276_Showing
  * 37  | Search is unavailable right now. Try again in a moment.               | VAS_276_LoadError
+ *
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -137,7 +139,7 @@
                 var text = '';
                 try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'VAS_SO_Retry'); } catch (e) { text = ''; }
                 if (!text || typeof text !== 'string' || text === 'VAS_SO_Retry' || text.charAt(0) === '[') { text = 'Retry'; }
-                $('<button type="button" class="vasso-retry"></button>').text(text)
+                $('<button type="button" class="vasso-retry"></button>').text(text).attr("data-msgkey", "VAS_SO_Retry")
                     .attr('title', text)
                     .on('click', function (e) {
                         e.stopPropagation();
@@ -257,11 +259,48 @@
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
         // Compact amount in the base currency (shared helper picks Cr/L/K or K/M/B by ISO).
+        // VAS163 2026-11-12: delegates to VAS.formatAmountByBrowser (browser culture; server ISO + precision).
         function formatINR(value) {
-            var num = Number(value || 0);
-            var sym = currency.symbol || currency.iso || '';
-            var text = (num < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(num), currency.iso, currency.precision);
-            return sym ? sym + ' ' + text : text;
+            // VAS163 2026-11-23: compact amount through the common VIS.Util.BrowserCultureFormatter, as the Sales Quotation /
+            // Customer Master / Service Contract widgets do: the unit (K / M / Mio. / L / Cr / 万 ...), digits and the currency
+            // symbol position come from the browser culture; ISO code, symbol and precision from the server.
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var sign = n < 0 ? '-' : '';
+            var isoCode = String(currency.iso || '').trim();
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, isoCode, currency.precision);
+            if (isoCode) {
+                try {
+                    var parts = new Intl.NumberFormat(window.navigator.language, { style: 'currency', currency: isoCode }).formatToParts(1);
+                    var ci = -1, ni = -1;
+                    parts.forEach(function (p, idx) {
+                        if (p.type === 'currency' && ci < 0) { ci = idx; }
+                        if (p.type === 'integer' && ni < 0) { ni = idx; }
+                    });
+                    if (ci >= 0 && ni >= 0) {
+                        var sym = parts[ci].value;
+                        if (ci < ni) {
+                            return sign + sym + (parts[ci + 1] && parts[ci + 1].type === 'literal' ? parts[ci + 1].value : '') + compact;
+                        }
+                        return sign + compact + (parts[ci - 1] && parts[ci - 1].type === 'literal' ? parts[ci - 1].value : '') + sym;
+                    }
+                } catch (e) { /* fall back to the server symbol in front */ }
+            }
+            return sign + (String(currency.symbol || '').trim() || isoCode) + compact;
+        }
+
+        // VAS163 2026-11-12: formatMoney / formatPercent were called (tile side value, stats,
+        // row conversion %) but never defined - a ReferenceError broke the tile and the pop-up.
+        // VAS163 2026-11-12: full base-currency amount (pop-up stats) via VAS.formatAmountByBrowser.
+        function formatMoney(value) {
+            return VAS.formatAmountByBrowser(Number(value || 0), currency.iso, currency.precision, { symbol: currency.symbol });
+        }
+
+        function formatPercent(value) {
+            if (value === null || value === undefined) { return '—'; }
+            var num = Number(value);
+            // VAS163 2026-11-30: Sr 311 percentage with 2 decimals
+            try { return (num / 100).toLocaleString(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+            catch (e) { return num.toFixed(2) + '%'; }
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -308,8 +347,8 @@
             return '<span class="vas276-cell' + (align === 'right' ? ' right' : '') + ' ' + cls + '" title="' + escapeHtml(value) + '">' + escapeHtml(value) + '</span>';
         }
 
-        function statTile(l, v) {
-            return '<div class="vas276-mstat"><div class="l">' + escapeHtml(l) + '</div><div class="v" title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
+        function statTile(l, v, lk, vk) {
+            return '<div class="vas276-mstat"><div class="l"' + (lk ? ' data-msgkey="' + lk + '"' : '') + '>' + escapeHtml(l) + '</div><div class="v"' + (vk ? ' data-msgkey="' + vk + '"' : '') + ' title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</div></div>';
         }
 
         function statusChipClass(status) {
@@ -324,8 +363,8 @@
          * ============================================================ */
         function createWidget() {
             $tile = $(
-                '<button type="button" class="vas276-tile" aria-label="' + escapeHtml(label('VAS_276_Title', 'Quotation Conversion')) + '">' +
-                    '<p class="vas276-title">' + escapeHtml(label('VAS_276_Title', 'Quotation Conversion')) + '</p>' +
+                '<button type="button" class="vas276-tile" data-msgkey="VAS_276_Title" aria-label="' + escapeHtml(label('VAS_276_Title', 'Quotation Conversion')) + '">' +
+                    '<p class="vas276-title" data-msgkey="VAS_276_Title">' + escapeHtml(label('VAS_276_Title', 'Quotation Conversion')) + '</p>' +
                     '<div class="vas276-row">' +
                         '<div class="vas276-left">' +
                             '<p class="vas276-val"><span class="vas276-skel"></span></p>' +
@@ -361,18 +400,18 @@
             var $sideV = $tile.find('.vas276-side .v');
             var $sideL = $tile.find('.vas276-side .l');
 
-            $sideL.html(sideLabelHtml());
+            $sideL.html(sideLabelHtml()).attr("data-msgkey", "VAS_276_SideLabelLine1, VAS_276_SideLabelLine2");
 
             if (summaryState === 'loading') {
                 $val.html('<span class="vas276-skel"></span>');
-                $meta.text('');
+                $meta.text('').removeAttr('data-msgkey');
                 $sideV.html('<span class="vas276-skel"></span>');
                 $tile.removeAttr('aria-disabled');
                 return;
             }
             if (summaryState === 'error' || !summary) {
                 $val.removeClass().addClass('vas276-val error').text('—');
-                $meta.text(label('VAS_276_ErrorState', 'Figures unavailable'));
+                $meta.text(label('VAS_276_ErrorState', 'Figures unavailable')).attr("data-msgkey", "VAS_276_ErrorState");
                 VASSONet.retry($root, $self);
                 $sideV.text('—');
                 $tile.attr('aria-disabled', 'true');
@@ -380,11 +419,11 @@
             }
 
             $tile.removeAttr('aria-disabled');
-            $sideV.text(formatMoney(summary.ValueConverted));
+            $sideV.text(formatINR(summary.ValueConverted)); // VAS163 2026-11-12: compact KPI on the tile
 
             if (summary.QuotationsIssued <= 0) {
                 $val.removeClass().addClass('vas276-val ok').text('—');
-                $meta.text(label('VAS_276_ZeroState', 'No quotations issued this month'));
+                $meta.text(label('VAS_276_ZeroState', 'No quotations issued this month')).attr("data-msgkey", "VAS_276_ZeroState");
                 return;
             }
 
@@ -393,7 +432,7 @@
 
             var meta = formatNum(summary.Converted) + ' ' + label('VAS_276_OfSuffix', 'of') + ' ' + formatNum(summary.QuotationsIssued) + ' ' + label('VAS_276_QuotationsConvertedSuffix', 'quotations converted') +
                 ' · ' + formatMonthYear(summary.PeriodStart);
-            $meta.attr('title', meta).text(meta);
+            $meta.attr('title', meta).text(meta).attr("data-msgkey", "VAS_276_OfSuffix, VAS_276_QuotationsConvertedSuffix");
         }
 
         function loadSummary(done) {
@@ -432,7 +471,7 @@
             $mTitle = $('<h2></h2>');
             $mSub = $('<div class="vas276-msub"></div>');
             $htxt.append($mTitle, $mSub);
-            var $closeBtn = $('<button type="button" class="vas276-xbtn" aria-label="' + escapeHtml(label('VAS_276_Close', 'Close')) + '">' + icon('close') + '</button>');
+            var $closeBtn = $('<button type="button" class="vas276-xbtn" data-msgkey="VAS_276_Close" aria-label="' + escapeHtml(label('VAS_276_Close', 'Close')) + '">' + icon('close') + '</button>');
             $mHead.append($htxt, $closeBtn);
 
             $mBody = $('<div class="vas276-mbody"></div>');
@@ -464,15 +503,15 @@
         }
 
         function showLoading() {
-            $mTitle.text(label('VAS_276_Title', 'Quotation Conversion'));
-            $mSub.text('');
+            $mTitle.text(label('VAS_276_Title', 'Quotation Conversion')).attr("data-msgkey", "VAS_276_Title");
+            $mSub.text('').removeAttr('data-msgkey');
             $mBody.html('<div class="vas276-mstate">…</div>');
             $mFoot.html('');
             $mask.addClass('is-open');
         }
 
         function showLoadError() {
-            $mBody.html('<div class="vas276-mstate">' + escapeHtml(label('VAS_276_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
+            $mBody.html('<div class="vas276-mstate" data-msgkey="VAS_276_LoadError">' + escapeHtml(label('VAS_276_LoadError', 'Search is unavailable right now. Try again in a moment.')) + '</div>');
         }
 
         // Navigates to the existing Sales Quotation record window (VAS_SalesQuotation,
@@ -486,7 +525,7 @@
             if (!quotationId) { return; }
             closeModal();
             if (!window.VAS || !VAS.ZoomUtil) { return; }
-            VAS.ZoomUtil.zoomToRecord('C_Order_ID', quotationId, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
+            VAS.ZoomUtil.zoomToRecord('C_Order_ID', quotationId, zoomWindowId, ZOOM_WINDOW_NAME, 'Sales Quotation') // VAS163 2026-11-12: legacy window name as fallback
                 .done(function (id) { if (id > 0) { zoomWindowId = id; } });
         }
 
@@ -503,8 +542,8 @@
                 docsState.page = 0;
                 fetchQuotations(0, docsState.size, function (ok) {
                     if (!ok) { showLoadError(); return; }
-                    $mTitle.text(label('VAS_276_Title', 'Quotation Conversion'));
-                    $mSub.text(label('VAS_276_ModalSubtitlePrefix', 'Quotations issued against sales orders raised') + ' · ' + formatMonthYear(summary.PeriodStart));
+                    $mTitle.text(label('VAS_276_Title', 'Quotation Conversion')).attr("data-msgkey", "VAS_276_Title");
+                    $mSub.text(label('VAS_276_ModalSubtitlePrefix', 'Quotations issued against sales orders raised') + ' · ' + formatMonthYear(summary.PeriodStart)).attr("data-msgkey", "VAS_276_ModalSubtitlePrefix");
                     renderDocumentsBody();
                     requestAnimationFrame(function () { fitDocumentsTable(); requestAnimationFrame(fitDocumentsTable); });
                 });
@@ -536,7 +575,7 @@
         // computed on the server (ConversionRate); partially ordered quotations count only their ordered qty.
         function conversionRateText() {
             if (!summary || summary.ConversionRate === null || summary.ConversionRate === undefined) { return '—'; }
-            return Number(summary.ConversionRate).toLocaleString(window.navigator.language, { maximumFractionDigits: 1 }) + '%';
+            return formatPercent(summary.ConversionRate); // VAS163 2026-11-30: Sr 311 2 decimals, browser-culture percent
         }
 
         function normalizeQuotationRow(row) {
@@ -556,52 +595,52 @@
 
         function renderDocumentsBody() {
             var avgDaysText = (summary.AvgDaysToConvert === null || summary.AvgDaysToConvert === undefined)
-                ? '—' : (Number(summary.AvgDaysToConvert).toFixed(1) + ' ' + label('VAS_276_DaysSuffix', 'days'));
+                ? '—' : (Number(summary.AvgDaysToConvert).toLocaleString(window.navigator.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' ' + label('VAS_276_DaysSuffix', 'days')); // VAS163 2026-11-12: locale decimal, not toFixed
             var rateText = conversionRateText(); // VAS163 2026-11-11: row 72 quantity-based rate
 
             var statsHtml = '<div class="vas276-mstats">' +
-                statTile(label('VAS_276_StatQuotationsIssued', 'Quotations issued'), formatNum(summary.QuotationsIssued)) +
-                statTile(label('VAS_276_StatConverted', 'Converted'), formatNum(summary.Converted)) +
-                statTile(label('VAS_276_StatConversionRate', 'Conversion rate'), rateText) +
-                statTile(label('VAS_276_StatValueConverted', 'Value converted'), formatMoney(summary.ValueConverted)) +
-                statTile(label('VAS_276_StatValueQuoted', 'Value quoted'), formatMoney(summary.ValueQuoted)) +
-                statTile(label('VAS_276_StatAvgDaysToConvert', 'Avg days to convert'), avgDaysText) +
-                statTile(label('VAS_276_StatExpiringIn7Days', 'Expiring in 7 days'), formatNum(summary.ExpiringIn7Days)) +
-                statTile(label('VAS_276_StatLostOrExpired', 'Lost / expired'), formatNum(summary.LostOrExpired)) +
+                statTile(label('VAS_276_StatQuotationsIssued', 'Quotations issued'), formatNum(summary.QuotationsIssued), 'VAS_276_StatQuotationsIssued') +
+                statTile(label('VAS_276_StatConverted', 'Converted'), formatNum(summary.Converted), 'VAS_276_StatConverted') +
+                statTile(label('VAS_276_StatConversionRate', 'Conversion rate'), rateText, 'VAS_276_StatConversionRate') +
+                statTile(label('VAS_276_StatValueConverted', 'Value converted'), formatMoney(summary.ValueConverted), 'VAS_276_StatValueConverted') +
+                statTile(label('VAS_276_StatValueQuoted', 'Value quoted'), formatMoney(summary.ValueQuoted), 'VAS_276_StatValueQuoted') +
+                statTile(label('VAS_276_StatAvgDaysToConvert', 'Avg days to convert'), avgDaysText, 'VAS_276_StatAvgDaysToConvert', (summary.AvgDaysToConvert === null || summary.AvgDaysToConvert === undefined) ? '' : 'VAS_276_DaysSuffix') +
+                statTile(label('VAS_276_StatExpiringIn7Days', 'Expiring in 7 days'), formatNum(summary.ExpiringIn7Days), 'VAS_276_StatExpiringIn7Days') +
+                statTile(label('VAS_276_StatLostOrExpired', 'Lost / expired'), formatNum(summary.LostOrExpired), 'VAS_276_StatLostOrExpired') +
             '</div>';
 
-            var secHtml = '<div class="vas276-msec">' + escapeHtml(label('VAS_276_SectionHeading', 'Open quotations')) + '</div>';
+            var secHtml = '<div class="vas276-msec" data-msgkey="VAS_276_SectionHeading">' + escapeHtml(label('VAS_276_SectionHeading', 'Open quotations')) + '</div>';
 
             if (docsState.total <= 0) {
-                $mBody.html(statsHtml + secHtml + '<div class="vas276-mstate">' + escapeHtml(label('VAS_276_ZeroState', 'No quotations issued this month')) + '</div>');
+                $mBody.html(statsHtml + secHtml + '<div class="vas276-mstate" data-msgkey="VAS_276_ZeroState">' + escapeHtml(label('VAS_276_ZeroState', 'No quotations issued this month')) + '</div>');
             } else {
                 $mBody.html(statsHtml + secHtml + '<div class="vas276-mtwrap"><div class="vas276-mtbl" id="vas276-docstbl"></div></div>');
                 drawDocumentsTable();
             }
-            $mFoot.html('<span class="vas276-foot-note"></span><span><button type="button" class="vas276-btn" id="vas276-docsclose">' + escapeHtml(label('VAS_276_Close', 'Close')) + '</button></span>');
+            $mFoot.html('<span class="vas276-foot-note"></span><span><button type="button" class="vas276-btn" id="vas276-docsclose" data-msgkey="VAS_276_Close">' + escapeHtml(label('VAS_276_Close', 'Close')) + '</button></span>');
             $mFoot.find('#vas276-docsclose').on('click', closeModal);
         }
 
         var DOC_COLS = [
-            { key: 'quo', label: label('VAS_276_ColQuotation', 'Quotation'), w: 1 },
-            { key: 'customer', label: label('VAS_276_Customer', 'Customer'), w: 1.7 },
-            { key: 'segment', label: label('VAS_276_ColSegment', 'Segment'), w: 1.1 },
-            { key: 'lines', label: label('VAS_276_ColLines', 'Lines'), w: .55, align: 'right' },
-            { key: 'quotedqty', label: label('VAS_276_ColQuotedQty', 'Quoted qty'), w: .9, align: 'right' },
-            { key: 'convertedqty', label: label('VAS_276_ColConvertedQty', 'Converted qty'), w: 1, align: 'right' },
-            { key: 'conversion', label: label('VAS_276_ColConversion', 'Conversion'), w: .9, align: 'right' },
-            { key: 'validtill', label: label('VAS_276_ColValidTill', 'Valid till'), w: 1 },
-            { key: 'status', label: label('VAS_276_ColStatus', 'Status'), w: 1.2 }
+            { key: 'quo', msgKey: 'VAS_276_ColQuotation', label: label('VAS_276_ColQuotation', 'Quotation'), w: 1 },
+            { key: 'customer', msgKey: 'VAS_276_Customer', label: label('VAS_276_Customer', 'Customer'), w: 1.7 },
+            { key: 'segment', msgKey: 'VAS_276_ColSegment', label: label('VAS_276_ColSegment', 'Segment'), w: 1.1 },
+            { key: 'lines', msgKey: 'VAS_276_ColLines', label: label('VAS_276_ColLines', 'Lines'), w: .55, align: 'right' },
+            { key: 'quotedqty', msgKey: 'VAS_276_ColQuotedQty', label: label('VAS_276_ColQuotedQty', 'Quoted qty'), w: .9, align: 'right' },
+            { key: 'convertedqty', msgKey: 'VAS_276_ColConvertedQty', label: label('VAS_276_ColConvertedQty', 'Converted qty'), w: 1, align: 'right' },
+            { key: 'conversion', msgKey: 'VAS_276_ColConversion', label: label('VAS_276_ColConversion', 'Conversion'), w: .9, align: 'right' },
+            { key: 'validtill', msgKey: 'VAS_276_ColValidTill', label: label('VAS_276_ColValidTill', 'Valid till'), w: 1 },
+            { key: 'status', msgKey: 'VAS_276_ColStatus', label: label('VAS_276_ColStatus', 'Status'), w: 1.2 }
         ];
 
         function drawDocumentsTable() {
-            var el = document.getElementById('vas276-docstbl');
+            var el = ($mask ? $mask.find('#vas276-docstbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el) { return; }
             var tpl = DOC_COLS.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
             var pages = Math.max(1, Math.ceil(docsState.total / docsState.size));
 
             var head = '<div class="vas276-mrow vas276-mhead-row" style="grid-template-columns:' + tpl + '">' +
-                DOC_COLS.map(function (c) { return '<span class="vas276-cell' + (c.align === 'right' ? ' right' : '') + '" title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
+                DOC_COLS.map(function (c) { return '<span class="vas276-cell' + (c.align === 'right' ? ' right' : '') + '"' + (c.msgKey ? ' data-msgkey="' + c.msgKey + '"' : '') + ' title="' + escapeHtml(c.label) + '">' + escapeHtml(c.label) + '</span>'; }).join('') +
             '</div>';
 
             var body = docsState.rows.map(function (row) {
@@ -624,12 +663,12 @@
             var start = docsState.page * docsState.size;
             var showingLabel = label('VAS_276_Showing', 'Showing') + ' ' + formatNum(docsState.total ? (start + 1) : 0) + '–' + formatNum(start + docsState.rows.length) + ' ' + label('VAS_276_Of', 'of') + ' ' + formatNum(docsState.total);
 
-            var foot = '<div class="vas276-mtfoot"><span class="vas276-helper">' + escapeHtml(showingLabel) + '</span>' +
+            var foot = '<div class="vas276-mtfoot"><span class="vas276-helper" data-msgkey="VAS_276_Showing, VAS_276_Of">' + escapeHtml(showingLabel) + '</span>' +
                 (pages > 1 ?
                     '<span class="vas276-pager">' +
-                        '<button type="button" class="vas276-pbtn" data-dir="-1"' + (docsState.page === 0 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_276_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
-                        '<span class="vas276-ptxt">' + formatNum(docsState.page + 1) + ' ' + escapeHtml(label('VAS_276_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
-                        '<button type="button" class="vas276-pbtn" data-dir="1"' + (docsState.page >= pages - 1 ? ' disabled' : '') + ' aria-label="' + escapeHtml(label('VAS_276_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
+                        '<button type="button" class="vas276-pbtn" data-dir="-1"' + (docsState.page === 0 ? ' disabled' : '') + ' data-msgkey="VAS_276_PrevPage" aria-label="' + escapeHtml(label('VAS_276_PrevPage', 'Previous page')) + '">' + icon('prev') + '</button>' +
+                        '<span class="vas276-ptxt" data-msgkey="VAS_276_Of">' + formatNum(docsState.page + 1) + ' ' + escapeHtml(label('VAS_276_Of', 'of')) + ' ' + formatNum(pages) + '</span>' +
+                        '<button type="button" class="vas276-pbtn" data-dir="1"' + (docsState.page >= pages - 1 ? ' disabled' : '') + ' data-msgkey="VAS_276_NextPage" aria-label="' + escapeHtml(label('VAS_276_NextPage', 'Next page')) + '">' + icon('next') + '</button>' +
                     '</span>' : '<span></span>') +
             '</div>';
 
@@ -650,7 +689,7 @@
            makes this converge instead of looping. */
         function fitDocumentsTable() {
             if (!$mask.hasClass('is-open')) { return; }
-            var el = document.getElementById('vas276-docstbl');
+            var el = ($mask ? $mask.find('#vas276-docstbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el) { return; }
             var avail = el.clientHeight;
             if (avail < 40) { return; }
@@ -720,3 +759,78 @@
     };
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

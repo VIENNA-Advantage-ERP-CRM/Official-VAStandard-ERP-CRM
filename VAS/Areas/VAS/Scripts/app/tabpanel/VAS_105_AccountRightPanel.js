@@ -16,6 +16,7 @@
  *   Localization 2026-11-10  All messages are read through one VIS.Msg.translate call
  *                        (VAS_105_ keys for previously hard-coded text); dates, times,
  *                        amounts and counts follow the browser culture (Intl).
+ *   VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  ******************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -83,8 +84,38 @@
 
 
         // ── Helpers ──────────────────────────────────────────────────────────
+        // VAI154: mail bodies are HTML written by outside senders. Before one is put on the page or into the reply editor,
+        // drop elements that can run code or load other pages, and every on* handler / javascript: link.
+        function sanitizeMailHtml(html) {
+            var tpl = document.createElement('template');
+            tpl.innerHTML = String(html || '');
+            var bad = tpl.content.querySelectorAll('script,iframe,object,embed,link,meta,base,form');
+            for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+            var all = tpl.content.querySelectorAll('*');
+            for (var j = 0; j < all.length; j++) {
+                var attrs = all[j].attributes;
+                for (var k = attrs.length - 1; k >= 0; k--) {
+                    var n = attrs[k].name.toLowerCase(), v = String(attrs[k].value || '').replace(/\s+/g, '').toLowerCase();
+                    if (n.indexOf('on') === 0 || ((n === 'href' || n === 'src') && v.indexOf('javascript:') === 0)) {
+                        all[j].removeAttribute(attrs[k].name);
+                    }
+                }
+            }
+            return tpl.innerHTML;
+        }
+
+        // VAI154: texts stored with HTML codes (&amp; ...) are decoded first, so they are not shown as codes
+        var CODES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+        function decodeText(v) {
+            return String(v == null ? '' : v).replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt|quot|apos|nbsp);/g, function (all, code) {
+                if (code.charAt(0) !== '#') return CODES[code];
+                var n = (code.charAt(1) === 'x' || code.charAt(1) === 'X') ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+                return (n > 0 && n <= 0x10FFFF) ? String.fromCodePoint(n) : all;
+            });
+        }
+
         function esc(v) {
-            return String(v == null ? '' : v)
+            return decodeText(v)
                 .replace(/&/g,'&amp;').replace(/</g,'&lt;')
                 .replace(/>/g,'&gt;').replace(/"/g,'&quot;')
                 .replace(/'/g,'&#039;');
@@ -95,6 +126,9 @@
         function loadMessages() {
             var elements = [
                 'Active', 'AddNew', 'Amount', 'Appointment',
+                'AttachmentNotFound', 'Attachments', 'Comments', 'Description', 'DownloadTranscript',   // VAI154
+                'VAS_105_ReplyPrefix', 'VAS_105_TranscriptEmpty', 'VAS_105_TranscriptFailed',
+                'VAS_105_TranscriptNeedsModule', 'VAS_105_TranscriptNotLoaded',
                 'Budget', 'Business', 'Call', 'CC',
                 'Close', 'CompanyInfo', 'Competition', 'Customer',
                 'Daily', 'Date', 'Details', 'Downloaded',
@@ -154,19 +188,35 @@
                 translatedTexts = {};
             }
         }
-        // fb = English fallback shown when the message is missing; when omitted the key itself
-        // is returned (previous behaviour). A missing row comes back empty, as the key itself,
-        // or as '[KeyName]' — all of these count as "not translated".
-        function msg(k, fb) {
+        // VAI154: texts come from AD_Message only. A missing row comes back empty, as the key itself,
+        // or as '[KeyName]' — the key is shown then.
+        function msg(k) {
             if (translatedTexts === null) loadMessages();
             var v = translatedTexts ? translatedTexts[k] : '';
-            if (!v || typeof v !== 'string' || v === k || v.charAt(0) === '[') return (fb != null ? fb : k);
+            if (!v || typeof v !== 'string' || v === k || v.charAt(0) === '[') return k;
             return v;
         }
         // Substitutes {0}, {1}... tokens in a translated sentence.
         function fmtMsg(text) {
             for (var i = 1; i < arguments.length; i++) text = text.split('{' + (i - 1) + '}').join(String(arguments[i]));
             return text;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+        }
+        // Same for an element already on the page; without a key the attribute is removed.
+        function setMsgKey(el) {
+            var keys = [];
+            for (var i = 1; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            if (keys.length) el.setAttribute('data-msgkey', keys.join(', '));
+            else el.removeAttribute('data-msgkey');
         }
 
         // ── Browser-culture formatting helpers ──
@@ -175,13 +225,18 @@
             var n = toNum(v);
             try { return n.toLocaleString(getLang(), opts); } catch (e) { return String(n); }
         }
-        function fmtDays(n)  { return fmtMsg(msg('VAS_105_DaysShort', '{0}d'), fmtNum(n)); }
-        function fmtMins(n)  { return fmtMsg(msg('VAS_105_MinutesShort', '{0}m'), fmtNum(n)); }
-        function fmtHours(n) { return fmtMsg(msg('VAS_105_HoursShort', '{0}h'), fmtNum(n)); }
+        function fmtDays(n)  { return fmtMsg(msg('VAS_105_DaysShort'), fmtNum(n)); }
+        function fmtMins(n)  { return fmtMsg(msg('VAS_105_MinutesShort'), fmtNum(n)); }
+        function fmtHours(n) { return fmtMsg(msg('VAS_105_HoursShort'), fmtNum(n)); }
         // Minutes -> "48m" or "1h 30m" (units come from translated patterns)
         function fmtDuration(totalMins) {
             var dh = Math.floor(totalMins / 60), dm = totalMins % 60;
             return dh > 0 ? (fmtHours(dh) + (dm > 0 ? ' ' + fmtMins(dm) : '')) : fmtMins(dm);
+        }
+        // Message keys of the units fmtDuration shows
+        function durationKeys(totalMins) {
+            var dh = Math.floor(totalMins / 60), dm = totalMins % 60;
+            return dh > 0 ? ['VAS_105_HoursShort', dm > 0 ? 'VAS_105_MinutesShort' : ''] : ['VAS_105_MinutesShort'];
         }
 
         function getSym()  { var d = sectionState.overview.data; return (d && d.currencySymbol) ? String(d.currencySymbol) : ''; }
@@ -216,23 +271,26 @@
             var s = (sym != null ? sym : getSym());
             var p = (prec != null ? Math.max(0, parseInt(prec, 10) || 0) : getPrec());
             var code = (iso != null ? iso : getIso());
-            var n = toNum(v);
-            try {
-                if (code) {
-                    return new Intl.NumberFormat(getLang(), { style: 'currency', currency: code, minimumFractionDigits: p, maximumFractionDigits: p }).format(n);
-                }
-                return s + n.toLocaleString(getLang(), { minimumFractionDigits: p, maximumFractionDigits: p });
-            } catch (e) {
-                return s + n.toFixed(p).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            }
+            return VAS.formatAmountByBrowser(toNum(v), code, p, { symbol: s });   // VAI154: shared VAS formatter
         }
 
-        // Compact amount (K/M/B or L/Cr per currency) via the shared locale-aware helper.
+        // Compact amount in the BROWSER culture (2026-11-19): the unit as well as the digits come from
+        // Intl compact notation - de-DE "2,60 Mio. $", en-US "$2.60M", en-IN "₹2.60Cr" - through
+        // VIS.Util.BrowserCultureFormatter. CurrencyFormat.js (fixed K / M / B units) is only the
+        // fallback when that formatter is not loaded: VAS.formatAmountByBrowser with compact, where
+        // the browser culture places the sign and the minus (20-Nov-2026).
         function fmtM(v, sym, prec, iso) {
             var s = (sym != null ? sym : getSym());
             var p = (prec != null ? Math.max(0, parseInt(prec, 10) || 0) : getPrec());
             var code = (iso != null ? iso : getIso());
             try {
+                if (VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatCompactAmount === 'function') {
+                    var cnum = VIS.Util.BrowserCultureFormatter.formatCompactAmount(Math.abs(toNum(v)), code, p);
+                    return (toNum(v) < 0 ? '-' : '') + withCurrency(s, code, cnum);
+                }
+                if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                    return VAS.formatAmountByBrowser(toNum(v), code, p, { compact: true, symbol: s });
+                }
                 if (VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
                     var num = VIS.Util.formatCompactAmount(Math.abs(toNum(v)), code, p);
                     return (toNum(v) < 0 ? '-' : '') + withCurrency(s, code, num);
@@ -247,6 +305,12 @@
             if (row && row.currencyIso) return String(row.currencyIso);
             if (row && row.currencySymbol) return '';
             return (data && data.currencyIso) ? String(data.currencyIso) : getIso();
+        }
+
+        // VAI154: a record's amount in the record's own currency (symbol, precision, ISO); the given ones when it has none
+        function fmtRow(v, row, sym, prec) {
+            var p = (row && row.currencyPrecision != null) ? row.currencyPrecision : prec;
+            return fmtFull(v, (row && row.currencySymbol) || sym, p, rowIso(row));
         }
 
         // Date-only 'yyyy-mm-dd' -> local Date (no timezone shift); anything else -> null
@@ -349,11 +413,13 @@
         }
 
         // ── Modal ─────────────────────────────────────────────────────────────
-        function showModal(title, meta, bodyHtml, footHtml, wide) {
+        function showModal(title, meta, bodyHtml, footHtml, wide, titleKey, metaKey) {
             var overlay = document.getElementById('vas_105_overlay_' + widgetID);
             if (!overlay) return;
             document.getElementById('vas_105_mtitle_' + widgetID).textContent = title || '';
             document.getElementById('vas_105_mmeta_'  + widgetID).textContent = meta  || '';
+            setMsgKey(document.getElementById('vas_105_mtitle_' + widgetID), titleKey);
+            setMsgKey(document.getElementById('vas_105_mmeta_'  + widgetID), metaKey);
             document.getElementById('vas_105_mbody_'  + widgetID).innerHTML   = bodyHtml || '';
             document.getElementById('vas_105_mfoot_'  + widgetID).innerHTML   = footHtml || '';
             var modal = document.getElementById('vas_105_modal_' + widgetID);
@@ -390,14 +456,14 @@
             var SVG_WHATSAPP = '<svg width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
             var SVG_SEND     = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
 
-            showModal(msg('VAS_105_WhatsApp'), '', '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_Loading')) + '</div>', '', true);
+            showModal(msg('VAS_105_WhatsApp'), '', '<div class="vas_105_acct-empty" data-msgkey="VAS_105_Loading">' + esc(msg('VAS_105_Loading')) + '</div>', '', true, 'VAS_105_WhatsApp');
 
             fetchModal('GetWhatsAppChat', { bPartnerId: currentBpId, topicId: topicId || 0 }, function (err, data) {
                 if (err || !data || !data.topic) {
                     document.getElementById('vas_105_mbody_' + widgetID).innerHTML =
-                        '<div class="vas_105_acct-empty">' + esc(msg('VIS_NoData')) + '</div>';
+                        '<div class="vas_105_acct-empty" data-msgkey="VIS_NoData">' + esc(msg('VIS_NoData')) + '</div>';
                     document.getElementById('vas_105_mfoot_' + widgetID).innerHTML =
-                        '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_wachatClose">' + esc(msg('Close')) + '</button>';
+                        '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_wachatClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
                     $root.find('#' + widgetID + '_wachatClose').on('click', function (e) {
                         e.stopPropagation(); e.stopImmediatePropagation(); closeModal();
                     });
@@ -412,7 +478,7 @@
                     '  <span class="vas_105_wachat-avatar">', SVG_WHATSAPP, '</span>',
                     '  <div>',
                     '    <div class="vas_105_wachat-contact-name">', esc(topic.contactName || ''), '</div>',
-                    '    <div class="vas_105_wachat-contact-meta">', esc(msg('VAS_105_WhatsApp')),
+                    '    <div class="vas_105_wachat-contact-meta" data-msgkey="VAS_105_WhatsApp">', esc(msg('VAS_105_WhatsApp')),
                              topic.chatDate ? ' &middot; ' + esc(topic.chatDate) : '',
                     '    </div>',
                     '  </div>',
@@ -421,7 +487,7 @@
 
                 var bubblesHtml = '<div class="vas_105_wachat-bubbles" id="' + widgetID + '_wachatBubbles">';
                 if (messages.length === 0) {
-                    bubblesHtml += '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_NoEngagement')) + '</div>';
+                    bubblesHtml += '<div class="vas_105_acct-empty" data-msgkey="VAS_105_NoEngagement">' + esc(msg('VAS_105_NoEngagement')) + '</div>';
                 } else {
                     for (var i = 0; i < messages.length; i++) {
                         var m        = messages[i];
@@ -440,12 +506,12 @@
                 var sendHtml = [
                     '<div class="vas_105_wachat-sendbox">',
                     '  <input type="text" class="vas_105_wachat-input" id="', widgetID, '_wachatInput"',
-                    '    placeholder="', esc(msg('VAS_105_TypeMessage')), '" />',
+                    '    data-msgkey="VAS_105_TypeMessage" placeholder="', esc(msg('VAS_105_TypeMessage')), '" />',
                     '  <button class="vas_105_wachat-sendbtn" id="', widgetID, '_wachatSend">', SVG_SEND, '</button>',
                     '</div>'
                 ].join('');
 
-                var footHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_wachatClose">' + esc(msg('Close')) + '</button>';
+                var footHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_wachatClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
 
                 document.getElementById('vas_105_mbody_' + widgetID).innerHTML = contactHtml + bubblesHtml + sendHtml;
                 document.getElementById('vas_105_mfoot_' + widgetID).innerHTML = footHtml;
@@ -553,17 +619,17 @@
         }
 
         // ── Pair-row helpers (company info grid) ──────────────────────────────
-        function pairRow(k, v, last) {
+        function pairRow(k, v, last, kKey) {
             if (!v) return '';
-            return '<div class="vas_105_acct-pair"><span class="vas_105_acct-pair__k">' + esc(k) + '</span>' +
+            return '<div class="vas_105_acct-pair"><span class="vas_105_acct-pair__k"' + msgKeyAttr(kKey) + '>' + esc(k) + '</span>' +
                    '<span class="vas_105_acct-pair__v">' + esc(v) + '</span></div>';
         }
-        function pairRowLink(k, v, href) {
+        function pairRowLink(k, v, href, kKey) {
             if (!v) return '';
             var valHtml = href
                 ? '<a href="' + esc(href) + '" target="_blank" rel="noopener" style="color:var(--acct-link);">' + esc(v) + '</a>'
                 : esc(v);
-            return '<div class="vas_105_acct-pair"><span class="vas_105_acct-pair__k">' + esc(k) + '</span>' +
+            return '<div class="vas_105_acct-pair"><span class="vas_105_acct-pair__k"' + msgKeyAttr(kKey) + '>' + esc(k) + '</span>' +
                    '<span class="vas_105_acct-pair__v">' + valHtml + '</span></div>';
         }
 
@@ -577,7 +643,7 @@
         }
 
         function emptyState(msgKey) {
-            return '<div class="vas_105_acct-empty">' + esc(msg(msgKey)) + '</div>';
+            return '<div class="vas_105_acct-empty"' + msgKeyAttr(msgKey) + '>' + esc(msg(msgKey)) + '</div>';
         }
 
         // ── renderSec dispatcher ──────────────────────────────────────────────
@@ -586,10 +652,10 @@
             if (!el) return;
             var s = sectionState[secName];
             if (s.loading) { el.innerHTML = skelLines(3); return; }
-            if (s.error)   { el.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>'; return; }
+            if (s.error)   { el.innerHTML = '<div class="vas_105_acct-errtxt" data-msgkey="VAS_105_LoadError">' + esc(msg('VAS_105_LoadError')) + '</div>'; return; }
             switch (secName) {
                 case 'overview':   renderOverview(el, s.data);   break;
-                case 'contacts':   renderContacts(el, s.data);   break;
+                case 'contacts':   renderContacts(el, s.data); setTimeout(formatPhones, 0); break;
                 case 'locations':  renderLocations(el, s.data);  break;
                 case 'opps':       renderOpps(el, s.data);       break;
                 case 'contracts':  renderContracts(el, s.data);  break;
@@ -635,41 +701,41 @@
                   '<div style="min-width:0;">' +
                     '<div style="display:flex;align-items:center;gap:0.625em;flex-wrap:wrap;">' +
                       '<span style="font-size:1.5em;font-weight:700;color:var(--acct-text);">' + esc(data.name || '') + '</span>' +
-                      '<span class="vas_105_acct-tag vas_105_acct-tag--customer">' + esc(msg('Customer')) + '</span>' +
-                      (data.isVendor ? '<span class="vas_105_acct-tag vas_105_acct-tag--vendor">' + esc(msg('Vendor')) + '</span>' : '') +
+                      '<span class="vas_105_acct-tag vas_105_acct-tag--customer" data-msgkey="Customer">' + esc(msg('Customer')) + '</span>' +
+                      (data.isVendor ? '<span class="vas_105_acct-tag vas_105_acct-tag--vendor" data-msgkey="Vendor">' + esc(msg('Vendor')) + '</span>' : '') +
                       '<span class="vas_105_acct-tag ' + tierCls + '" style="letter-spacing:0.1em;">' + tierHtml + '</span>' +
                     '</div>' +
-                    '<div class="vas_105_acct-id-sub">' + esc(subParts.join(' · ')) + '</div>' +
+                    '<div class="vas_105_acct-id-sub"' + msgKeyAttr(data.owner ? 'VAS_105_Owner' : '') + '>' + esc(subParts.join(' · ')) + '</div>' +
                   '</div>' +
                   '<div class="vas_105_acct-id-actions">' +
-                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="vas_105_btn_sched_' + widgetID + '">' +
+                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="vas_105_btn_sched_' + widgetID + '" data-msgkey="VAS_105_ScheduleMeeting">' +
                       '<i class="ti ti-calendar-plus" style="font-size:1em;"></i>' + esc(msg('VAS_105_ScheduleMeeting')) +
                     '</button>' +
                   '</div>' +
                 '</div>' +
 
                 '<div class="vas_105_acct-kpi" style="margin-top:1.5em;">' +
-                  '<div><div class="vas_105_acct-kpi__lbl">' + esc(msg('VAS_105_AnnualRevenue')) + '</div>' +
+                  '<div><div class="vas_105_acct-kpi__lbl" data-msgkey="VAS_105_AnnualRevenue">' + esc(msg('VAS_105_AnnualRevenue')) + '</div>' +
                        '<div class="vas_105_acct-kpi__val">' + esc(arrStr) + '</div></div>' +
-                  '<div><div class="vas_105_acct-kpi__lbl">' + esc(msg('VAS_105_HealthScore')) + '</div>' +
+                  '<div><div class="vas_105_acct-kpi__lbl" data-msgkey="VAS_105_HealthScore">' + esc(msg('VAS_105_HealthScore')) + '</div>' +
                        '<div class="vas_105_acct-kpi__val" style="line-height:1;">' + ratingStars(data.tier) + '</div></div>' +
-                  '<div><div class="vas_105_acct-kpi__lbl">' + esc(msg('VAS_105_OpenOpps')) + '</div>' +
+                  '<div><div class="vas_105_acct-kpi__lbl" data-msgkey="VAS_105_OpenOpps">' + esc(msg('VAS_105_OpenOpps')) + '</div>' +
                        '<div class="vas_105_acct-kpi__val" id="vas_105_opp_kpi_' + widgetID + '">' + esc(fmtNum(data.openOpportunities || 0)) + '</div></div>' +
                   (renewalStr
-                      ? '<div><div class="vas_105_acct-kpi__lbl">' + esc(msg('VAS_105_RenewalIn')) + '</div>' +
-                             '<div class="vas_105_acct-kpi__val" style="' + renewalStyle + '">' + esc(renewalStr) + '</div></div>'
+                      ? '<div><div class="vas_105_acct-kpi__lbl" data-msgkey="VAS_105_RenewalIn">' + esc(msg('VAS_105_RenewalIn')) + '</div>' +
+                             '<div class="vas_105_acct-kpi__val" data-msgkey="VIS_Days" style="' + renewalStyle + '">' + esc(renewalStr) + '</div></div>'
                       : '') +
                 '</div>' +
 
                 '<div style="margin-top:1.75em;">' +
-                  '<div class="vas_105_acct-sectitle">' + esc(msg('CompanyInfo')) + '</div>' +
+                  '<div class="vas_105_acct-sectitle" data-msgkey="CompanyInfo">' + esc(msg('CompanyInfo')) + '</div>' +
                   '<div class="vas_105_acct-pairgrid" style="margin-top:0.625em;">' +
-                    pairRow(msg('VAS_105_Industry'), data.industry, false) +
-                    pairRow(msg('VAS_105_Employees'), data.employees ? fmtNum(data.employees) : '', false) +
-                    pairRow(msg('VAS_105_AccountID'), data.accountCode, false) +
-                    pairRow(msg('VAS_105_Region'), data.region, false) +
-                    pairRowLink(msg('VAS_105_Website'), data.website, data.website ? (/^https?:\/\//i.test(data.website) ? data.website : 'https://' + data.website) : '') +
-                    pairRow(msg('VAS_105_Owner'), data.owner, true) +
+                    pairRow(msg('VAS_105_Industry'), data.industry, false, 'VAS_105_Industry') +
+                    pairRow(msg('VAS_105_Employees'), data.employees ? fmtNum(data.employees) : '', false, 'VAS_105_Employees') +
+                    pairRow(msg('VAS_105_AccountID'), data.accountCode, false, 'VAS_105_AccountID') +
+                    pairRow(msg('VAS_105_Region'), data.region, false, 'VAS_105_Region') +
+                    pairRowLink(msg('VAS_105_Website'), data.website, data.website ? (/^https?:\/\//i.test(data.website) ? data.website : 'https://' + data.website) : '', 'VAS_105_Website') +
+                    pairRow(msg('VAS_105_Owner'), data.owner, true, 'VAS_105_Owner') +
                   '</div>' +
                 '</div>';
 
@@ -678,6 +744,15 @@
             // Wire action buttons
             var btnSched = document.getElementById('vas_105_btn_sched_' + widgetID);
             if (btnSched) btnSched.onclick = function (e) { if (e) { e.stopPropagation(); e.stopImmediatePropagation(); } openSchedule(); };
+        }
+
+        // VAI154: writes the marked numbers in the phone format of their country, once the formats are loaded
+        function formatPhones() {
+            var f = VIS.Util && VIS.Util.BrowserCultureFormatter;
+            if (!f || typeof f.phoneWhenReady !== 'function') return;
+            f.phoneWhenReady(function () {
+                $root.find('[data-vas-tel]').each(function () { $(this).text(f.formatPhone($(this).attr('data-vas-tel'))); });
+            });
         }
 
         // ── renderContacts ────────────────────────────────────────────────────
@@ -731,18 +806,18 @@
                         (c.phone
                           ? '<div class="vas_105_acct-contact__phone" style="color:var(--acct-text);">' +
                               '<span style="color:var(--acct-muted);">' + SVG_PHONE + '</span>' +
-                              esc(c.phone) +
+                              '<span data-vas-tel="' + esc(c.phone) + '">' + esc(c.phone) + '</span>' +   // VAI154
                             '</div>'
                           : '') +
                         (c.mobile
                           ? '<div class="vas_105_acct-contact__phone" style="color:var(--acct-text);">' +
                               '<span style="color:var(--acct-muted);">' + SVG_MOBILE + '</span>' +
-                              esc(c.mobile) +
+                              '<span data-vas-tel="' + esc(c.mobile) + '">' + esc(c.mobile) + '</span>' +   // VAI154
                             '</div>'
                           : '') +
                       '</div>' +
                       (c.email
-                        ? '<button type="button" class="vas_105_acct-contact__mailbtn" data-action="contactEmail" data-email="' + esc(c.email) + '" aria-label="' + esc(msg('VAS_Email') + ' ' + (c.name || '')) + '" title="' + esc(c.email) + '">' +
+                        ? '<button type="button" class="vas_105_acct-contact__mailbtn" data-action="contactEmail" data-email="' + esc(c.email) + '" data-msgkey="VAS_Email" aria-label="' + esc(msg('VAS_Email') + ' ' + (c.name || '')) + '" title="' + esc(c.email) + '">' +
                             SVG_MAIL +
                           '</button>'
                         : '') +
@@ -759,11 +834,11 @@
                 var maxPage = Math.ceil(total / CONTACT_PAGE_SIZE) - 1;
                 if (prevBtn) prevBtn.onclick = function () {
                     _contactsPage = Math.max(0, _contactsPage - 1);
-                    renderContacts(el, data);
+                    renderContacts(el, data); setTimeout(formatPhones, 0);
                 };
                 if (nextBtn) nextBtn.onclick = function () {
                     _contactsPage = Math.min(maxPage, _contactsPage + 1);
-                    renderContacts(el, data);
+                    renderContacts(el, data); setTimeout(formatPhones, 0);
                 };
             }
         }
@@ -783,13 +858,15 @@
                     }
                     var cntHtml = esc(fmtNum(allItems.length) + ' ' + msg('VAS_105_Sites'));
                     if (distinctCountries > 1) {
-                        cntHtml += '<span class="vas_105_acct-ctrbadge">' +
+                        cntHtml += '<span class="vas_105_acct-ctrbadge" data-msgkey="VAS_105_Countries">' +
                                        esc(fmtNum(distinctCountries) + ' ' + msg('VAS_105_Countries')) +
                                    '</span>';
                     }
                     cntEl.innerHTML = cntHtml;
+                    setMsgKey(cntEl, 'VAS_105_Sites');
                 } else {
                     cntEl.innerHTML = '';
+                    setMsgKey(cntEl);
                 }
             }
 
@@ -849,12 +926,12 @@
             var chevL = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
             var chevR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
             return '<div class="vas_105_acct-secpager">' +
-                     '<span class="vas_105_acct-secpager__info">' +
+                     '<span class="vas_105_acct-secpager__info" data-msgkey="VAS_040_Showing, of">' +
                        esc(msg('VAS_040_Showing')) + ' <b>' + esc(fmtNum(start)) + ' &ndash; ' + esc(fmtNum(end)) + '</b> ' + esc(msg('of')) + ' <b>' + esc(fmtNum(totalItems)) + '</b>' +
                      '</span>' +
                      '<nav class="vas_105_acct-secpager__nav" role="navigation">' +
                        '<button type="button" class="vas_105_acct-secpager__btn" id="vas_105_' + secKey + 'prev_' + widgetID + '"' + (prevDisabled ? ' disabled' : '') + '>' + chevL + '</button>' +
-                       '<span class="vas_105_acct-secpager__page"><b>' + esc(fmtNum(currentPage + 1)) + '</b>&nbsp;' + esc(msg('of')) + '&nbsp;' + esc(fmtNum(totalPages)) + '</span>' +
+                       '<span class="vas_105_acct-secpager__page" data-msgkey="of"><b>' + esc(fmtNum(currentPage + 1)) + '</b>&nbsp;' + esc(msg('of')) + '&nbsp;' + esc(fmtNum(totalPages)) + '</span>' +
                        '<button type="button" class="vas_105_acct-secpager__btn" id="vas_105_' + secKey + 'next_' + widgetID + '"' + (nextDisabled ? ' disabled' : '') + '>' + chevR + '</button>' +
                      '</nav>' +
                    '</div>';
@@ -891,16 +968,20 @@
             for (var i = 0; i < key.length; i++) { h = (h * 31 + key.charCodeAt(i)) & 0xFFFF; }
             return 'vas_105_acct-stage--c' + ((h % 8) + 1);
         }
-        function stageLabel(code) {
+        function stageKey(code) {
             var map = {
-                'DR': msg('VAS_105_Draft', 'Draft'),
-                'IP': msg('VAS_105_InProgress', 'In Progress'),
-                'CO': msg('VAS_105_Won', 'Won'),
-                'CL': msg('VAS_105_Closed', 'Closed'),
-                'VO': msg('VAS_105_Lost', 'Lost'),
-                'RE': msg('VAS_105_Reversed', 'Reversed')
+                'DR': 'VAS_105_Draft',
+                'IP': 'VAS_105_InProgress',
+                'CO': 'VAS_105_Won',
+                'CL': 'VAS_105_Closed',
+                'VO': 'VAS_105_Lost',
+                'RE': 'VAS_105_Reversed'
             };
-            return map[code] || (code || '—');
+            return map[code] || '';
+        }
+        function stageLabel(code) {
+            var key = stageKey(code);
+            return key ? msg(key) : (code || '—');
         }
 
         function renderOpps(el, data) {
@@ -921,6 +1002,7 @@
             var cntEl = document.getElementById(secId('opps') + '_cnt');
             if (cntEl) {
                 cntEl.textContent = open > 0 ? (fmtNum(open) + ' ' + msg('Open')) : '';
+                setMsgKey(cntEl, open > 0 ? 'Open' : '');
             }
             // Overwrite the server-supplied KPI value so the header always matches the section badge
             var kpiEl = document.getElementById('vas_105_opp_kpi_' + widgetID);
@@ -937,10 +1019,10 @@
             var html =
                 '<div class="vas_105_acct-tablehead" style="grid-template-columns:2.25em 1.7fr 1fr 0.9fr 1fr;gap:0.75em;margin-top:0.5em;">' +
                   '<span></span>' +
-                  '<span>' + esc(msg('VIS_Name'))          + '</span>' +
-                  '<span>' + esc(msg('VAS_105_Stage'))      + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('VAS_Value'))         + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('VAS_105_CloseDate')) + '</span>' +
+                  '<span data-msgkey="VIS_Name">' + esc(msg('VIS_Name'))          + '</span>' +
+                  '<span data-msgkey="VAS_105_Stage">' + esc(msg('VAS_105_Stage'))      + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="VAS_Value">' + esc(msg('VAS_Value'))         + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="VAS_105_CloseDate">' + esc(msg('VAS_105_CloseDate')) + '</span>' +
                 '</div>';
 
             for (var i = 0; i < items.length; i++) {
@@ -956,7 +1038,7 @@
                       '<span class="vas_105_acct-tip" data-tip="' + esc(o.name || '') + '" style="font-size:0.875em;font-weight:700;color:var(--acct-text);">' +
                         '<span class="vas_105_acct-clamp2">' + esc(o.name || '') + '</span>' +
                       '</span>' +
-                      '<span><span class="vas_105_acct-stage ' + stageClass(o.stageCode, o.stageName) + '">' + esc(o.stageName || stageLabel(o.stageCode)) + '</span></span>' +
+                      '<span><span class="vas_105_acct-stage ' + stageClass(o.stageCode, o.stageName) + '"' + msgKeyAttr(o.stageName ? '' : stageKey(o.stageCode)) + '>' + esc(o.stageName || stageLabel(o.stageCode)) + '</span></span>' +
                       '<span style="font-size:0.875em;font-weight:700;color:var(--acct-text);text-align:right;">' + esc(fmtFull(toNum(o.value), iSym, iPrec, iIso)) + '</span>' +
                       '<span style="font-size:0.8125em;color:var(--acct-text-2);text-align:right;">' + esc(fmtDate(o.closeDate)) + '</span>' +
                     '</div>';
@@ -999,17 +1081,21 @@
             if (code === 'DFT' || code === 'SFA')  return 'vas_105_acct-ctstatus--draft';
             return 'vas_105_acct-ctstatus--expired';
         }
-        function contractStatusLabel(code) {
+        function contractStatusKey(code) {
             // C_Contract Processed field
-            if (code === 'Y') return msg('VAS_105_Completed');
-            if (code === 'N') return msg('VAS_105_InProgress');
+            if (code === 'Y') return 'VAS_105_Completed';
+            if (code === 'N') return 'VAS_105_InProgress';
             // VAS_ContractMaster VAS_Status
-            if (code === 'ARD') return msg('VAS_105_Approved');
-            if (code === 'DFT') return msg('VIS_StatusDraft');
-            if (code === 'SFA') return msg('VAS_105_SentForApproval');
-            if (code === 'EXP') return msg('VIS_OverDue');
-            if (code === 'TRM') return msg('VAS_105_Terminated');
-            return code || '—';
+            if (code === 'ARD') return 'VAS_105_Approved';
+            if (code === 'DFT') return 'VIS_StatusDraft';
+            if (code === 'SFA') return 'VAS_105_SentForApproval';
+            if (code === 'EXP') return 'VIS_OverDue';
+            if (code === 'TRM') return 'VAS_105_Terminated';
+            return '';
+        }
+        function contractStatusLabel(code) {
+            var key = contractStatusKey(code);
+            return key ? msg(key) : (code || '—');
         }
 
         function renderContracts(el, data) {
@@ -1033,6 +1119,7 @@
                 if (inProg) parts.push(fmtNum(inProg) + ' ' + msg('VAS_105_InProgress'));
                 if (other  > 0) parts.push(fmtNum(other) + ' ' + msg('VAS_105_Other'));
                 cntEl.textContent = parts.join(' · ');
+                setMsgKey(cntEl, active ? 'Active' : '', inProg ? 'VAS_105_InProgress' : '', other > 0 ? 'VAS_105_Other' : '');
             }
 
             if (!allItems.length) { el.innerHTML = emptyState('VAS_105_NoContracts'); return; }
@@ -1050,7 +1137,7 @@
                 var isOverdue   = (c.statusCode === 'Y' || c.statusCode === 'ARD') && c.endDate && c.endDate < today;
                 var statusCls   = isOverdue ? 'vas_105_acct-ctstatus--expired' : contractStatusClass(c.statusCode);
                 var statusLabel = isOverdue ? msg('VIS_OverDue')                : contractStatusLabel(c.statusCode);
-                var term = [fmtDate(c.startDate), c.endDate ? fmtDate(c.endDate) : msg('VAS_105_Perpetual', 'Perpetual')].filter(Boolean).join(' – ');
+                var term = [fmtDate(c.startDate), c.endDate ? fmtDate(c.endDate) : msg('VAS_105_Perpetual')].filter(Boolean).join(' – ');
                 var cSym  = c.currencySymbol || sym;
                 var cPrec = (c.currencyPrecision != null) ? parseInt(c.currencyPrecision, 10) : prec;
                 var cIso  = rowIso(c, data);
@@ -1060,10 +1147,10 @@
                       '<div style="min-width:0;flex:1;">' +
                         '<div style="display:flex;align-items:center;gap:0.5625em;">' +
                           '<span style="font-size:0.9375em;font-weight:700;color:var(--acct-text);">' + esc(c.name || c.contractNo || '') + '</span>' +
-                          '<span class="vas_105_acct-ctstatus ' + statusCls + '">' + esc(statusLabel) + '</span>' +
-                          '<span class="vas_105_acct-ctsource">' + esc(c.source === 'CC' ? msg('VAS_105_ServiceContract') : msg('VAS_105_Contract')) + '</span>' +
+                          '<span class="vas_105_acct-ctstatus ' + statusCls + '"' + msgKeyAttr(isOverdue ? 'VIS_OverDue' : contractStatusKey(c.statusCode)) + '>' + esc(statusLabel) + '</span>' +
+                          '<span class="vas_105_acct-ctsource"' + msgKeyAttr(c.source === 'CC' ? 'VAS_105_ServiceContract' : 'VAS_105_Contract') + '>' + esc(c.source === 'CC' ? msg('VAS_105_ServiceContract') : msg('VAS_105_Contract')) + '</span>' +
                         '</div>' +
-                        '<div style="margin-top:0.25em;font-size:0.75em;color:var(--acct-text-2);">' + esc(c.typeCode || '') + ' · ' + esc(term) + '</div>' +
+                        '<div style="margin-top:0.25em;font-size:0.75em;color:var(--acct-text-2);"' + msgKeyAttr(c.endDate ? '' : 'VAS_105_Perpetual') + '>' + esc(c.typeCode || '') + ' · ' + esc(term) + '</div>' +
                         (c.productName ? '<div style="margin-top:0.1em;font-size:0.75em;color:var(--acct-text-2);">' + esc(c.productName) + '</div>' : (c.description ? '<div style="margin-top:0.1em;font-size:0.75em;color:var(--acct-text-2);">' + esc(c.description) + '</div>' : '')) +
                         (c.attributeDesc ? '<div style="margin-top:0.1em;font-size:0.75em;color:var(--acct-text-2);">' + esc(c.attributeDesc) + '</div>' : '') +
                       '</div>' +
@@ -1101,10 +1188,17 @@
         // ── renderTickets ─────────────────────────────────────────────────────
         function prioLabel(code) {
             var map = {
-                '1': msg('VAS_105_PriorityHigh', 'High'), '2': msg('VAS_105_PriorityMedium', 'Medium'), '3': msg('VAS_105_PriorityLow', 'Low'),
-                'High': msg('VAS_105_PriorityHigh', 'High'), 'Medium': msg('VAS_105_PriorityMedium', 'Medium'), 'Low': msg('VAS_105_PriorityLow', 'Low')
+                '1': msg('VAS_105_PriorityHigh'), '2': msg('VAS_105_PriorityMedium'), '3': msg('VAS_105_PriorityLow'),
+                'High': msg('VAS_105_PriorityHigh'), 'Medium': msg('VAS_105_PriorityMedium'), 'Low': msg('VAS_105_PriorityLow')
             };
             return map[code] || code || '—';
+        }
+        function prioKey(code) {
+            var map = {
+                '1': 'VAS_105_PriorityHigh', '2': 'VAS_105_PriorityMedium', '3': 'VAS_105_PriorityLow',
+                'High': 'VAS_105_PriorityHigh', 'Medium': 'VAS_105_PriorityMedium', 'Low': 'VAS_105_PriorityLow'
+            };
+            return map[code] || '';
         }
         // Priority colour tone — one palette shared by the ticket list pill and the
         // ticket detail badge so a priority looks the same in both.
@@ -1156,8 +1250,8 @@
                       '<span class="vas_105_acct-tip" data-tip="' + esc(t.subject || '') + '" style="flex:1;min-width:0;">' +
                         '<span style="display:block;font-size:0.8125em;color:var(--acct-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(t.subject || '') + '</span>' +
                       '</span>' +
-                      '<span class="vas_105_acct-prio" style="background:' + pt.bg + ';color:' + pt.color + ';">' + esc(t.priorityName || prioLabel(t.priorityCode)) + '</span>' +
-                      '<span title="' + esc(age) + '" style="font-size:0.75em;color:var(--acct-text-2);width:8em;text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(age) + '</span>' +
+                      '<span class="vas_105_acct-prio" style="background:' + pt.bg + ';color:' + pt.color + ';"' + msgKeyAttr(t.priorityName ? '' : prioKey(t.priorityCode)) + '>' + esc(t.priorityName || prioLabel(t.priorityCode)) + '</span>' +
+                      '<span' + msgKeyAttr(t.ageDays != null ? 'VAS_105_DaysShort' : '') + ' title="' + esc(age) + '" style="font-size:0.75em;color:var(--acct-text-2);width:8em;text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(age) + '</span>' +
                     '</div>';
             }
 
@@ -1192,13 +1286,17 @@
             if (code === 'CL') return 'vas_105_acct-odstatus--cancelled';
             return 'vas_105_acct-odstatus--processing';
         }
+        function orderStatusKey(code) {
+            if (code === 'CO') return 'VAS_105_Fulfilled';
+            if (code === 'VO') return 'VAS_105_Cancelled';
+            if (code === 'DR') return 'VAS_105_Draft';
+            if (code === 'IP') return 'VAS_105_Processing';
+            if (code === 'CL') return 'VAS_105_Closed';
+            return '';
+        }
         function orderStatusLabel(code) {
-            if (code === 'CO') return msg('VAS_105_Fulfilled', 'Fulfilled');
-            if (code === 'VO') return msg('VAS_105_Cancelled', 'Cancelled');
-            if (code === 'DR') return msg('VAS_105_Draft', 'Draft');
-            if (code === 'IP') return msg('VAS_105_Processing', 'Processing');
-            if (code === 'CL') return msg('VAS_105_Closed', 'Closed');
-            return code || '—';
+            var key = orderStatusKey(code);
+            return key ? msg(key) : (code || '—');
         }
 
         function renderOrders(el, data) {
@@ -1213,10 +1311,10 @@
             var html =
                 '<div class="vas_105_acct-tablehead" style="grid-template-columns:2.25em 1fr 1.2fr 1fr 0.8fr;gap:0.75em;margin-top:0.5em;">' +
                   '<span></span>' +
-                  '<span>' + esc(msg('VAS_105_OrderNo'))  + '</span>' +
-                  '<span>' + esc(msg('VAS_105_Items'))    + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('Amount')) + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('Status')) + '</span>' +
+                  '<span data-msgkey="VAS_105_OrderNo">' + esc(msg('VAS_105_OrderNo'))  + '</span>' +
+                  '<span data-msgkey="VAS_105_Items">' + esc(msg('VAS_105_Items'))    + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="Amount">' + esc(msg('Amount')) + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="Status">' + esc(msg('Status')) + '</span>' +
                 '</div>';
 
             for (var i = 0; i < items.length; i++) {
@@ -1237,7 +1335,7 @@
                         '<span style="display:block;font-size:0.8125em;color:var(--acct-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(o.items || '') + '</span>' +
                       '</span>' +
                       '<span style="font-size:0.875em;font-weight:700;color:var(--acct-text);text-align:right;">' + esc(fmtFull(toNum(o.amount), oSym, oPrec, oIso)) + '</span>' +
-                      '<span style="text-align:right;"><span class="vas_105_acct-odstatus ' + orderStatusClass(o.statusCode) + '">' + esc(orderStatusLabel(o.statusCode)) + '</span></span>' +
+                      '<span style="text-align:right;"><span class="vas_105_acct-odstatus ' + orderStatusClass(o.statusCode) + '"' + msgKeyAttr(orderStatusKey(o.statusCode)) + '>' + esc(orderStatusLabel(o.statusCode)) + '</span></span>' +
                     '</div>';
             }
 
@@ -1273,12 +1371,16 @@
             return map[code] || 'vas_105_acct-ivstatus--open';
         }
         // Display text for the invoice pay status (the code itself drives the CSS class above)
+        function ivStatusKey(code) {
+            if (code === 'Paid')    return 'VAS_105_Paid';
+            if (code === 'Overdue') return 'VIS_OverDue';
+            if (code === 'Partial') return 'VAS_105_Partial';
+            if (!code || code === 'Open') return 'Open';
+            return '';
+        }
         function ivStatusLabel(code) {
-            if (code === 'Paid')    return msg('VAS_105_Paid', 'Paid');
-            if (code === 'Overdue') return msg('VIS_OverDue', 'Overdue');
-            if (code === 'Partial') return msg('VAS_105_Partial', 'Partial');
-            if (!code || code === 'Open') return msg('Open', 'Open');
-            return code;
+            var key = ivStatusKey(code);
+            return key ? msg(key) : code;
         }
 
         function renderInvoices(el, data) {
@@ -1293,11 +1395,11 @@
             var html =
                 '<div class="vas_105_acct-tablehead" style="grid-template-columns:2.25em 1fr 0.9fr 0.9fr 1fr 0.8fr;gap:0.75em;margin-top:0.5em;">' +
                   '<span></span>' +
-                  '<span>' + esc(msg('InvoiceNo')) + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('Amount'))  + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('VAS_105_Paid')) + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('DueDate')) + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('Status'))  + '</span>' +
+                  '<span data-msgkey="InvoiceNo">' + esc(msg('InvoiceNo')) + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="Amount">' + esc(msg('Amount'))  + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="VAS_105_Paid">' + esc(msg('VAS_105_Paid')) + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="DueDate">' + esc(msg('DueDate')) + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="Status">' + esc(msg('Status'))  + '</span>' +
                 '</div>';
 
             for (var i = 0; i < items.length; i++) {
@@ -1317,7 +1419,7 @@
                         esc((inv.payStatus === 'Paid' || inv.payStatus === 'Partial') ? fmtFull(toNum(inv.paid), iSym, iPrec, iIso) : '—') +
                       '</span>' +
                       '<span style="font-size:0.8125em;color:var(--acct-text-2);text-align:right;">' + esc(fmtDate(inv.dueDate)) + '</span>' +
-                      '<span style="text-align:right;"><span class="vas_105_acct-ivstatus ' + ivStatusClass(inv.payStatus) + '">' + esc(ivStatusLabel(inv.payStatus)) + '</span></span>' +
+                      '<span style="text-align:right;"><span class="vas_105_acct-ivstatus ' + ivStatusClass(inv.payStatus) + '"' + msgKeyAttr(ivStatusKey(inv.payStatus)) + '>' + esc(ivStatusLabel(inv.payStatus)) + '</span></span>' +
                     '</div>';
             }
 
@@ -1384,9 +1486,9 @@
             var html =
                 '<div class="vas_105_acct-tablehead" style="grid-template-columns:2.25em 2fr 1fr 0.8fr;gap:0.75em;margin-top:0.5em;">' +
                   '<span></span>' +
-                  '<span>' + esc(msg('Project')) + '</span>' +
-                  '<span>' + esc(msg('Status'))  + '</span>' +
-                  '<span style="text-align:right;">' + esc(msg('VAS_105_Due')) + '</span>' +
+                  '<span data-msgkey="Project">' + esc(msg('Project')) + '</span>' +
+                  '<span data-msgkey="Status">' + esc(msg('Status'))  + '</span>' +
+                  '<span style="text-align:right;" data-msgkey="VAS_105_Due">' + esc(msg('VAS_105_Due')) + '</span>' +
                 '</div>';
 
             for (var i = 0; i < items.length; i++) {
@@ -1464,7 +1566,7 @@
 
         function renderTaskList(tasks) {
             if (!tasks || tasks.length === 0) {
-                return '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_NoTasks')) + '</div>';
+                return '<div class="vas_105_acct-empty" data-msgkey="VAS_105_NoTasks">' + esc(msg('VAS_105_NoTasks')) + '</div>';
             }
             var today = new Date().toISOString().split('T')[0];
             var html = '';
@@ -1484,7 +1586,7 @@
                 if (t.dueDate) {
                     var dueText = esc(msg('VAS_105_Due')) + ' ' + esc(fmtDateLong(t.dueDate));
                     if (overdue) dueText += ' &middot; ' + esc(msg('VIS_OverDue'));
-                    dueHtml = '<span' + (overdue ? ' class="vas_105_over"' : '') + '>' + dueText + '</span>';
+                    dueHtml = '<span' + (overdue ? ' class="vas_105_over"' : '') + msgKeyAttr('VAS_105_Due', overdue ? 'VIS_OverDue' : '') + '>' + dueText + '</span>';
                 }
 
                 var metaItems = [];
@@ -1498,7 +1600,7 @@
                     '  <input type="checkbox" class="vas_105_tchk" data-task-id="', t.id, '"',
                              done ? ' checked' : '',
                     '  data-is-closed="', String(done), '"',
-                    '  title="', esc(msg('VAS_105_MarkDone')), '">',
+                    '  data-msgkey="VAS_105_MarkDone" title="', esc(msg('VAS_105_MarkDone')), '">',
                     '  <div class="vas_105_taskrow-main" data-task-id="', t.id, '">',
                     '    <div class="', titleCls, '">', esc(t.title || '—'), '</div>',
                     '    <div class="vas_105_taskrow-meta">', metaHtml, '</div>',
@@ -1515,7 +1617,10 @@
             var upcoming = items.filter(function (t) { return !(t.isClosed === true || t.isClosed === 'true'); });
             var previous = items.filter(function (t) { return   t.isClosed === true || t.isClosed === 'true';  });
             var cntEl = document.getElementById(secId('tasks') + '_cnt');
-            if (cntEl) cntEl.textContent = upcoming.length > 0 ? (fmtNum(upcoming.length) + ' ' + msg('Open')) : '';
+            if (cntEl) {
+                cntEl.textContent = upcoming.length > 0 ? (fmtNum(upcoming.length) + ' ' + msg('Open')) : '';
+                setMsgKey(cntEl, upcoming.length > 0 ? 'Open' : '');
+            }
             _bpSectionCounts['tasks'] = items.length;
             applyAddBtnState();
 
@@ -1609,7 +1714,7 @@
             for (var i = 0; i < items.length; i++) {
                 if (items[i].touchType === 'EMAIL') { if (items[i].direction === 'in') inCnt++; else outCnt++; }
             }
-            var emailSub = fmtMsg(msg('VAS_105_EmailInOut', '{0} in · {1} out'), fmtNum(inCnt), fmtNum(outCnt));
+            var emailSub = fmtMsg(msg('VAS_105_EmailInOut'), fmtNum(inCnt), fmtNum(outCnt));
 
             var totalMeetingMins  = counts.totalMeetingMins  || 0;
             var meetingAttendees  = counts.meetingAttendees   || 0;
@@ -1620,35 +1725,41 @@
             if (totalMeetingMins > 0) mtgParts.push(fmtMins(totalMeetingMins));
             if (meetingAttendees > 0) mtgParts.push(fmtNum(meetingAttendees) + ' ' + msg('VAS_105_Attended'));
             var mtgSub = mtgParts.length ? mtgParts.join(' · ') : msg('Transcript');
+            var mtgSubKeys = mtgParts.length
+                ? [totalMeetingMins > 0 ? 'VAS_105_MinutesShort' : '', meetingAttendees > 0 ? 'VAS_105_Attended' : '']
+                : ['Transcript'];
 
             var callParts = [];
             if (totalCallMins > 0) callParts.push(fmtMins(totalCallMins));
             if (connectedCalls > 0) callParts.push(fmtNum(connectedCalls) + ' ' + msg('VAS_105_Connected'));
             var callSub = callParts.length ? callParts.join(' · ') : msg('VAS_105_Connected');
+            var callSubKeys = callParts.length
+                ? [totalCallMins > 0 ? 'VAS_105_MinutesShort' : '', connectedCalls > 0 ? 'VAS_105_Connected' : '']
+                : ['VAS_105_Connected'];
 
-            function statCard(svgIcon, count, labelKey, sub, action) {
+            function statCard(svgIcon, count, labelKey, sub, action, subKeys) {
                 var cls   = 'vas_105_eng-statcard' + (action ? ' vas_105_eng-statcard--clickable' : '');
                 var attrs = action ? ' data-action="' + action + '"' : '';
                 return [
                     '<div class="', cls, '"', attrs, '>',
                     '  <div class="vas_105_eng-statcard-icon">', svgIcon, '</div>',
                     '  <div class="vas_105_eng-statcard-count">', esc(fmtNum(count)), '</div>',
-                    '  <div class="vas_105_eng-statcard-label">', esc(msg(labelKey)), '</div>',
-                    '  <div class="vas_105_eng-statcard-sub">', esc(sub), '</div>',
+                    '  <div class="vas_105_eng-statcard-label"' + msgKeyAttr(labelKey) + '>', esc(msg(labelKey)), '</div>',
+                    '  <div class="vas_105_eng-statcard-sub"' + msgKeyAttr.apply(null, subKeys || []) + '>', esc(sub), '</div>',
                     '</div>'
                 ].join('');
             }
 
             var html = '<div class="vas_105_eng-statstrip">';
-            html += statCard(SVG_LIST,     counts.total    || 0, 'VAS_105_AllTouches', msg('VAS_105_Last30Days'));
-            html += statCard(SVG_PHONE,    counts.calls    || 0, 'VAS_105_Calls',      callSub);
-            html += statCard(SVG_CALENDAR, counts.meetings || 0, 'VAS_105_Meetings',   mtgSub);
-            html += statCard(SVG_MAIL,     counts.emails   || 0, 'VAS_105_Emails',     emailSub);
-            html += statCard(SVG_WHATSAPP, counts.chat     || 0, 'VAS_105_WhatsApp',   msg('VAS_105_WhatsApp'), 'openChat');
+            html += statCard(SVG_LIST,     counts.total    || 0, 'VAS_105_AllTouches', msg('VAS_105_Last30Days'), '', ['VAS_105_Last30Days']);
+            html += statCard(SVG_PHONE,    counts.calls    || 0, 'VAS_105_Calls',      callSub, '', callSubKeys);
+            html += statCard(SVG_CALENDAR, counts.meetings || 0, 'VAS_105_Meetings',   mtgSub, '', mtgSubKeys);
+            html += statCard(SVG_MAIL,     counts.emails   || 0, 'VAS_105_Emails',     emailSub, '', ['VAS_105_EmailInOut']);
+            html += statCard(SVG_WHATSAPP, counts.chat     || 0, 'VAS_105_WhatsApp',   msg('VAS_105_WhatsApp'), 'openChat', ['VAS_105_WhatsApp']);
             html += '</div>';
 
             if (items.length === 0) {
-                html += '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_NoEngagement')) + '</div>';
+                html += '<div class="vas_105_acct-empty" data-msgkey="VAS_105_NoEngagement">' + esc(msg('VAS_105_NoEngagement')) + '</div>';
                 el.innerHTML = html;
                 return;
             }
@@ -1672,18 +1783,23 @@
                 var isLast = (i === engEnd - 1);
 
                 var titleText = item.title || '';
+                var titleKeys = [];
                 if (item.touchType === 'NOTE') {
                     titleText = (item.title || msg('Notes')) + (item.who ? ' · ' + item.who : '');
+                    titleKeys = [item.title ? '' : 'Notes'];
                 } else if (item.touchType === 'EMAIL' || item.touchType === 'LETTER') {
                     // direction='out': CRM user (who) is the sender → "From who"; direction='in': recipient → "To who"
                     var emailPrefix = item.direction === 'in' ? msg('To') : msg('From');
                     titleText = (item.title || '') + (item.who ? ' · ' + emailPrefix + ' ' + item.who : '');
+                    titleKeys = [item.who ? (item.direction === 'in' ? 'To' : 'From') : ''];
                 } else if (item.touchType === 'CHAT') {
                     titleText = msg('VAS_105_WhatsApp') + (item.who ? ' · ' + msg('VAS_105_With') + ' ' + item.who : '');
+                    titleKeys = ['VAS_105_WhatsApp', item.who ? 'VAS_105_With' : ''];
                 } else if (item.touchType === 'MEETING') {
                     var durStr = '';
                     if (item.durationMins > 0) {
                         durStr = fmtDuration(item.durationMins);
+                        titleKeys = durationKeys(item.durationMins);
                     }
                     // Meeting time sits beside the heading; the card's top-right
                     // timestamp is the appointment's created time.
@@ -1694,20 +1810,20 @@
                 }
 
                 var dirBadge = '';
-                if (item.direction === 'in')  dirBadge = '<span class="vas_105_eng-dir-in">'  + esc(msg('VAS_105_Incoming')) + '</span>';
-                if (item.direction === 'out') dirBadge = '<span class="vas_105_eng-dir-out">' + esc(msg('VAS_105_Outgoing')) + '</span>';
+                if (item.direction === 'in')  dirBadge = '<span class="vas_105_eng-dir-in" data-msgkey="VAS_105_Incoming">'  + esc(msg('VAS_105_Incoming')) + '</span>';
+                if (item.direction === 'out') dirBadge = '<span class="vas_105_eng-dir-out" data-msgkey="VAS_105_Outgoing">' + esc(msg('VAS_105_Outgoing')) + '</span>';
 
                 var metaHtml = '';
                 if (item.touchType === 'MEETING') {
                     var mtParts = [];
                     if (item.who) mtParts.push(esc(item.who));
-                    if (item.hasTranscript) mtParts.push('<span class="vas_105_eng-meta-badge">' + SVG_TRANSCRIPT + ' ' + esc(msg('Transcript')) + '</span>');
+                    if (item.hasTranscript) mtParts.push('<span class="vas_105_eng-meta-badge" data-msgkey="Transcript">' + SVG_TRANSCRIPT + ' ' + esc(msg('Transcript')) + '</span>');
                     metaHtml = mtParts.join('&nbsp;&nbsp;');
                 } else if (item.touchType === 'EMAIL' || item.touchType === 'LETTER') {
                     var emParts = [];
                     if (item.who) emParts.push(esc(item.who));
-                    if (item.direction === 'in')  emParts.push('<span class="vas_105_eng-meta-badge">' + SVG_REPLY + ' ' + esc(msg('VAS_105_ReplyReceived')) + '</span>');
-                    if (item.direction === 'out') emParts.push('<span class="vas_105_eng-meta-badge">' + SVG_SEND  + ' ' + esc(msg('Sent')) + '</span>');
+                    if (item.direction === 'in')  emParts.push('<span class="vas_105_eng-meta-badge" data-msgkey="VAS_105_ReplyReceived">' + SVG_REPLY + ' ' + esc(msg('VAS_105_ReplyReceived')) + '</span>');
+                    if (item.direction === 'out') emParts.push('<span class="vas_105_eng-meta-badge" data-msgkey="Sent">' + SVG_SEND  + ' ' + esc(msg('Sent')) + '</span>');
                     metaHtml = emParts.join('&nbsp;&nbsp;');
                 } else if (item.touchType === 'CALL' || item.touchType === 'CHAT') {
                     metaHtml = item.who ? esc(item.who) : '';
@@ -1738,12 +1854,12 @@
                     '  <div class="', cardClass, '"', cardAttr, '>',
                     '    <div class="vas_105_eng-tl-card-top">',
                     '      <span class="vas_105_eng-badge" style="background:', bCfg.bg, ';color:', bCfg.color, ';">',
-                    '        <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;">', icon, ' ', esc(msg(bCfg.labelKey)), '</span>',
+                    '        <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;"' + msgKeyAttr(bCfg.labelKey) + '>', icon, ' ', esc(msg(bCfg.labelKey)), '</span>',
                     '      </span>',
                     dirBadge,
                     '      <span class="vas_105_eng-ts">', esc(fmtEngTs(item.whenTs)), '</span>',
                     '    </div>',
-                    '    <div class="vas_105_eng-tl-title">', esc(titleText), '</div>',
+                    '    <div class="vas_105_eng-tl-title"' + msgKeyAttr.apply(null, titleKeys) + '>', esc(titleText), '</div>',
                     (isMeeting && item.description) ? '<div class="vas_105_eng-tl-preview">' + esc(item.description) + '</div>' : '',
                     item.preview ? '<div class="vas_105_eng-tl-preview">' + (item.touchType === 'CHAT' ? '&ldquo;' + esc(item.preview) + '&rdquo;' : esc(item.preview)) + '</div>' : '',
                     metaHtml ? '<div class="vas_105_eng-tl-meta">' + metaHtml + '</div>' : '',
@@ -1781,7 +1897,7 @@
 
             var listHtml = '';
             if (!items.length) {
-                listHtml = '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_NoNotes')) + '</div>';
+                listHtml = '<div class="vas_105_acct-empty" data-msgkey="VAS_105_NoNotes">' + esc(msg('VAS_105_NoNotes')) + '</div>';
             } else {
                 for (var i = 0; i < items.length; i++) {
                     var n = items[i];
@@ -1789,7 +1905,7 @@
                         listHtml +=
                             '<div class="vas_105_acct-pinned" style="margin-bottom:0.625em;">' +
                               '<div style="display:flex;align-items:center;gap:0.5em;">' +
-                                '<span class="vas_105_acct-pinned__tag">' + esc(msg('VAS_105_Pinned', 'PINNED')) + '</span>' +
+                                '<span class="vas_105_acct-pinned__tag" data-msgkey="VAS_105_Pinned">' + esc(msg('VAS_105_Pinned')) + '</span>' +
                                 '<span style="font-size:0.75em;color:var(--acct-text-2);">' + esc(n.author||'') + ' · ' + esc(n.created||'') + '</span>' +
                               '</div>' +
                               '<div style="margin-top:0.375em;font-size:0.8125em;color:var(--acct-text);line-height:1.5;">' + esc(n.noteText||'') + '</div>' +
@@ -1807,15 +1923,15 @@
             var postBoxHtml = available
                 ?
                     '<div class="vas_105_acct-notebox">' +
-                      '<textarea id="vas_105_note_input_' + widgetID + '" placeholder="' + esc(msg('VAS_105_AddNote')) + '" aria-label="' + esc(msg('VAS_105_AddNote')) + '"></textarea>' +
+                      '<textarea id="vas_105_note_input_' + widgetID + '" data-msgkey="VAS_105_AddNote" placeholder="' + esc(msg('VAS_105_AddNote')) + '" aria-label="' + esc(msg('VAS_105_AddNote')) + '"></textarea>' +
                       '<div class="vas_105_acct-notebox__foot">' +
-                        '<span class="vas_105_acct-notebox__hint">' + esc(msg('VAS_105_VisibleToTeam')) + '</span>' +
-                        '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_note_post_' + widgetID + '">' +
+                        '<span class="vas_105_acct-notebox__hint" data-msgkey="VAS_105_VisibleToTeam">' + esc(msg('VAS_105_VisibleToTeam')) + '</span>' +
+                        '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_note_post_' + widgetID + '" data-msgkey="VAS_105_PostNote">' +
                           '<i class="ti ti-send" style="font-size:0.9375em;"></i>' + esc(msg('VAS_105_PostNote')) +
                         '</button>' +
                       '</div>' +
                     '</div>'
-                : '<div class="vas_105_acct-empty" style="font-size:0.75em;">' + esc(msg('VAS_105_ExtNotAvail')) + '</div>';
+                : '<div class="vas_105_acct-empty" style="font-size:0.75em;" data-msgkey="VAS_105_ExtNotAvail">' + esc(msg('VAS_105_ExtNotAvail')) + '</div>';
 
             el.innerHTML = listHtml + postBoxHtml;
 
@@ -1832,20 +1948,20 @@
         }
 
         // ── Detail modals ─────────────────────────────────────────────────────
-        function detailRow(label, value) {
+        function detailRow(label, value, labelKey, valueKey) {
             if (!value) return '';
             return '<div style="display:flex;justify-content:space-between;padding:0.625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                   '<span style="font-size:1em;color:#5F7283;">' + esc(label) + '</span>' +
-                   '<span style="font-size:1em;color:#102C3F;">' + esc(value) + '</span></div>';
+                   '<span style="font-size:1em;color:#5F7283;"' + msgKeyAttr(labelKey) + '>' + esc(label) + '</span>' +
+                   '<span style="font-size:1em;color:#102C3F;"' + msgKeyAttr(valueKey) + '>' + esc(value) + '</span></div>';
         }
 
         // Standard two-button footer for all record detail modals.
         // The "Open record" button onclick is wired by each caller after showModal().
         function detailFoot() {
             var closeHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" ' +
-                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' +
+                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' +
                             esc(msg('VIS_Close')) + '</button>';
-            var openHtml  = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_openrec_' + widgetID + '">' +
+            var openHtml  = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_openrec_' + widgetID + '" data-msgkey="VAS_105_OpenRecord">' +
                             esc(msg('VAS_105_OpenRecord')) + '</button>';
             return '<div style="display:flex;gap:0.5em;justify-content:flex-end;">' + closeHtml + openHtml + '</div>';
         }
@@ -1854,11 +1970,11 @@
         function contractFoot() {
             var SVG_DOC   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
             var closeHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" ' +
-                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' +
+                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' +
                             esc(msg('VIS_Close')) + '</button>';
             var openHtml  = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_openrec_' + widgetID + '" ' +
                             'style="display:inline-flex;align-items:center;gap:0.375em;">' +
-                            SVG_DOC + '<span>' + esc(msg('VAS_105_OpenContract')) + '</span></button>';
+                            SVG_DOC + '<span data-msgkey="VAS_105_OpenContract">' + esc(msg('VAS_105_OpenContract')) + '</span></button>';
             return '<div style="display:flex;gap:0.5em;justify-content:flex-end;">' + closeHtml + openHtml + '</div>';
         }
 
@@ -1866,11 +1982,11 @@
         function oppFoot() {
             var SVG_OPP   = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>';
             var closeHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" ' +
-                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' +
+                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' +
                             esc(msg('VIS_Close')) + '</button>';
             var openHtml  = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_openrec_' + widgetID + '" ' +
                             'style="display:inline-flex;align-items:center;gap:0.375em;">' +
-                            SVG_OPP + '<span>' + esc(msg('VAS_105_OpenOpportunity')) + '</span></button>';
+                            SVG_OPP + '<span data-msgkey="VAS_105_OpenOpportunity">' + esc(msg('VAS_105_OpenOpportunity')) + '</span></button>';
             return '<div style="display:flex;gap:0.5em;justify-content:flex-end;">' + closeHtml + openHtml + '</div>';
         }
 
@@ -1883,12 +1999,12 @@
             var sLabel   = o.stageName || stageLabel(o.stageCode);
 
             // Helper: a row inside the 2-column section — label left, value right
-            function oRow(lbl, val) {
+            function oRow(lbl, val, lblKey, valKey) {
                 if (val === null || val === undefined || val === '') return '';
                 return '<div style="display:flex;justify-content:space-between;align-items:baseline;' +
                        'gap:0.75em;padding:0.5625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;">' + esc(lbl) + '</span>' +
-                       '<span style="font-size:0.875em;color:#102C3F;text-align:right;">' + esc(String(val)) + '</span>' +
+                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;"' + msgKeyAttr(lblKey) + '>' + esc(lbl) + '</span>' +
+                       '<span style="font-size:0.875em;color:#102C3F;text-align:right;"' + msgKeyAttr(valKey) + '>' + esc(String(val)) + '</span>' +
                        '</div>';
             }
 
@@ -1906,39 +2022,39 @@
                 '<div style="display:flex;align-items:center;gap:0.625em;flex-wrap:wrap;' +
                 'padding-bottom:1em;margin-bottom:1.25em;border-bottom:0.0625em solid #EDF2F6;">' +
                   '<span style="font-size:1.25em;font-weight:700;color:var(--acct-text);">' + esc(o.name || '') + '</span>' +
-                  '<span class="vas_105_acct-stage ' + stageCls + '">' + esc(sLabel) + '</span>' +
+                  '<span class="vas_105_acct-stage ' + stageCls + '"' + msgKeyAttr(o.stageName ? '' : stageKey(o.stageCode)) + '>' + esc(sLabel) + '</span>' +
                 '</div>' +
                 // ── 3-column KPI: Value · Probability · Close date ───────────────
                 '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5em 1em;' +
                 'padding-bottom:1.25em;margin-bottom:1em;border-bottom:0.0625em solid #EDF2F6;">' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_Value')) + '</div>' +
-                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtFull(toNum(o.value), sym, prec)) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;" data-msgkey="VAS_Value">' + esc(msg('VAS_Value')) + '</div>' +
+                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtRow(toNum(o.value), o, sym, prec)) + '</div>' +
                   '</div>' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_105_Probability')) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;" data-msgkey="VAS_105_Probability">' + esc(msg('VAS_105_Probability')) + '</div>' +
                     '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(o.probability ? (fmtNum(o.probability) + '%') : '—') + '</div>' +
                   '</div>' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_105_CloseDate')) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;" data-msgkey="VAS_105_CloseDate">' + esc(msg('VAS_105_CloseDate')) + '</div>' +
                     '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtDate(o.closeDate) || '—') + '</div>' +
                   '</div>' +
                 '</div>' +
                 // ── 2-column detail rows: Owner/Contact + AgeInStage/NextStep ────
                 '<div style="display:grid;grid-template-columns:1fr 1fr;column-gap:2.5em;">' +
                   '<div>' +
-                    oRow(msg('VAS_105_Owner'),      o.owner) +
-                    oRow(msg('VAS_105_AgeInStage'), ageStr) +
+                    oRow(msg('VAS_105_Owner'),      o.owner, 'VAS_105_Owner') +
+                    oRow(msg('VAS_105_AgeInStage'), ageStr, 'VAS_105_AgeInStage', 'VIS_Days') +
                   '</div>' +
                   '<div>' +
-                    oRow(msg('VAS_105_PrimaryContact'), o.primaryContact) +
-                    oRow(msg('VAS_105_NextStep'),        o.nextStep) +
+                    oRow(msg('VAS_105_PrimaryContact'), o.primaryContact, 'VAS_105_PrimaryContact') +
+                    oRow(msg('VAS_105_NextStep'),        o.nextStep, 'VAS_105_NextStep') +
                   '</div>' +
                 '</div>' +
                 descHtml;
 
             var metaStr = [o.name, bpName].filter(Boolean).join(' · ');
-            showModal(msg('VAS_105_OpportunityDetails'), metaStr, body, oppFoot(), false);
+            showModal(msg('VAS_105_OpportunityDetails'), metaStr, body, oppFoot(), false, 'VAS_105_OpportunityDetails');
 
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
             if (btn) btn.onclick = function () { openInWindow('VAS_Opportunity', 'VAS_Opportunity_ID', o.id); };
@@ -1955,11 +2071,11 @@
             var isCC        = c.source === 'CC';
 
             // Shared row: label left, value right, separator bottom
-            function ctRow(lbl, val) {
+            function ctRow(lbl, val, lblKey) {
                 if (val === null || val === undefined || val === '') return '';
                 return '<div style="display:flex;justify-content:space-between;align-items:baseline;' +
                        'gap:0.75em;padding:0.5625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;">' + esc(lbl) + '</span>' +
+                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;"' + msgKeyAttr(lblKey) + '>' + esc(lbl) + '</span>' +
                        '<span style="font-size:0.875em;color:#102C3F;text-align:right;">' + esc(String(val)) + '</span>' +
                        '</div>';
             }
@@ -1984,17 +2100,18 @@
 
             // Date label varies by source: service contract = Bill Date; contract master = Contract Date
             var dateLbl = isCC ? msg('VAS_105_BillDate') : msg('VAS_105_ContractDate');
-            var endHtml = c.endDate ? esc(fmtDate(c.endDate)) : '<em style="color:var(--acct-muted);">' + esc(msg('VAS_105_Perpetual', 'Perpetual')) + '</em>';
+            var dateKey = isCC ? 'VAS_105_BillDate' : 'VAS_105_ContractDate';
+            var endHtml = c.endDate ? esc(fmtDate(c.endDate)) : '<em style="color:var(--acct-muted);" data-msgkey="VAS_105_Perpetual">' + esc(msg('VAS_105_Perpetual')) + '</em>';
 
             var body =
                 // ── Heading: document no + status badge + source badge ─────────
                 '<div style="display:flex;align-items:center;gap:0.625em;flex-wrap:wrap;' +
                 'padding-bottom:1em;margin-bottom:1.125em;border-bottom:0.0625em solid #EDF2F6;">' +
-                  '<span style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' +
+                  '<span style="font-size:1.125em;font-weight:700;color:var(--acct-text);"' + msgKeyAttr(c.contractNo ? '' : 'VAS_105_Contract') + '>' +
                     esc(c.contractNo || msg('VAS_105_Contract')) +
                   '</span>' +
-                  '<span class="vas_105_acct-ctstatus ' + statusCls + '">' + esc(statusLabel) + '</span>' +
-                  '<span class="vas_105_acct-ctsource">' +
+                  '<span class="vas_105_acct-ctstatus ' + statusCls + '"' + msgKeyAttr(isOverdue ? 'VIS_OverDue' : contractStatusKey(c.statusCode)) + '>' + esc(statusLabel) + '</span>' +
+                  '<span class="vas_105_acct-ctsource"' + msgKeyAttr(isCC ? 'VAS_105_ServiceContract' : 'VAS_105_Contract') + '>' +
                     esc(isCC ? msg('VAS_105_ServiceContract') : msg('VAS_105_Contract')) +
                   '</span>' +
                 '</div>' +
@@ -2002,44 +2119,44 @@
                 '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5em 1em;' +
                 'padding-bottom:1.25em;margin-bottom:1em;border-bottom:0.0625em solid #EDF2F6;">' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_Value')) + '</div>' +
-                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtFull(toNum(c.value), sym, prec)) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;" data-msgkey="VAS_Value">' + esc(msg('VAS_Value')) + '</div>' +
+                    '<div style="font-size:1.125em;font-weight:700;color:var(--acct-text);">' + esc(fmtRow(toNum(c.value), c, sym, prec)) + '</div>' +
                   '</div>' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(dateLbl) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;"' + msgKeyAttr(dateKey) + '>' + esc(dateLbl) + '</div>' +
                     '<div style="font-size:1em;font-weight:600;color:var(--acct-text);">' + esc(fmtDate(c.startDate) || '—') + '</div>' +
                   '</div>' +
                   '<div>' +
-                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;">' + esc(msg('VAS_105_Owner')) + '</div>' +
+                    '<div style="font-size:0.75em;color:#5F7283;margin-bottom:0.25em;" data-msgkey="VAS_105_Owner">' + esc(msg('VAS_105_Owner')) + '</div>' +
                     '<div style="font-size:0.875em;color:var(--acct-text);">' + esc(c.ownerName || '—') + '</div>' +
                   '</div>' +
                 '</div>' +
                 // ── 2-column detail rows ──────────────────────────────────────
                 '<div style="display:grid;grid-template-columns:1fr 1fr;column-gap:2.5em;">' +
                   '<div>' +
-                    ctRow(msg('Type'), c.typeName || c.typeCode) +
+                    ctRow(msg('Type'), c.typeName || c.typeCode, 'Type') +
                     '<div style="display:flex;justify-content:space-between;align-items:baseline;' +
                     'gap:0.75em;padding:0.5625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                    '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;">' + esc(msg('VAS_105_Term')) + '</span>' +
+                    '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;" data-msgkey="VAS_105_Term">' + esc(msg('VAS_105_Term')) + '</span>' +
                     '<span style="font-size:0.875em;color:#102C3F;text-align:right;">' + esc(fmtDate(c.startDate)) + ' – ' + endHtml + '</span>' +
                     '</div>' +
                   '</div>' +
                   '<div>' +
-                    ctRow(msg('VAS_105_RenewalType'), c.renewalName || c.renewalCode) +
+                    ctRow(msg('VAS_105_RenewalType'), c.renewalName || c.renewalCode, 'VAS_105_RenewalType') +
                     (productStr
                         ? '<div style="display:flex;justify-content:space-between;align-items:baseline;' +
                           'gap:0.75em;padding:0.5625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                          '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;">' + esc(msg('Product')) + '</span>' +
+                          '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;" data-msgkey="Product">' + esc(msg('Product')) + '</span>' +
                           '<span style="font-size:0.875em;color:#102C3F;text-align:right;">' + productStr + '</span>' +
                           '</div>'
                         : '') +
-                    ctRow(msg('VAS_105_AttrDesc'), c.attributeDesc) +
+                    ctRow(msg('VAS_105_AttrDesc'), c.attributeDesc, 'VAS_105_AttrDesc') +
                   '</div>' +
                 '</div>' +
                 descHtml;
 
             var metaStr = [c.contractNo, bpName].filter(Boolean).join(' · ');
-            showModal(msg('VAS_105_ContractDetails'), metaStr, body, contractFoot(), false);
+            showModal(msg('VAS_105_ContractDetails'), metaStr, body, contractFoot(), false, 'VAS_105_ContractDetails');
 
             // Open record button
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
@@ -2111,10 +2228,11 @@
                 var label = name || prioLabel(code) || code;
                 return '<span style="display:inline-block;border-radius:999px;padding:0.1875em 0.625em;' +
                        'font-size:0.75em;font-weight:700;background:' + bg + ';color:' + color +
-                       ';border:1px solid ' + border + ';">' + esc(label) + '</span>';
+                       ';border:1px solid ' + border + ';"' + msgKeyAttr(name ? '' : prioKey(code)) + '>' + esc(label) + '</span>';
             }
 
             // SLA cell — red/amber text if breached or due today
+            var slaCellKey = '';   // key for the cell itself, when the text has no element of its own
             function slaHtml() {
                 if (!t.dateNextAction) return '—';
                 var d;
@@ -2124,15 +2242,17 @@
                 var today = new Date(); today.setHours(0, 0, 0, 0);
                 var diff = Math.round((d - today) / 86400000);
                 if (diff < 0) {
-                    return '<span style="color:#D14545;font-weight:700;">' +
+                    return '<span style="color:#D14545;font-weight:700;" data-msgkey="VAS_105_DaysShort, VIS_OverDue">' +
                            esc(fmtDate(t.dateNextAction)) + ' (' + esc(fmtDays(-diff)) + ' ' + esc(msg('VIS_OverDue')) + ')</span>';
                 }
                 if (diff === 0) {
-                    return '<span style="color:#9A6500;font-weight:700;">' +
+                    return '<span style="color:#9A6500;font-weight:700;" data-msgkey="VAS_105_DueToday">' +
                            esc(fmtDate(t.dateNextAction)) + ' (' + esc(msg('VAS_105_DueToday')) + ')</span>';
                 }
+                slaCellKey = 'VAS_105_DaysShort';
                 return esc(fmtDate(t.dateNextAction)) + ' (' + esc(fmtDays(diff)) + ')';
             }
+            var slaCell = slaHtml();
 
             var lStyle = 'font-size:0.75em;color:#5F7283;font-weight:400;white-space:nowrap;align-self:center;';
             var vStyle = 'font-size:0.8125em;color:#102C3F;font-weight:700;';
@@ -2142,21 +2262,21 @@
                 '<div style="display:grid;grid-template-columns:auto 1fr auto 1fr;gap:0.625em 0.75em;' +
                 'padding:0.875em 0;margin-bottom:0.875em;' +
                 'border-top:0.0625em solid #EDF2F6;border-bottom:0.0625em solid #EDF2F6;">' +
-                  '<span style="' + lStyle + '">' + esc(msg('Priority')) + '</span>' +
+                  '<span style="' + lStyle + '" data-msgkey="Priority">' + esc(msg('Priority')) + '</span>' +
                   '<span style="' + vStyle + '">' + prioBadge(t.priorityCode, t.priorityName) + '</span>' +
-                  '<span style="' + lStyle + '">' + esc(msg('Status')) + '</span>' +
-                  '<span style="' + vStyle + '">' + esc(t.status || '—') +
+                  '<span style="' + lStyle + '" data-msgkey="Status">' + esc(msg('Status')) + '</span>' +
+                  '<span style="' + vStyle + '"' + msgKeyAttr(t.ageDays ? 'VAS_105_DaysShort' : '') + '>' + esc(t.status || '—') +
                       (t.ageDays ? ' &middot;&nbsp;' + esc(fmtDays(t.ageDays)) : '') + '</span>' +
 
-                  '<span style="' + lStyle + '">' + esc(msg('VAS_105_ReportedBy')) + '</span>' +
+                  '<span style="' + lStyle + '" data-msgkey="VAS_105_ReportedBy">' + esc(msg('VAS_105_ReportedBy')) + '</span>' +
                   '<span style="' + vStyle + '">' + esc(t.contact || '—') + '</span>' +
-                  '<span style="' + lStyle + '">' + esc(msg('VAS_105_AssignedTo')) + '</span>' +
+                  '<span style="' + lStyle + '" data-msgkey="VAS_105_AssignedTo">' + esc(msg('VAS_105_AssignedTo')) + '</span>' +
                   '<span style="' + vStyle + '">' + esc(t.assignedTo || '—') + '</span>' +
 
-                  '<span style="' + lStyle + '">' + esc(msg('VAS_105_Opened')) + '</span>' +
+                  '<span style="' + lStyle + '" data-msgkey="VAS_105_Opened">' + esc(msg('VAS_105_Opened')) + '</span>' +
                   '<span style="' + vStyle + '">' + esc(fmtDate(t.opened) || '—') + '</span>' +
-                  '<span style="' + lStyle + '">' + esc(msg('VAS_105_SLA')) + '</span>' +
-                  '<span style="' + vStyle + '">' + slaHtml() + '</span>' +
+                  '<span style="' + lStyle + '" data-msgkey="VAS_105_SLA">' + esc(msg('VAS_105_SLA')) + '</span>' +
+                  '<span style="' + vStyle + '"' + msgKeyAttr(slaCellKey) + '>' + slaCell + '</span>' +
                 '</div>';
 
             var descHtml = t.description
@@ -2177,15 +2297,15 @@
                 '<polyline points="10 1 15 1 15 6"/><line x1="15" y1="1" x2="7" y2="9"/></svg>';
             var closeBtn = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" ' +
                 'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID +
-                '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' +
+                '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' +
                 esc(msg('VIS_Close')) + '</button>';
             var openBtn = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" ' +
                 'id="vas_105_openrec_' + widgetID + '" style="display:inline-flex;align-items:center;gap:0.375em;">' +
-                SVG_EXT + '<span>' + esc(msg('VAS_105_OpenRecord')) + '</span></button>';
+                SVG_EXT + '<span data-msgkey="VAS_105_OpenRecord">' + esc(msg('VAS_105_OpenRecord')) + '</span></button>';
             var footHtml = '<div style="display:flex;gap:0.5em;justify-content:flex-end;">' + closeBtn + openBtn + '</div>';
 
             var meta = (t.ticketNo || '') + (t.customerName ? ' · ' + t.customerName : '');
-            showModal(msg('VAS_105_TicketDetails'), meta, bodyHtml, footHtml, false);
+            showModal(msg('VAS_105_TicketDetails'), meta, bodyHtml, footHtml, false, 'VAS_105_TicketDetails');
 
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
             if (btn) btn.onclick = function () { openInWindow('R_Request', 'R_Request_ID', t.id); };
@@ -2193,25 +2313,27 @@
 
         function openOrderDetail(o) {
             var sym  = getSym(); var prec = getPrec();
-            var body = detailRow(msg('VAS_105_OrderNo'), o.orderNo) +
-                       detailRow(msg('VAS_105_OrderDate'), fmtDate(o.orderDate)) +
-                       detailRow(msg('VAS_105_Items'), o.items) +
-                       detailRow(msg('Amount'), fmtFull(toNum(o.amount), sym, prec)) +
-                       detailRow(msg('Status'), orderStatusLabel(o.statusCode));
-            showModal(o.orderNo || msg('Order'), msg('VAS_OrderDetails'), body, detailFoot(), false);
+            var body = detailRow(msg('VAS_105_OrderNo'), o.orderNo, 'VAS_105_OrderNo') +
+                       detailRow(msg('VAS_105_OrderDate'), fmtDate(o.orderDate), 'VAS_105_OrderDate') +
+                       detailRow(msg('VAS_105_Items'), o.items, 'VAS_105_Items') +
+                       detailRow(msg('Amount'), fmtRow(toNum(o.amount), o, sym, prec), 'Amount') +
+                       detailRow(msg('Status'), orderStatusLabel(o.statusCode), 'Status', orderStatusKey(o.statusCode));
+            showModal(o.orderNo || msg('Order'), msg('VAS_OrderDetails'), body, detailFoot(), false,
+                      o.orderNo ? '' : 'Order', 'VAS_OrderDetails');
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
             if (btn) btn.onclick = function () { closeModal(); openOrderInWindow(o.id); };
         }
 
         function openInvoiceDetail(inv) {
             var sym  = getSym(); var prec = getPrec();
-            var body = detailRow(msg('InvoiceNo'), inv.invoiceNo) +
-                       detailRow(msg('VIS_InvoiceDate'), fmtDate(inv.invoiceDate)) +
-                       detailRow(msg('DueDate'), fmtDate(inv.dueDate)) +
-                       detailRow(msg('Amount'), fmtFull(toNum(inv.amount), sym, prec)) +
-                       detailRow(msg('VAS_105_Paid'), fmtFull(toNum(inv.paid), sym, prec)) +
-                       detailRow(msg('VAS_105_PayStatus'), inv.payStatus ? ivStatusLabel(inv.payStatus) : '');
-            showModal(inv.invoiceNo || msg('Invoice'), msg('VAS_105_InvoiceDetail'), body, detailFoot(), false);
+            var body = detailRow(msg('InvoiceNo'), inv.invoiceNo, 'InvoiceNo') +
+                       detailRow(msg('VIS_InvoiceDate'), fmtDate(inv.invoiceDate), 'VIS_InvoiceDate') +
+                       detailRow(msg('DueDate'), fmtDate(inv.dueDate), 'DueDate') +
+                       detailRow(msg('Amount'), fmtRow(toNum(inv.amount), inv, sym, prec), 'Amount') +
+                       detailRow(msg('VAS_105_Paid'), fmtRow(toNum(inv.paid), inv, sym, prec), 'VAS_105_Paid') +
+                       detailRow(msg('VAS_105_PayStatus'), inv.payStatus ? ivStatusLabel(inv.payStatus) : '', 'VAS_105_PayStatus', ivStatusKey(inv.payStatus));
+            showModal(inv.invoiceNo || msg('Invoice'), msg('VAS_105_InvoiceDetail'), body, detailFoot(), false,
+                      inv.invoiceNo ? '' : 'Invoice', 'VAS_105_InvoiceDetail');
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
             // Use openInvoiceInWindow so the AR Invoice window is opened by name ('VAS_ARInvoice').
             // openInWindow('C_Invoice',...) resolves AD_Table.AD_Window_ID which points to the
@@ -2235,10 +2357,10 @@
                 '</div>';
 
             // ── 2-column info grid: label left, value right within each column ─
-            function iCell(lbl, val) {
+            function iCell(lbl, val, lblKey) {
                 return '<div style="display:flex;justify-content:space-between;align-items:baseline;' +
                        'gap:0.5em;padding:0.5625em 0;border-bottom:0.0625em solid #EDF2F6;">' +
-                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;">' + esc(lbl) + '</span>' +
+                       '<span style="font-size:0.875em;color:#5F7283;white-space:nowrap;"' + msgKeyAttr(lblKey) + '>' + esc(lbl) + '</span>' +
                        '<span style="font-size:0.875em;font-weight:600;color:#102C3F;text-align:right;">' +
                          esc(String(val || '—')) +
                        '</span></div>';
@@ -2246,12 +2368,12 @@
             var gridHtml =
                 '<div style="display:grid;grid-template-columns:1fr 1fr;column-gap:2.5em;margin-bottom:1em;">' +
                   '<div>' +
-                    iCell(msg('Lead'), p.lead) +
-                    iCell(msg('StartDate'), fmtDate(p.startDate) || '—') +
+                    iCell(msg('Lead'), p.lead, 'Lead') +
+                    iCell(msg('StartDate'), fmtDate(p.startDate) || '—', 'StartDate') +
                   '</div>' +
                   '<div>' +
-                    iCell(msg('Budget'), p.budget ? fmtFull(toNum(p.budget), sym, prec) : '—') +
-                    iCell(msg('VAS_105_Due'), fmtDate(p.due) || '—') +
+                    iCell(msg('Budget'), p.budget ? fmtRow(toNum(p.budget), p, sym, prec) : '—', 'Budget') +
+                    iCell(msg('VAS_105_Due'), fmtDate(p.due) || '—', 'VAS_105_Due') +
                   '</div>' +
                 '</div>';
 
@@ -2277,7 +2399,7 @@
             // ── Phase list placeholder (filled by AJAX below) ─────────────────
             var phaseBlock = hasPhases
                 ? '<div id="vas_105_phaselist_' + widgetID + '" style="margin-top:1em;">' +
-                    '<span style="font-size:0.8125em;color:var(--acct-muted);">' + esc(msg('VAS_105_LoadingPhases')) + '</span>' +
+                    '<span style="font-size:0.8125em;color:var(--acct-muted);" data-msgkey="VAS_105_LoadingPhases">' + esc(msg('VAS_105_LoadingPhases')) + '</span>' +
                   '</div>'
                 : '';
 
@@ -2289,15 +2411,15 @@
                             '<path d="M7 3H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9"/>' +
                             '<polyline points="10 1 15 1 15 6"/><line x1="15" y1="1" x2="7" y2="9"/></svg>';
             var closeHtml = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" ' +
-                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' +
+                            'onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' +
                             esc(msg('VIS_Close')) + '</button>';
             var openHtml  = '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_openrec_' + widgetID + '" ' +
                             'style="display:inline-flex;align-items:center;gap:0.375em;">' +
-                            SVG_EXT + '<span>' + esc(msg('VAS_105_OpenProject')) + '</span></button>';
+                            SVG_EXT + '<span data-msgkey="VAS_105_OpenProject">' + esc(msg('VAS_105_OpenProject')) + '</span></button>';
             var foot = '<div style="display:flex;gap:0.5em;justify-content:flex-end;">' + closeHtml + openHtml + '</div>';
 
             var metaStr = [p.name, bpName].filter(Boolean).join(' · ');
-            showModal(msg('VAS_105_ProjectDetails'), metaStr, body, foot, false);
+            showModal(msg('VAS_105_ProjectDetails'), metaStr, body, foot, false, 'VAS_105_ProjectDetails');
 
             var btn = document.getElementById('vas_105_openrec_' + widgetID);
             if (btn) btn.onclick = function () {
@@ -2338,7 +2460,7 @@
                             var SVG_DONE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                             var SVG_PEND = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>';
                             var ph = '<div style="margin-top:0.75em;margin-bottom:0.25em;">' +
-                                     '<span style="font-size:0.75em;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--acct-muted);">' +
+                                     '<span style="font-size:0.75em;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--acct-muted);" data-msgkey="VAS_105_Phases">' +
                                      esc(msg('VAS_105_Phases')) + '</span></div>';
                             for (var i = 0; i < phases.length; i++) {
                                 var phase = phases[i];
@@ -2362,12 +2484,12 @@
                             }
                             var noteEl = document.getElementById(noteId);
                             if (noteEl && inProgressIdx >= 0) {
-                                var noteText = fmtMsg(msg('VAS_105_PhaseProgress', 'Phase {0} of {1} In Progress.'),
+                                var noteText = fmtMsg(msg('VAS_105_PhaseProgress'),
                                                       fmtNum(phases[inProgressIdx].seqNo), fmtNum(phases.length));
                                 noteEl.innerHTML =
                                     '<span style="display:inline-block;background:#1E3A8A;color:#fff;' +
                                     'border-radius:0.3em;padding:0.1em 0.55em;font-size:0.8em;' +
-                                    'font-weight:700;margin-left:0.25em;line-height:1.5;">' +
+                                    'font-weight:700;margin-left:0.25em;line-height:1.5;" data-msgkey="VAS_105_PhaseProgress">' +
                                     esc(noteText) + '</span>';
                             }
                         } catch (e) {
@@ -2381,8 +2503,8 @@
         // ── Past tickets modal (paged list) ───────────────────────────────────
         function openPastTickets() {
             var body = '<div id="vas_105_past_tick_list_' + widgetID + '">' + skelLines(4) + '</div>';
-            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' + esc(msg('VIS_Close')) + '</button>';
-            showModal(msg('VAS_105_PastTickets'), '', body, foot, true);
+            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' + esc(msg('VIS_Close')) + '</button>';
+            showModal(msg('VAS_105_PastTickets'), '', body, foot, true, 'VAS_105_PastTickets');
 
             $.ajax({
                 url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetTickets',
@@ -2402,7 +2524,7 @@
                         // Show the ticket's actual R_Status (Resolved, Closed, …) instead of a
                         // fixed "Resolved". Closed-type statuses get a neutral slate tone;
                         // everything else keeps the green resolved tone.
-                        var pStatus  = t.status || msg('VAS_105_Resolved', 'Resolved');
+                        var pStatus  = t.status || msg('VAS_105_Resolved');
                         var isClosed = /clos/i.test(t.status || '');
                         var pDot     = isClosed ? '#5F7283' : '#0B6B45';
                         var pPill    = isClosed ? ' style="background:#E8EDF2;color:#46586A;"' : '';
@@ -2410,14 +2532,14 @@
                              '<span class="vas_105_acct-dot" style="background:' + pDot + ';"></span>' +
                              '<span style="font-size:0.8125em;color:var(--acct-muted);width:4.875em;flex-shrink:0;">' + esc(t.ticketNo||'') + '</span>' +
                              '<span style="flex:1;min-width:0;font-size:0.8125em;color:var(--acct-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(t.subject||'') + '</span>' +
-                             '<span class="vas_105_acct-prio vas_105_acct-prio--resolved"' + pPill + '>' + esc(pStatus) + '</span>' +
+                             '<span class="vas_105_acct-prio vas_105_acct-prio--resolved"' + pPill + msgKeyAttr(t.status ? '' : 'VAS_105_Resolved') + '>' + esc(pStatus) + '</span>' +
                              '</div>';
                     }
                     listEl.innerHTML = h;
                 },
                 error: function () {
                     var listEl = document.getElementById('vas_105_past_tick_list_' + widgetID);
-                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>';
+                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt" data-msgkey="VAS_105_LoadError">' + esc(msg('VAS_105_LoadError')) + '</div>';
                 }
             });
         }
@@ -2435,6 +2557,25 @@
         //    user gets "cannot view this information" for the wrong one).
         // 2. VIS.ZoomTarget — fallback when the backend returns 0 (table has no
         //    AD_Window_ID set) so existing single-window tables keep working.
+        // VAI154: Zoom Screen Setting for Forms - the screen a table is shown in, and the window configured for it
+        var SCREEN_BY_TABLE = { C_Order: 'VAS_SalesOrder', C_Invoice: 'VAS_ARInvoice', C_Project: 'VAS_Project',
+            VAS_Opportunity: 'VAS_Opportunity', VAS_ContractMaster: 'VAS_ContractMaster', C_BPartner: 'VAS_CustomerMaster' };
+        function withConfiguredWindow(tableName, done) {
+            var screen = SCREEN_BY_TABLE[tableName];
+            if (!screen) { done(0); return; }
+            $.ajax({
+                url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetConfiguredWindowId',
+                type: 'POST',
+                data: { fields: screen },
+                success: function (raw) {
+                    var id = 0;
+                    try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10) || 0; } catch (e) {}
+                    done(id);
+                },
+                error: function () { done(0); }
+            });
+        }
+
         function openInWindow(tableName, keyField, keyValue) {
             closeModal();
             if (!keyValue || keyValue <= 0 || !window.VIS) return;
@@ -2456,17 +2597,20 @@
                 startWindow(wid);
             }
 
-            $.ajax({
-                url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetWindowIdByTable',
-                type: 'POST',
-                data: { fields: tableName },
-                async: true,
-                success: function (raw) {
-                    var id = 0;
-                    try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10); } catch (e) {}
-                    if (id > 0) { startWindow(id); } else { zoomFallback(); }
-                },
-                error: function () { zoomFallback(); }
+            withConfiguredWindow(tableName, function (configured) {
+                if (configured > 0) { startWindow(configured); return; }
+                $.ajax({
+                    url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetWindowIdByTable',
+                    type: 'POST',
+                    data: { fields: tableName },
+                    async: true,
+                    success: function (raw) {
+                        var id = 0;
+                        try { id = parseInt(typeof raw === 'string' ? JSON.parse(raw) : raw, 10); } catch (e) {}
+                        if (id > 0) { startWindow(id); } else { zoomFallback(); }
+                    },
+                    error: function () { zoomFallback(); }
+                });
             });
         }
 
@@ -2499,8 +2643,8 @@
             var bpName = (sectionState.overview && sectionState.overview.data && sectionState.overview.data.name)
                        ? sectionState.overview.data.name : '';
             var body = '<div id="vas_105_all_ord_list_' + widgetID + '">' + skelLines(4) + '</div>';
-            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' + esc(msg('VIS_Close')) + '</button>';
-            showModal(msg('Orders'), bpName, body, foot, true);
+            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' + esc(msg('VIS_Close')) + '</button>';
+            showModal(msg('Orders'), bpName, body, foot, true, 'Orders');
 
             $.ajax({
                 url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetOrders',
@@ -2518,14 +2662,15 @@
                     var metaEl = document.getElementById('vas_105_mmeta_' + widgetID);
                     if (metaEl && bpName && total > 0) {
                         metaEl.textContent = bpName + ' · ' + fmtNum(total) + ' ' + msg('Orders');
+                        setMsgKey(metaEl, 'Orders');
                     }
                     if (!items.length) { listEl.innerHTML = emptyState('VAS_105_NoOrders'); return; }
                     // Grid: OrderNo+Date stacked | Description | Amount | Status
                     var h = '<div class="vas_105_acct-tablehead" style="grid-template-columns:1.3fr 1.2fr 1fr 0.8fr;margin-bottom:0.25em;">' +
-                            '<span>' + esc(msg('VAS_105_OrderNo'))  + '</span>' +
-                            '<span>' + esc(msg('VAS_105_Items'))    + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('Amount')) + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('Status')) + '</span></div>';
+                            '<span data-msgkey="VAS_105_OrderNo">' + esc(msg('VAS_105_OrderNo'))  + '</span>' +
+                            '<span data-msgkey="VAS_105_Items">' + esc(msg('VAS_105_Items'))    + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="Amount">' + esc(msg('Amount')) + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="Status">' + esc(msg('Status')) + '</span></div>';
                     for (var i = 0; i < items.length; i++) {
                         var o = items[i];
                         h += '<div class="vas_105_acct-clickrow" data-order-id="' + esc(String(o.id || 0)) + '" style="grid-template-columns:1.3fr 1.2fr 1fr 0.8fr;">' +
@@ -2538,8 +2683,8 @@
                              '<span class="vas_105_acct-tip" data-tip="' + esc(o.items||'') + '">' +
                                '<span style="display:block;font-size:0.8125em;color:var(--acct-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(o.items||'') + '</span>' +
                              '</span>' +
-                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtFull(toNum(o.amount), sym, prec)) + '</span>' +
-                             '<span style="text-align:right;"><span class="vas_105_acct-odstatus ' + orderStatusClass(o.statusCode) + '">' + esc(orderStatusLabel(o.statusCode)) + '</span></span>' +
+                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtRow(toNum(o.amount), o, sym, prec)) + '</span>' +
+                             '<span style="text-align:right;"><span class="vas_105_acct-odstatus ' + orderStatusClass(o.statusCode) + '"' + msgKeyAttr(orderStatusKey(o.statusCode)) + '>' + esc(orderStatusLabel(o.statusCode)) + '</span></span>' +
                              '</div>';
                     }
                     listEl.innerHTML = h;
@@ -2558,7 +2703,7 @@
                 },
                 error: function () {
                     var listEl = document.getElementById('vas_105_all_ord_list_' + widgetID);
-                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>';
+                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt" data-msgkey="VAS_105_LoadError">' + esc(msg('VAS_105_LoadError')) + '</div>';
                 }
             });
         }
@@ -2610,8 +2755,8 @@
         function openAllInvoices() {
             var sym = getSym(); var prec = getPrec();
             var body = '<div id="vas_105_all_inv_list_' + widgetID + '">' + skelLines(4) + '</div>';
-            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' + esc(msg('VIS_Close')) + '</button>';
-            showModal(msg('Invoices'), '', body, foot, true);
+            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' + esc(msg('VIS_Close')) + '</button>';
+            showModal(msg('Invoices'), '', body, foot, true, 'Invoices');
 
             $.ajax({
                 url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetInvoices',
@@ -2626,17 +2771,17 @@
                     var items = (parsed && parsed.items) ? parsed.items : [];
                     if (!items.length) { listEl.innerHTML = emptyState('VAS_105_NoInvoices'); return; }
                     var h = '<div class="vas_105_acct-tablehead" style="grid-template-columns:1fr 0.9fr 1fr 0.8fr;margin-bottom:0.25em;">' +
-                            '<span>' + esc(msg('InvoiceNo')) + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('Amount'))  + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('DueDate')) + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('Status'))  + '</span></div>';
+                            '<span data-msgkey="InvoiceNo">' + esc(msg('InvoiceNo')) + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="Amount">' + esc(msg('Amount'))  + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="DueDate">' + esc(msg('DueDate')) + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="Status">' + esc(msg('Status'))  + '</span></div>';
                     for (var i = 0; i < items.length; i++) {
                         var inv = items[i];
                         h += '<div class="vas_105_acct-clickrow" data-invoice-id="' + esc(String(inv.id || 0)) + '" style="grid-template-columns:1fr 0.9fr 1fr 0.8fr;">' +
                              '<span style="font-size:0.8125em;font-weight:700;color:var(--acct-text);">' + esc(inv.invoiceNo||'') + '</span>' +
-                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtFull(toNum(inv.amount), sym, prec)) + '</span>' +
+                             '<span style="font-size:0.875em;font-weight:700;text-align:right;">' + esc(fmtRow(toNum(inv.amount), inv, sym, prec)) + '</span>' +
                              '<span style="font-size:0.8125em;color:var(--acct-text-2);text-align:right;">' + esc(fmtDate(inv.dueDate)) + '</span>' +
-                             '<span style="text-align:right;"><span class="vas_105_acct-ivstatus ' + ivStatusClass(inv.payStatus) + '">' + esc(ivStatusLabel(inv.payStatus)) + '</span></span>' +
+                             '<span style="text-align:right;"><span class="vas_105_acct-ivstatus ' + ivStatusClass(inv.payStatus) + '"' + msgKeyAttr(ivStatusKey(inv.payStatus)) + '>' + esc(ivStatusLabel(inv.payStatus)) + '</span></span>' +
                              '</div>';
                     }
                     listEl.innerHTML = h;
@@ -2655,7 +2800,7 @@
                 },
                 error: function () {
                     var listEl = document.getElementById('vas_105_all_inv_list_' + widgetID);
-                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>';
+                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt" data-msgkey="VAS_105_LoadError">' + esc(msg('VAS_105_LoadError')) + '</div>';
                 }
             });
         }
@@ -2664,8 +2809,8 @@
         function openAllProjects() {
             var sym = getSym(); var prec = getPrec();
             var body = '<div id="vas_105_all_proj_list_' + widgetID + '">' + skelLines(4) + '</div>';
-            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' + esc(msg('VIS_Close')) + '</button>';
-            showModal(msg('VAS_105_Projects'), '', body, foot, true);
+            var foot = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VIS_Close">' + esc(msg('VIS_Close')) + '</button>';
+            showModal(msg('VAS_105_Projects'), '', body, foot, true, 'VAS_105_Projects');
 
             $.ajax({
                 url:  VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/GetProjects',
@@ -2680,9 +2825,9 @@
                     var items = (parsed && parsed.items) ? parsed.items : [];
                     if (!items.length) { listEl.innerHTML = emptyState('VAS_105_NoProjects'); return; }
                     var h = '<div class="vas_105_acct-tablehead" style="grid-template-columns:2fr 1fr 0.8fr;margin-bottom:0.25em;">' +
-                            '<span>' + esc(msg('Project')) + '</span>' +
-                            '<span>' + esc(msg('Status'))  + '</span>' +
-                            '<span style="text-align:right;">' + esc(msg('VAS_105_Due')) + '</span></div>';
+                            '<span data-msgkey="Project">' + esc(msg('Project')) + '</span>' +
+                            '<span data-msgkey="Status">' + esc(msg('Status'))  + '</span>' +
+                            '<span style="text-align:right;" data-msgkey="VAS_105_Due">' + esc(msg('VAS_105_Due')) + '</span></div>';
                     for (var i = 0; i < items.length; i++) {
                         var p = items[i];
                         h += '<div class="vas_105_acct-clickrow" data-proj-idx="' + i + '" style="grid-template-columns:2fr 1fr 0.8fr;">' +
@@ -2705,7 +2850,7 @@
                 },
                 error: function () {
                     var listEl = document.getElementById('vas_105_all_proj_list_' + widgetID);
-                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt">' + esc(msg('VAS_105_LoadError')) + '</div>';
+                    if (listEl) listEl.innerHTML = '<div class="vas_105_acct-errtxt" data-msgkey="VAS_105_LoadError">' + esc(msg('VAS_105_LoadError')) + '</div>';
                 }
             });
         }
@@ -2716,25 +2861,26 @@
                 '<div class="vas_105_acct-ftypes" id="vas_105_ftypes_' + widgetID + '">' +
                   ['Call','Note','Visit'].map(function(t,i) {
                       var icons = ['ti-phone','ti-note','ti-map-pin'];
-                      var typeLbls = [msg('Call', 'Call'), msg('Note', 'Note'), msg('VAS_105_Visit', 'Visit')];
-                      return '<button class="vas_105_acct-ftype' + (i===0?' vas_105_acct-ftype--sel':'') + '" data-atype="' + t + '" type="button">' +
+                      var typeLbls = [msg('Call'), msg('Note'), msg('VAS_105_Visit')];
+                      var typeKeys = ['Call', 'Note', 'VAS_105_Visit'];
+                      return '<button class="vas_105_acct-ftype' + (i===0?' vas_105_acct-ftype--sel':'') + '" data-atype="' + t + '" type="button"' + msgKeyAttr(typeKeys[i]) + '>' +
                              '<i class="ti ' + icons[i] + '" style="font-size:1.25em;"></i>' + esc(typeLbls[i]) + '</button>';
                   }).join('') +
                 '</div>' +
-                '<div class="vas_105_acct-field"><label>' + esc(msg('Subject')) + '</label>' +
+                '<div class="vas_105_acct-field"><label data-msgkey="Subject">' + esc(msg('Subject')) + '</label>' +
                 '<input type="text" id="vas_105_act_subj_' + widgetID + '" /></div>' +
                 '<div class="vas_105_acct-fieldrow">' +
-                  '<div class="vas_105_acct-field"><label>' + esc(msg('Date')) + '</label>' +
+                  '<div class="vas_105_acct-field"><label data-msgkey="Date">' + esc(msg('Date')) + '</label>' +
                   '<input type="date" id="vas_105_act_date_' + widgetID + '" /></div>' +
-                  '<div class="vas_105_acct-field"><label>' + esc(msg('VAS_105_Duration')) + '</label>' +
-                  '<input type="text" id="vas_105_act_dur_' + widgetID + '" placeholder="' + esc(msg('VAS_105_DurationPlaceholder', 'e.g. 30 min')) + '" /></div>' +
+                  '<div class="vas_105_acct-field"><label data-msgkey="VAS_105_Duration">' + esc(msg('VAS_105_Duration')) + '</label>' +
+                  '<input type="text" id="vas_105_act_dur_' + widgetID + '" data-msgkey="VAS_105_DurationPlaceholder" placeholder="' + esc(msg('VAS_105_DurationPlaceholder')) + '" /></div>' +
                 '</div>';
 
             var foot =
-                '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();">' + esc(msg('VAS_Cancel')) + '</button>' +
-                '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_act_submit_' + widgetID + '">' + esc(msg('VIS_Submit')) + '</button>';
+                '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" onclick="(function(){document.getElementById(\'vas_105_overlay_' + widgetID + '\').classList.remove(\'vas_105_acct-overlay--open\');})();" data-msgkey="VAS_Cancel">' + esc(msg('VAS_Cancel')) + '</button>' +
+                '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_act_submit_' + widgetID + '" data-msgkey="VIS_Submit">' + esc(msg('VIS_Submit')) + '</button>';
 
-            showModal(msg('VAS_105_LogActivity'), '', body, foot, false);
+            showModal(msg('VAS_105_LogActivity'), '', body, foot, false, 'VAS_105_LogActivity');
 
             // Wire type toggle
             var ftypes = document.getElementById('vas_105_ftypes_' + widgetID);
@@ -2801,41 +2947,41 @@
                   '<div class="vas_105_apt-row">' +
                     '<span class="vas_105_apt-icon">' + ICO_WORLD + '</span>' +
                     '<input type="text" class="vas_105_apt-input" id="vas_105_apt_url_' + widgetID + '"' +
-                    ' placeholder="' + esc(msg('VAS_105_MeetingURL')) + '" />' +
+                    ' data-msgkey="VAS_105_MeetingURL" placeholder="' + esc(msg('VAS_105_MeetingURL')) + '" />' +
                   '</div>' +
                   // Title (required)
                   '<div class="vas_105_apt-row">' +
                     '<span class="vas_105_apt-icon">' + ICO_PENCIL + '</span>' +
                     '<input type="text" class="vas_105_apt-input" id="vas_105_apt_title_' + widgetID + '"' +
-                    ' placeholder="' + esc(msg('Title')) + '" />' +
-                    '<span class="vas_105_apt-reqmark" title="' + esc(msg('VAS_105_Required', 'Required')) + '">&#9679;</span>' +
+                    ' data-msgkey="Title" placeholder="' + esc(msg('Title')) + '" />' +
+                    '<span class="vas_105_apt-reqmark" data-msgkey="VAS_105_Required" title="' + esc(msg('VAS_105_Required')) + '">&#9679;</span>' +
                   '</div>' +
                   // Location
                   '<div class="vas_105_apt-row">' +
                     '<span class="vas_105_apt-icon">' + ICO_PIN + '</span>' +
                     '<input type="text" class="vas_105_apt-input" id="vas_105_apt_loc_' + widgetID + '"' +
-                    ' placeholder="' + esc(msg('VAS_105_Location')) + '" />' +
+                    ' data-msgkey="VAS_105_Location" placeholder="' + esc(msg('VAS_105_Location')) + '" />' +
                   '</div>' +
                   // Category + Is All Day + Private
                   '<div class="vas_105_apt-row">' +
                     '<span class="vas_105_apt-icon">' + ICO_GRID + '</span>' +
                     '<div class="vas_105_apt-catrow">' +
                       '<select class="vas_105_apt-select" id="vas_105_apt_cat_' + widgetID + '">' +
-                        '<option value="">'  + esc(msg('None'))        + '</option>' +
-                        '<option value="B">' + esc(msg('Business'))    + '</option>' +
-                        '<option value="L">' + esc(msg('Letter'))      + '</option>' +
-                        '<option value="C">' + esc(msg('Call'))        + '</option>' +
-                        '<option value="T">' + esc(msg('Task'))        + '</option>' +
-                        '<option value="E">' + esc(msg('Email'))       + '</option>' +
-                        '<option value="A">' + esc(msg('Appointment')) + '</option>' +
-                        '<option value="P">' + esc(msg('Competition')) + '</option>' +
+                        '<option value="" data-msgkey="None">'  + esc(msg('None'))        + '</option>' +
+                        '<option value="B" data-msgkey="Business">' + esc(msg('Business'))    + '</option>' +
+                        '<option value="L" data-msgkey="Letter">' + esc(msg('Letter'))      + '</option>' +
+                        '<option value="C" data-msgkey="Call">' + esc(msg('Call'))        + '</option>' +
+                        '<option value="T" data-msgkey="Task">' + esc(msg('Task'))        + '</option>' +
+                        '<option value="E" data-msgkey="Email">' + esc(msg('Email'))       + '</option>' +
+                        '<option value="A" data-msgkey="Appointment">' + esc(msg('Appointment')) + '</option>' +
+                        '<option value="P" data-msgkey="Competition">' + esc(msg('Competition')) + '</option>' +
                       '</select>' +
                       '<div class="vas_105_apt-chkgroup">' +
-                        '<label class="vas_105_apt-chklabel">' +
+                        '<label class="vas_105_apt-chklabel" data-msgkey="IsAllDay">' +
                           '<input type="checkbox" id="vas_105_apt_allday_' + widgetID + '" /> ' +
                           esc(msg('IsAllDay')) +
                         '</label>' +
-                        '<label class="vas_105_apt-chklabel">' +
+                        '<label class="vas_105_apt-chklabel" data-msgkey="IsPrivate">' +
                           '<input type="checkbox" id="vas_105_apt_priv_' + widgetID + '" /> ' +
                           esc(msg('IsPrivate')) +
                         '</label>' +
@@ -2854,11 +3000,11 @@
                   '<div class="vas_105_apt-row">' +
                     '<span class="vas_105_apt-icon">' + ICO_REFRESH + '</span>' +
                     '<select class="vas_105_apt-select" id="vas_105_apt_recur_' + widgetID + '">' +
-                      '<option value="N">' + esc(msg('Never'))   + '</option>' +
-                      '<option value="D">' + esc(msg('Daily'))   + '</option>' +
-                      '<option value="W">' + esc(msg('Weekly'))  + '</option>' +
-                      '<option value="M">' + esc(msg('Monthly')) + '</option>' +
-                      '<option value="Y">' + esc(msg('Yearly'))  + '</option>' +
+                      '<option value="N" data-msgkey="Never">' + esc(msg('Never'))   + '</option>' +
+                      '<option value="D" data-msgkey="Daily">' + esc(msg('Daily'))   + '</option>' +
+                      '<option value="W" data-msgkey="Weekly">' + esc(msg('Weekly'))  + '</option>' +
+                      '<option value="M" data-msgkey="Monthly">' + esc(msg('Monthly')) + '</option>' +
+                      '<option value="Y" data-msgkey="Yearly">' + esc(msg('Yearly'))  + '</option>' +
                     '</select>' +
                   '</div>' +
                   // Contacts — email tag input
@@ -2877,10 +3023,10 @@
                 '</div>';
 
             var foot =
-                '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_apt_save_' + widgetID + '">' + esc(msg('Save')) + '</button>' +
-                '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="vas_105_apt_cancel_' + widgetID + '">' + esc(msg('VAS_Cancel')) + '</button>';
+                '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="vas_105_apt_save_' + widgetID + '" data-msgkey="Save">' + esc(msg('Save')) + '</button>' +
+                '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="vas_105_apt_cancel_' + widgetID + '" data-msgkey="VAS_Cancel">' + esc(msg('VAS_Cancel')) + '</button>';
 
-            showModal(msg('VAS_105_ScheduleMeeting'), '', body, foot, true);
+            showModal(msg('VAS_105_ScheduleMeeting'), '', body, foot, true, 'VAS_105_ScheduleMeeting');
 
             var btnCancel = document.getElementById('vas_105_apt_cancel_' + widgetID);
             if (btnCancel) btnCancel.onclick = function (e) { if (e) { e.stopPropagation(); e.stopImmediatePropagation(); } closeModal(); };
@@ -2900,7 +3046,7 @@
                     (function (email, idx) {
                         var chip = document.createElement('span');
                         chip.className = 'vas_105_apt-chip';
-                        chip.innerHTML = esc(email) + '<button type="button" class="vas_105_apt-chip__remove" aria-label="' + esc(msg('VAS_105_Remove', 'Remove')) + '">&#x2715;</button>';
+                        chip.innerHTML = esc(email) + '<button type="button" class="vas_105_apt-chip__remove" data-msgkey="VAS_105_Remove" aria-label="' + esc(msg('VAS_105_Remove')) + '">&#x2715;</button>';
                         chip.querySelector('.vas_105_apt-chip__remove').onclick = function (e) {
                             if (e) { e.stopPropagation(); e.stopImmediatePropagation(); }
                             aptContacts.splice(idx, 1);
@@ -2921,6 +3067,7 @@
                 var item = document.createElement('div');
                 item.className = 'vas_105_apt-tagdrop-item';
                 item.textContent = msg('AddNew') + ': ' + email;
+                setMsgKey(item, 'AddNew');
                 item.onmousedown = function (e) {
                     if (e) { e.preventDefault(); e.stopPropagation(); }
                     aptContacts.push(email);
@@ -2974,27 +3121,29 @@
         // ── Edit ──────────────────────────────────────────────────────────────
         function openEdit() {
             if (!currentBpId || currentBpId <= 0 || !window.VIS) return;
-            var windowId = 0;
-            if (VIS.ZoomTarget && typeof VIS.ZoomTarget.getZoomAD_Window_ID === 'function') {
+            var bpId = currentBpId;
+            withConfiguredWindow('C_BPartner', function (windowId) {
+            if (windowId <= 0 && VIS.ZoomTarget && typeof VIS.ZoomTarget.getZoomAD_Window_ID === 'function') {
                 try { windowId = VIS.ZoomTarget.getZoomAD_Window_ID('C_BPartner', 0, null, false) || 0; } catch (e) { windowId = 0; }
             }
             if (windowId > 0 && VIS.viewManager && typeof VIS.viewManager.startWindow === 'function') {
-                var zoomQuery = VIS.Query.prototype.getEqualQuery('C_BPartner_ID', currentBpId);
+                var zoomQuery = VIS.Query.prototype.getEqualQuery('C_BPartner_ID', bpId);
                 VIS.viewManager.startWindow(windowId, zoomQuery);
             }
+            });
         }
 
         // ── Engagement detail modals ──────────────────────────────────────────
 
         function openNoteDetailModal(noteId) {
             var SVG_NOTE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>';
-            showModal(msg('VAS_105_TouchPoint'), '', '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_Loading')) + '</div>', '', false);
+            showModal(msg('VAS_105_TouchPoint'), '', '<div class="vas_105_acct-empty" data-msgkey="VAS_105_Loading">' + esc(msg('VAS_105_Loading')) + '</div>', '', false, 'VAS_105_TouchPoint');
             fetchModal('GetNoteDetail', { noteId: noteId }, function (err, data) {
                 var bodyEl = document.getElementById('vas_105_mbody_' + widgetID);
                 var footEl = document.getElementById('vas_105_mfoot_' + widgetID);
                 if (err || !data || !data.id) {
-                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty">' + esc(msg('VIS_NoData')) + '</div>';
-                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_ndClose">' + esc(msg('Close')) + '</button>';
+                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty" data-msgkey="VIS_NoData">' + esc(msg('VIS_NoData')) + '</div>';
+                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_ndClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
                     $root.find('#' + widgetID + '_ndClose').on('click', function (e) { e.stopPropagation(); e.stopImmediatePropagation(); closeModal(); });
                     return;
                 }
@@ -3002,35 +3151,57 @@
                 var bodyHtml = [
                     '<div style="margin-bottom:0.75em;">',
                     '  <span class="vas_105_eng-badge" style="background:#FEF3C7;color:#92400E;">',
-                    '    <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;">', SVG_NOTE, ' ', esc(msg('Note')), '</span>',
+                    '    <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;" data-msgkey="Note">', SVG_NOTE, ' ', esc(msg('Note')), '</span>',
                     '  </span>',
                     '</div>',
                     data.title ? '<div style="font-size:1em;font-weight:700;color:var(--acct-text);margin-bottom:0.5em;">' + esc(data.title) + '</div>' : '',
                     '<table style="width:100%;border-collapse:collapse;font-size:0.875em;margin-bottom:0.75em;">',
                     '  <tr>',
-                    '    <td style="color:var(--acct-muted);padding:0.25em 0.5em 0.25em 0;">' + esc(msg('VAS_105_When')) + '</td>',
+                    '    <td style="color:var(--acct-muted);padding:0.25em 0.5em 0.25em 0;" data-msgkey="VAS_105_When">' + esc(msg('VAS_105_When')) + '</td>',
                     '    <td style="color:var(--acct-text);">' + esc(fmtEngTs(data.whenTs || '')) + '</td>',
-                    data.who ? '    <td style="color:var(--acct-muted);padding:0.25em 0.5em 0.25em 1em;">' + esc(msg('Details')) + '</td><td style="color:var(--acct-text);">' + esc(data.who) + '</td>' : '<td></td><td></td>',
+                    data.who ? '    <td style="color:var(--acct-muted);padding:0.25em 0.5em 0.25em 1em;" data-msgkey="Details">' + esc(msg('Details')) + '</td><td style="color:var(--acct-text);">' + esc(data.who) + '</td>' : '<td></td><td></td>',
                     '  </tr>',
                     '</table>',
                     data.body ? '<div style="font-size:0.875em;color:var(--acct-text);background:#F6FAFE;border:0.0625em solid var(--acct-border);border-radius:0.5em;padding:0.75em;white-space:pre-wrap;word-break:break-word;">' + esc(data.body) + '</div>' : ''
                 ].join('');
                 if (bodyEl) bodyEl.innerHTML = bodyHtml;
-                if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_ndClose">' + esc(msg('Close')) + '</button>';
+                if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_ndClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
                 $root.find('#' + widgetID + '_ndClose').on('click', function (e) { e.stopPropagation(); e.stopImmediatePropagation(); closeModal(); });
+            });
+        }
+
+        // Downloads one file saved with a mail: the server prepares it in the temp download folder
+        function downloadMailAttachment(emailId, name) {
+            if (!emailId || !name) return;
+            $.ajax({
+                url:      VIS.Application.contextUrl + 'VAS/VAS_105_AccountRightPanel/DownloadMailAttachment',
+                type:     'POST',
+                dataType: 'json',
+                data:     { emailId: emailId, name: name },
+                success:  function (raw) {
+                    var fileName = (typeof raw === 'string') ? raw : '';
+                    // Double-serialized response: the first parse leaves a JSON string holding the file name
+                    try { if (fileName && fileName.charAt(0) === '"') fileName = JSON.parse(fileName); } catch (e) { }
+                    if (fileName) {
+                        window.open(VIS.Application.contextUrl + 'TempDownload/' + encodeURIComponent(fileName));
+                    } else {
+                        VIS.ADialog.error('AttachmentNotFound');
+                    }
+                },
+                error: function () { VIS.ADialog.error('AttachmentNotFound'); }
             });
         }
 
         function openEmailDetailModal(emailId) {
             var SVG_MAIL  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>';
             var SVG_REPLY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>';
-            showModal(msg('VAS_105_TouchPoint'), '', '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_Loading')) + '</div>', '', false);
+            showModal(msg('VAS_105_TouchPoint'), '', '<div class="vas_105_acct-empty" data-msgkey="VAS_105_Loading">' + esc(msg('VAS_105_Loading')) + '</div>', '', false, 'VAS_105_TouchPoint');
             fetchModal('GetEmailDetail', { emailId: emailId }, function (err, data) {
                 var bodyEl = document.getElementById('vas_105_mbody_' + widgetID);
                 var footEl = document.getElementById('vas_105_mfoot_' + widgetID);
                 if (err || !data || !data.id) {
-                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty">' + esc(msg('VIS_NoData')) + '</div>';
-                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_emdClose">' + esc(msg('Close')) + '</button>';
+                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty" data-msgkey="VIS_NoData">' + esc(msg('VIS_NoData')) + '</div>';
+                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_emdClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
                     $root.find('#' + widgetID + '_emdClose').on('click', function (e) { e.stopPropagation(); e.stopImmediatePropagation(); closeModal(); });
                     return;
                 }
@@ -3038,6 +3209,7 @@
                 document.getElementById('vas_105_mmeta_' + widgetID).textContent = data.whenTs ? fmtEngTs(data.whenTs) : '';
 
                 var dirLabel = data.direction === 'in' ? msg('VAS_105_Incoming') : msg('VAS_105_Outgoing');
+                var dirKey   = data.direction === 'in' ? 'VAS_105_Incoming' : 'VAS_105_Outgoing';
 
                 // Split a semicolon/comma-delimited address string into a clean array.
                 function splitAddrs(s) {
@@ -3071,10 +3243,10 @@
                 if (peopleItems.length === 0 && data.who) peopleItems = [data.who];
                 var peopleHtml  = esc(peopleItems.join(', '));
 
-                function addrRow(label, html) {
+                function addrRow(label, html, labelKey) {
                     return html ? [
                         '  <tr>',
-                        '    <td class="vas_105_emd-meta-label">', esc(label), '</td>',
+                        '    <td class="vas_105_emd-meta-label"' + msgKeyAttr(labelKey) + '>', esc(label), '</td>',
                         '    <td class="vas_105_emd-meta-value" colspan="3">', html, '</td>',
                         '  </tr>'
                     ].join('') : '';
@@ -3083,33 +3255,43 @@
                 var bodyHtml = [
                     '<div class="vas_105_emd-top">',
                     '  <span class="vas_105_eng-badge" style="background:#DBEAFE;color:#1D4ED8;">',
-                    '    <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;">', SVG_MAIL, ' ', esc(msg('EMail')), '</span>',
+                    '    <span style="display:inline-flex;align-items:center;gap:0.2em;vertical-align:middle;" data-msgkey="EMail">', SVG_MAIL, ' ', esc(msg('EMail')), '</span>',
                     '  </span>',
-                    '  <span class="vas_105_emd-heading">', esc(data.subject || msg('EMail')), '</span>',
+                    '  <span class="vas_105_emd-heading"' + msgKeyAttr(data.subject ? '' : 'EMail') + '>', esc(data.subject || msg('EMail')), '</span>',
                     '</div>',
                     '<table class="vas_105_emd-meta">',
                     '  <tr>',
-                    '    <td class="vas_105_emd-meta-label">', esc(msg('Type')), '</td>',
-                    '    <td class="vas_105_emd-meta-value">', esc(msg('EMail')), '</td>',
-                    '    <td class="vas_105_emd-meta-label">', esc(msg('VAS_105_Direction')), '</td>',
-                    '    <td class="vas_105_emd-meta-value">', esc(dirLabel), '</td>',
+                    '    <td class="vas_105_emd-meta-label" data-msgkey="Type">', esc(msg('Type')), '</td>',
+                    '    <td class="vas_105_emd-meta-value" data-msgkey="EMail">', esc(msg('EMail')), '</td>',
+                    '    <td class="vas_105_emd-meta-label" data-msgkey="VAS_105_Direction">', esc(msg('VAS_105_Direction')), '</td>',
+                    '    <td class="vas_105_emd-meta-value"' + msgKeyAttr(dirKey) + '>', esc(dirLabel), '</td>',
                     '  </tr>',
                     '  <tr>',
-                    '    <td class="vas_105_emd-meta-label">', esc(msg('VAS_105_When')), '</td>',
+                    '    <td class="vas_105_emd-meta-label" data-msgkey="VAS_105_When">', esc(msg('VAS_105_When')), '</td>',
                     '    <td class="vas_105_emd-meta-value">', esc(fmtEngTs(data.whenTs || '')), '</td>',
-                    '    <td class="vas_105_emd-meta-label">', esc(msg('VAS_105_People')), '</td>',
+                    '    <td class="vas_105_emd-meta-label" data-msgkey="VAS_105_People">', esc(msg('VAS_105_People')), '</td>',
                     '    <td class="vas_105_emd-meta-value">', peopleHtml, '</td>',
                     '  </tr>',
-                    addrRow(msg('From'), fromHtml),
-                    addrRow(msg('To'),   toHtml),
-                    addrRow(msg('CC'),   ccHtml),
+                    addrRow(msg('From'), fromHtml, 'From'),
+                    addrRow(msg('To'),   toHtml, 'To'),
+                    addrRow(msg('CC'),   ccHtml, 'CC'),
                     '</table>',
-                    data.body ? '<div class="vas_105_emd-body">' + data.body + '</div>' : ''
+                    (function () {
+                        // VAI154: files saved with the mail, each one a download link
+                        if (!(data.attachments && data.attachments.length)) return '';
+                        var h = '<div class="vas_105_emd-att"><strong data-msgkey="Attachments">' + esc(msg('Attachments')) + '</strong>';
+                        for (var ai = 0; ai < data.attachments.length; ai++) {
+                            h += '<a href="javascript:void(0)" class="vas_105_emd-attlink" data-att-index="' + ai + '">'
+                               + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' + ' ' + esc(data.attachments[ai]) + '</a>';
+                        }
+                        return h + '</div>';
+                    }()),
+                    data.body ? '<div class="vas_105_emd-body">' + sanitizeMailHtml(data.body) + '</div>' : ''
                 ].join('');
 
                 var footHtml = [
-                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="', widgetID, '_emdClose">', esc(msg('Close')), '</button>',
-                    '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="', widgetID, '_emdReply">', SVG_REPLY, ' ', esc(msg('VAS_105_Reply')), '</button>'
+                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="', widgetID, '_emdClose" data-msgkey="Close">', esc(msg('Close')), '</button>',
+                    '<button class="vas_105_acct-btn vas_105_acct-btn--primary" id="', widgetID, '_emdReply" data-msgkey="VAS_105_Reply">', SVG_REPLY, ' ', esc(msg('VAS_105_Reply')), '</button>'
                 ].join('');
 
                 if (bodyEl) bodyEl.innerHTML = bodyHtml;
@@ -3120,14 +3302,19 @@
                     closeModal();
                 });
 
+                $root.find('.vas_105_emd-attlink').on('click', function (e) {
+                    e.stopPropagation(); e.stopImmediatePropagation();
+                    downloadMailAttachment(emailId, data.attachments[+$(this).attr('data-att-index')]);
+                });
+
                 $root.find('#' + widgetID + '_emdReply').on('click', function (e) {
                     e.stopPropagation(); e.stopImmediatePropagation();
                     if (!window.VIS || typeof VIS.Email !== 'function' || typeof VIS.CFrame !== 'function') return;
                     closeModal();
                     var tableId  = $self.table_ID || 0;
                     var replyTo  = data.direction === 'in' ? (data.fromEmail || '') : (data.toEmail || '');
-                    var subject  = 'RE: ' + (data.subject || '');
-                    var replyBody = '<br><br><hr>' + (data.body || '');
+                    var subject  = msg('VAS_105_ReplyPrefix') + (data.subject || '');
+                    var replyBody = '<br><br><hr>' + sanitizeMailHtml(data.body);
                     var email    = new VIS.Email(replyTo, null, null, currentBpId, true, true, tableId, replyBody, subject, null);
                     var c        = new VIS.CFrame();
                     c.setName(msg('EMail'));
@@ -3139,8 +3326,101 @@
                     // email.js hard-codes "Contacts" in the title when called outside a window frame;
                     // patch it to show the Customer Master window name instead.
                     email.getRoot().find('.vis-awindow-header p').first()
-                        .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')');
+                        .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')').attr('data-msgkey', 'EMail, VAS_105_CustomerMaster');
                 });
+            });
+        }
+
+        // The transcript section of the meeting modal. With stored text: its lines (a "Speaker: ..." line gets its
+        // speaker highlighted) and a button that saves them as .txt. Without: a note and the same button, which first
+        // LOADS the transcript from the meeting service and then redraws this section.
+        function renderMtgTranscript(data) {
+            var $el = $root.find('#' + widgetID + '_mtgTrans');
+            if (!$el.length) return;
+            var hasText = !!(data.transcript && $.trim(String(data.transcript)));
+            var h = '<div class="vas_105_mtg-trans-head">' +
+                    '<span class="vas_105_mtg-trans-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <strong data-msgkey="Transcript">' + esc(msg('Transcript')) + '</strong></span>' +
+                    '<button type="button" class="vas_105_acct-btn vas_105_acct-btn--secondary vas_105_acct-btn--sm" id="' + widgetID + '_mtgTrBtn" data-msgkey="DownloadTranscript">' +
+                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> ' + esc(msg('DownloadTranscript')) + '</button></div>';
+            if (hasText) {
+                var lines = String(data.transcript).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+                h += '<div class="vas_105_mtg-trans-box">';
+                for (var i = 0; i < lines.length; i++) {
+                    var line = $.trim(lines[i]);
+                    if (!line) continue;
+                    var ci = line.indexOf(':');
+                    if (ci > 0 && ci < 50) {
+                        h += '<div class="vas_105_mtg-tline"><span class="vas_105_mtg-speaker">' + esc(line.substring(0, ci)) + ':</span> ' + esc($.trim(line.substring(ci + 1))) + '</div>';
+                    } else {
+                        h += '<div class="vas_105_mtg-tline">' + esc(line) + '</div>';
+                    }
+                }
+                h += '</div>';
+            } else {
+                h += '<div class="vas_105_mtg-field-label" style="margin-bottom:1em;" data-msgkey="VAS_105_TranscriptNotLoaded">' + esc(msg('VAS_105_TranscriptNotLoaded')) + '</div>';
+            }
+            $el.html(h);
+            $el.find('#' + widgetID + '_mtgTrBtn').on('click', function (ev) {
+                ev.stopPropagation(); ev.stopImmediatePropagation();
+                if (hasText) saveMtgTranscript(data); else loadMtgTranscript(data, $(this));
+            });
+        }
+
+        function saveMtgTranscript(data) {
+            try {
+                var name = (data.subject || 'transcript').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'transcript';
+                var blob = new Blob([String(data.transcript)], { type: 'text/plain;charset=utf-8' });
+                if (window.navigator && window.navigator.msSaveOrOpenBlob) { window.navigator.msSaveOrOpenBlob(blob, name + '.txt'); return; }
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url; a.download = name + '.txt';
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+            } catch (ex) { console.log(ex); }
+        }
+
+        // Fetches the transcript from the meeting service the way the platform's history panel does:
+        //   1. VIS/HistoryDetailsData/GetSelectedAppointmentDetails - provider, mail config, link and the
+        //      transcript itself when the platform already has it;
+        //   2. VIS/HistoryDetailsData/GetUserAccount - the signed-in account; on an error the VA101 sign-in
+        //      dialog opens and the user presses the button again once signed in;
+        //   3. VIS/HistoryDetailsData/DownloadTranscript - the transcript text.
+        function loadMtgTranscript(data, $btn) {
+            var ctxUrl = VIS.Application.contextUrl;
+            var apptId = toNum(data.id);
+            if (apptId <= 0 || !VIS.dataContext) return;
+            function info(text) { try { VIS.ADialog.info('', '', text); } catch (ex) { console.log(text); } }
+            function show(text) { data.transcript = text; renderMtgTranscript(data); }
+            function fail() { $btn.prop('disabled', false); info(msg('VAS_105_TranscriptFailed')); }
+            $btn.prop('disabled', true);
+            VIS.dataContext.getJSONData(ctxUrl + 'VIS/HistoryDetailsData/GetSelectedAppointmentDetails', { record_ID: apptId }, function (det) {
+                try {
+                    if (det && det.Transcript && $.trim(String(det.Transcript))) { show(String(det.Transcript)); return; }
+                    if (!window.VA101) { $btn.prop('disabled', false); info(msg('VAS_105_TranscriptNeedsModule')); return; }
+                    var providerId   = det ? toNum(det.TokenRef_ID)   : 0;
+                    var mailConfigId = det ? toNum(det.MailConfig_ID) : 0;
+                    var meetingUrl   = (det && det.MeetingUrl) || data.meetingUrl || '';
+                    var acct = VIS.dataContext.getJSONRecord('VIS/HistoryDetailsData/GetUserAccount',
+                        { AuthProviderID: providerId, MailConfigID: mailConfigId });
+                    if (!acct) { fail(); return; }
+                    if (acct.ErrorMsg) {
+                        $btn.prop('disabled', false);
+                        try {
+                            new VA101.VA101_GetAuthToken($self.windowNo || 0, {
+                                UserAccountID: acct.UserAccount_ID, AuthCredentialID: acct.AuthCredentialID, AuthProviderID: providerId
+                            }).show();
+                        } catch (eAuth) { console.log(eAuth); info(String(acct.ErrorMsg)); }
+                        return;
+                    }
+                    VIS.dataContext.getJSONData(ctxUrl + 'VIS/HistoryDetailsData/DownloadTranscript',
+                        { AppointmentID: apptId, UserAccountID: acct.UserAccount_ID, MeetingUrl: meetingUrl },
+                        function (res) {
+                            if (!res) { fail(); return; }
+                            $btn.prop('disabled', false);
+                            if (res.ErrorMsg) { info(String(res.ErrorMsg)); return; }
+                            if (res.transcript) show(String(res.transcript)); else info(msg('VAS_105_TranscriptEmpty'));
+                        });
+                } catch (ex) { console.log(ex); fail(); }
             });
         }
 
@@ -3150,14 +3430,14 @@
             var SVG_CHECK    = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
             var SVG_SPINNER  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" class="vas_105_spin"><circle cx="12" cy="12" r="10" opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10"/></svg>';
 
-            showModal(msg('VAS_105_Meeting'), '', '<div class="vas_105_acct-empty">' + esc(msg('VAS_105_Loading')) + '</div>', '', true);
+            showModal(msg('VAS_105_Meeting'), '', '<div class="vas_105_acct-empty" data-msgkey="VAS_105_Loading">' + esc(msg('VAS_105_Loading')) + '</div>', '', true, 'VAS_105_Meeting');
 
             fetchModal('GetMeetingDetail', { meetingId: meetingId }, function (err, data) {
                 var bodyEl = document.getElementById('vas_105_mbody_' + widgetID);
                 var footEl = document.getElementById('vas_105_mfoot_' + widgetID);
                 if (err || !data || !data.id) {
-                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty">' + esc(msg('VIS_NoData')) + '</div>';
-                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_mtgClose">' + esc(msg('Close')) + '</button>';
+                    if (bodyEl) bodyEl.innerHTML = '<div class="vas_105_acct-empty" data-msgkey="VIS_NoData">' + esc(msg('VIS_NoData')) + '</div>';
+                    if (footEl) footEl.innerHTML = '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="' + widgetID + '_mtgClose" data-msgkey="Close">' + esc(msg('Close')) + '</button>';
                     $root.find('#' + widgetID + '_mtgClose').on('click', function (e) { e.stopPropagation(); e.stopImmediatePropagation(); closeModal(); });
                     return;
                 }
@@ -3176,8 +3456,8 @@
                 // Attendee list and count
                 var attendeeList  = data.attendees ? data.attendees.split(',').filter(function(s){ return $.trim(s); }) : [];
                 var attendeeCount = attendeeList.length;
-                // Display first name only (first word) for each attendee
-                var displayNames  = attendeeList.map(function(n){ return $.trim(n).split(' ')[0]; }).join(', ');
+                // VAI154: every person by full name
+                var displayNames  = attendeeList.map(function(n){ return $.trim(n); }).join(', ');
 
                 // Details: "Google Meet · 48m · 4 attended"
                 var detailParts = [];
@@ -3185,36 +3465,15 @@
                 if (durStr)           detailParts.push(esc(durStr));
                 if (attendeeCount)    detailParts.push(esc(fmtNum(attendeeCount)) + ' ' + esc(msg('VAS_105_Attended')));
                 var detailsHtml = detailParts.join(' &middot; ') || '&mdash;';
+                var detailKeys  = (durStr ? durationKeys(data.durationMins) : []).concat(attendeeCount ? ['VAS_105_Attended'] : []);
 
-                // Transcript block
-                var transcriptHtml = '';
-                if (data.transcript) {
-                    var lines = String(data.transcript).replace(/\r\n/g, '\n').split('\n');
-                    var tLines = '';
-                    for (var i = 0; i < lines.length; i++) {
-                        var line = $.trim(lines[i]);
-                        if (!line) continue;
-                        var ci = line.indexOf(':');
-                        if (ci > 0 && ci < 50) {
-                            tLines += '<div class="vas_105_mtg-tline"><span class="vas_105_mtg-speaker">' + esc(line.substring(0, ci)) + ':</span> ' + esc($.trim(line.substring(ci + 1))) + '</div>';
-                        } else {
-                            tLines += '<div class="vas_105_mtg-tline">' + esc(line) + '</div>';
-                        }
-                    }
-                    transcriptHtml = [
-                        '<hr class="vas_105_mtg-divider">',
-                        '<div class="vas_105_mtg-trans-head">',
-                        '  <span class="vas_105_mtg-trans-label">', SVG_TRS, ' <strong>', esc(msg('Transcript')), '</strong> &middot; ', esc(msg('Downloaded')), '</span>',
-                        '  <button class="vas_105_acct-btn vas_105_acct-btn--secondary vas_105_acct-btn--sm" id="', widgetID, '_btnSaveTxt">', SVG_DOWNLOAD, ' ', esc(msg('VAS_105_SaveTxt')), '</button>',
-                        '</div>',
-                        '<div class="vas_105_mtg-trans-box">', tLines, '</div>'
-                    ].join('');
-                }
+                // VAI154: transcript section always shown; renderMtgTranscript fills it (stored text, or a button that loads it)
+                var transcriptHtml = '<div id="' + widgetID + '_mtgTrans"></div>';
 
                 var bodyHtml = [
                     // ── Hero: badge + subject ──
                     '<div class="vas_105_mtg-hero">',
-                    '  <span class="vas_105_mtg-badge">', esc(msg('VAS_105_Meeting')), '</span>',
+                    '  <span class="vas_105_mtg-badge" data-msgkey="VAS_105_Meeting">', esc(msg('VAS_105_Meeting')), '</span>',
                     '  <span class="vas_105_mtg-title">', esc(data.subject || '&mdash;'), '</span>',
                     '</div>',
 
@@ -3222,70 +3481,53 @@
                     '<div class="vas_105_mtg-infogrid">',
                     '  <div class="vas_105_mtg-infogrid__row">',
                     '    <div class="vas_105_mtg-infogrid__cell">',
-                    '      <span class="vas_105_mtg-info-lbl">', esc(msg('Type')), '</span>',
-                    '      <span class="vas_105_mtg-info-val">', esc(msg('VAS_105_Meeting')), '</span>',
+                    '      <span class="vas_105_mtg-info-lbl" data-msgkey="Type">', esc(msg('Type')), '</span>',
+                    '      <span class="vas_105_mtg-info-val" data-msgkey="VAS_105_Meeting">', esc(msg('VAS_105_Meeting')), '</span>',
                     '    </div>',
                     '    <div class="vas_105_mtg-infogrid__cell">',
-                    '      <span class="vas_105_mtg-info-lbl">', esc(msg('When')), '</span>',
+                    '      <span class="vas_105_mtg-info-lbl" data-msgkey="When">', esc(msg('When')), '</span>',
                     '      <span class="vas_105_mtg-info-val">', data.startDate ? esc(fmtEngTs(data.startDate)) : '&mdash;', '</span>',
                     '    </div>',
                     '  </div>',
                     '  <div class="vas_105_mtg-infogrid__row">',
                     '    <div class="vas_105_mtg-infogrid__cell">',
-                    '      <span class="vas_105_mtg-info-lbl">', esc(msg('Details')), '</span>',
-                    '      <span class="vas_105_mtg-info-val">', detailsHtml, '</span>',
+                    '      <span class="vas_105_mtg-info-lbl" data-msgkey="Details">', esc(msg('Details')), '</span>',
+                    '      <span class="vas_105_mtg-info-val"' + msgKeyAttr.apply(null, detailKeys) + '>', detailsHtml, '</span>',
                     '    </div>',
                     '    <div class="vas_105_mtg-infogrid__cell">',
-                    '      <span class="vas_105_mtg-info-lbl">', esc(msg('People')), '</span>',
+                    '      <span class="vas_105_mtg-info-lbl" data-msgkey="People">', esc(msg('People')), '</span>',
                     '      <span class="vas_105_mtg-info-val">', displayNames ? esc(displayNames) : '&mdash;', '</span>',
                     '    </div>',
                     '  </div>',
                     '</div>',
 
+                    // VAI154: description labelled like the other fields; transcript always; comments editable (as SIT01_001)
+                    data.description ? '<div class="vas_105_mtg-field"><label class="vas_105_mtg-field-label" data-msgkey="Description">' + esc(msg('Description')) + '</label><div class="vas_105_mtg-desc">' + esc(data.description) + '</div></div>' : '',
+
                     // ── Meeting URL (editable) ──
                     '<div class="vas_105_mtg-field">',
-                    '  <label class="vas_105_mtg-field-label">', esc(msg('VAS_105_MeetingUrl')), '</label>',
+                    '  <label class="vas_105_mtg-field-label" data-msgkey="VAS_105_MeetingUrl">', esc(msg('VAS_105_MeetingUrl')), '</label>',
                     '  <input type="text" class="vas_105_mtg-input" id="', widgetID, '_mtgUrl" value="', esc(data.meetingUrl || ''), '">',
                     '</div>',
 
-                    // ── Description ──
-                    data.description
-                        ? '<div class="vas_105_mtg-notes">' + esc(data.description) + '</div>'
-                        : '',
+                    '<hr class="vas_105_mtg-divider">',
+                    transcriptHtml,
 
-                    // ── Comments: plain-text display block ──
-                    data.comments
-                        ? '<div class="vas_105_mtg-notes">' + esc(data.comments) + '</div>'
-                        : '',
-
-                    // ── Hidden textarea carries comments for Save ──
-                    '<textarea id="', widgetID, '_mtgComments" style="display:none;">', esc(data.comments || ''), '</textarea>',
-
-                    transcriptHtml
+                    '<div class="vas_105_mtg-field">',
+                    '  <label class="vas_105_mtg-field-label" data-msgkey="Comments">', esc(msg('Comments')), '</label>',
+                    '  <textarea class="vas_105_mtg-textarea" id="', widgetID, '_mtgComments" rows="6">', esc(data.comments || ''), '</textarea>',
+                    '</div>'
                 ].join('');
 
                 var footHtml = [
-                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="', widgetID, '_mtgClose">', esc(msg('Close')), '</button>',
-                    '<button class="vas_105_acct-btn vas_105_acct-btn--primary"   id="', widgetID, '_mtgSave">', SVG_CHECK, ' ', esc(msg('Save')), '</button>'
+                    '<button class="vas_105_acct-btn vas_105_acct-btn--secondary" id="', widgetID, '_mtgClose" data-msgkey="Close">', esc(msg('Close')), '</button>',
+                    '<button class="vas_105_acct-btn vas_105_acct-btn--primary"   id="', widgetID, '_mtgSave" data-msgkey="Save">', SVG_CHECK, ' ', esc(msg('Save')), '</button>'
                 ].join('');
 
                 if (bodyEl) bodyEl.innerHTML = bodyHtml;
                 if (footEl) footEl.innerHTML = footHtml;
 
-                if (data.transcript) {
-                    $root.find('#' + widgetID + '_btnSaveTxt').on('click', function (e) {
-                        e.stopPropagation();
-                        var blob = new Blob([data.transcript], { type: 'text/plain;charset=utf-8' });
-                        var url  = URL.createObjectURL(blob);
-                        var a    = document.createElement('a');
-                        a.href     = url;
-                        a.download = (data.subject || 'transcript').replace(/[^a-z0-9_\-\s]/gi, '') + '.txt';
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                    });
-                }
+                renderMtgTranscript(data);   // VAI154
 
                 $root.find('#' + widgetID + '_mtgClose').on('click', function (e) {
                     e.stopPropagation(); e.stopImmediatePropagation();
@@ -3339,7 +3581,7 @@
             c.show();
             email.initializeComponent();
             email.getRoot().find('.vis-awindow-header p').first()
-                .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')');
+                .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')').attr('data-msgkey', 'EMail, VAS_105_CustomerMaster');
         }
 
         // Opens the standard VIS Email compose window pre-addressed to a contact
@@ -3355,7 +3597,7 @@
             c.show();
             email.initializeComponent();
             email.getRoot().find('.vis-awindow-header p').first()
-                .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')');
+                .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')').attr('data-msgkey', 'EMail, VAS_105_CustomerMaster');
         }
 
         function openEngagementEmailReply(emailId) {
@@ -3364,8 +3606,8 @@
                 if (err || !data || !data.id) return;
                 var tableId  = $self.table_ID || 0;
                 var replyTo  = data.direction === 'in' ? (data.fromEmail || '') : (data.toEmail || '');
-                var subject  = 'RE: ' + (data.subject || '');
-                var bodyHtml = '<br><br><hr>' + (data.body || '');
+                var subject  = msg('VAS_105_ReplyPrefix') + (data.subject || '');
+                var bodyHtml = '<br><br><hr>' + sanitizeMailHtml(data.body);
                 var email    = new VIS.Email(replyTo, null, null, currentBpId, true, true, tableId, bodyHtml, subject, null);
                 var c        = new VIS.CFrame();
                 c.setName(msg('EMail'));
@@ -3375,7 +3617,7 @@
                 c.show();
                 email.initializeComponent();
                 email.getRoot().find('.vis-awindow-header p').first()
-                    .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')');
+                    .text(msg('EMail') + ' (' + msg('VAS_105_CustomerMaster') + ')').attr('data-msgkey', 'EMail, VAS_105_CustomerMaster');
             });
         }
 
@@ -3777,7 +4019,7 @@
             $root.find('#vas_105_body_' + widgetID).html(
                 '<div class="vas_105_acct-nosel">' +
                 '<i class="ti ti-user-circle" style="font-size:3em;opacity:0.3;"></i>' +
-                '<span>' + esc(msg('VAS_105_SelectAccount')) + '</span>' +
+                '<span data-msgkey="VAS_105_SelectAccount">' + esc(msg('VAS_105_SelectAccount')) + '</span>' +
                 '</div>'
             );
         }
@@ -3928,12 +4170,12 @@
             };
             for (var key in lblMap) {
                 if (!lblMap.hasOwnProperty(key)) continue;
-                $root.find('#vas_105_lbl_' + key + '_' + wid).text(msg(lblMap[key]));
+                $root.find('#vas_105_lbl_' + key + '_' + wid).text(msg(lblMap[key])).attr('data-msgkey', lblMap[key]);
             }
 
             var $btnPastTick = $root.find('#vas_105_btn_past_tick_' + wid);
             if ($btnPastTick.length) {
-                $btnPastTick.text('').append(
+                $btnPastTick.attr('data-msgkey', 'VAS_105_ViewPastTickets').text('').append(
                     $('<i class="ti ti-history" style="font-size:0.875em;"></i>'),
                     document.createTextNode(msg('VAS_105_ViewPastTickets'))
                 );
@@ -3941,7 +4183,7 @@
             }
             var $btnAllOrd = $root.find('#vas_105_btn_all_ord_' + wid);
             if ($btnAllOrd.length) {
-                $btnAllOrd.text('').append(
+                $btnAllOrd.attr('data-msgkey', 'VAS_105_ViewAllOrders').text('').append(
                     $('<i class="ti ti-shopping-cart" style="font-size:0.875em;"></i>'),
                     document.createTextNode(msg('VAS_105_ViewAllOrders'))
                 );
@@ -3949,7 +4191,7 @@
             }
             var $btnAllInv = $root.find('#vas_105_btn_all_inv_' + wid);
             if ($btnAllInv.length) {
-                $btnAllInv.text('').append(
+                $btnAllInv.attr('data-msgkey', 'VAS_105_ViewAllInvoices').text('').append(
                     $('<i class="ti ti-receipt" style="font-size:0.875em;"></i>'),
                     document.createTextNode(msg('VAS_105_ViewAllInvoices'))
                 );
@@ -3957,7 +4199,7 @@
             }
             var $btnAllProj = $root.find('#vas_105_btn_all_proj_' + wid);
             if ($btnAllProj.length) {
-                $btnAllProj.text('').append(
+                $btnAllProj.attr('data-msgkey', 'VAS_105_ViewAllProjects').text('').append(
                     $('<i class="ti ti-folders" style="font-size:0.875em;"></i>'),
                     document.createTextNode(msg('VAS_105_ViewAllProjects'))
                 );
@@ -3965,19 +4207,19 @@
             }
 
             // ── Task section labels & controls ──
-            $root.find('#vas_105_tkf_upcoming_' + wid).text(msg('VAS_105_Upcoming'));
-            $root.find('#vas_105_tkf_previous_' + wid).text(msg('VIS_Previous'));
+            $root.find('#vas_105_tkf_upcoming_' + wid).text(msg('VAS_105_Upcoming')).attr('data-msgkey', 'VAS_105_Upcoming');
+            $root.find('#vas_105_tkf_previous_' + wid).text(msg('VIS_Previous')).attr('data-msgkey', 'VIS_Previous');
             var $btnNewTask = $root.find('#vas_105_btn_new_task_' + wid);
             if ($btnNewTask.length) {
-                $btnNewTask.text('').append(
+                $btnNewTask.attr('data-msgkey', 'VAS_105_NewTask').text('').append(
                     $('<i class="ti ti-plus" style="font-size:0.875em;margin-right:0.3em;"></i>'),
                     document.createTextNode(msg('VAS_105_NewTask'))
                 );
             }
 
             // ── Engagement inline note composer labels ──
-            $root.find('#vas_105_eng_note_input_' + wid).attr('placeholder', msg('VAS_105_AddNote'));
-            $root.find('#vas_105_eng_note_post_' + wid).text(msg('Send'));
+            $root.find('#vas_105_eng_note_input_' + wid).attr('placeholder', msg('VAS_105_AddNote')).attr('data-msgkey', 'VAS_105_AddNote');
+            $root.find('#vas_105_eng_note_post_' + wid).text(msg('Send')).attr('data-msgkey', 'Send');
         }
 
         // ── Cleanup ───────────────────────────────────────────────────────────
@@ -3991,13 +4233,69 @@
             pendingXhr = {};
         }
 
+        // VAI154: the mail form, chat, task and appointment forms save through their own requests. Watch for them and
+        // reload the section, so what is added from the right action bar shows without a manual refresh. A mail is saved
+        // by a background thread after Email/SendMail has returned, so the timeline is read a second time later.
+        var syncNs = null, syncTimers = {};
+        function syncLater(key, fn, delay) {
+            clearTimeout(syncTimers[key]);
+            syncTimers[key] = setTimeout(fn, delay);
+        }
+        function reloadTimeline() { if (currentBpId > 0) fetchSection('timeline', 'GetEngagement', {}, null); }
+        function unregisterSync() {
+            if (syncNs) { $(document).off(syncNs); syncNs = null; }
+            for (var k in syncTimers) { if (syncTimers.hasOwnProperty(k)) clearTimeout(syncTimers[k]); }
+            syncTimers = {};
+        }
+        function registerSync() {
+            unregisterSync();
+            syncNs = 'ajaxComplete.vas_105_sync_' + widgetID;
+            $(document).on(syncNs, function (ev, xhr, settings) {
+                var url = settings && settings.url ? settings.url : '';
+                if (!url || currentBpId <= 0 || url.indexOf('VAS_105') >= 0) return;
+                function has(p) { return url.indexOf(p) >= 0; }
+                if (has('Email/SendMail') || has('Email/EmailAPI')) {
+                    syncLater('eng', reloadTimeline, 600);
+                    syncLater('mail', reloadTimeline, 8000);
+                } else if (has('Chat/SaveChat') || has('Chat/EditChatEntry') || has('Chat/DeleteChatEntry') || has('WSP/Inbox/CreateChat') ||
+                    has('CreateJson_Appointment') || has('SaveAppointment') || has('CreateJson_Meeting') || has('PeoplePanel/AttachToRecord')) {
+                    syncLater('eng', reloadTimeline, 600);
+                } else if (has('CreateJson_Task') || has('SaveTask')) {
+                    syncLater('tsk', loadTasks, 400);
+                }
+            });
+        }
+
+        // VAI154: window -> panel. A changed -> unchanged step on the same record (a save) reloads what the window can change.
+        var tabWasChanged = false;
+        this.tabDataListener = {
+            dataStatusChanged: function (e) {
+                try {
+                    if (!$self.curTab || currentBpId <= 0) return;
+                    var rid = (typeof $self.curTab.getRecord_ID === 'function') ? (+$self.curTab.getRecord_ID() || 0) : 0;
+                    if (rid !== currentBpId) { tabWasChanged = false; return; }
+                    if (e && typeof e.getIsChanged === 'function' && e.getIsChanged()) { tabWasChanged = true; return; }
+                    if (!tabWasChanged || (e && typeof e.getIsError === 'function' && e.getIsError())) return;
+                } catch (ex) { return; }
+                tabWasChanged = false;
+                syncLater('tab', function () {
+                    if (currentBpId <= 0) return;
+                    fetchSection('overview',  'GetOverview',  {}, null);
+                    fetchSection('contacts',  'GetContacts',  {}, null);
+                    fetchSection('locations', 'GetLocations', {}, null);
+                }, 300);
+            }
+        };
+
         this.cleanup = function () {
+            unregisterSync();
             abortAll();
             currentBpId = 0;
         };
 
         // Reset all state and show the no-selection placeholder (mirrors VAS_065 clear pattern)
         this.clear = function () {
+            unregisterSync();
             abortAll();
             currentBpId = 0;
             for (var si = 0; si < SECTIONS.length; si++) {
@@ -4013,6 +4311,7 @@
             abortAll();
             currentBpId = newId;
             loadAllSections();
+            registerSync();   // VAI154
             // New record -> always start at the top (the scroll position must not
             // carry over from the previously selected record).
             //if ($root && $root[0]) {
@@ -4049,7 +4348,7 @@
                           '<span class="vas_105_acct-modal__title" id="vas_105_mtitle_' + wid + '"></span>' +
                           '<span class="vas_105_acct-modal__meta"  id="vas_105_mmeta_'  + wid + '"></span>' +
                         '</div>' +
-                        '<button class="vas_105_acct-iconbtn" id="vas_105_mclose_' + wid + '" aria-label="' + esc(msg('VAS_105_CloseDialog', 'Close dialog')) + '">' +
+                        '<button class="vas_105_acct-iconbtn" id="vas_105_mclose_' + wid + '" data-msgkey="VAS_105_CloseDialog" aria-label="' + esc(msg('VAS_105_CloseDialog')) + '">' +
                           '<i class="ti ti-x" style="font-size:1.25em;"></i>' +
                         '</button>' +
                       '</div>' +
@@ -4172,6 +4471,10 @@
         this.curTab   = curTab;
         this.table_ID = curTab ? curTab.getAD_Table_ID() : 0;
         this.Initialize();
+        // VAI154: changes saved on the window refresh the panel
+        if (curTab && typeof curTab.addDataStatusListener === 'function') {
+            try { curTab.addDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
     };
 
     /** Tab panel interface — called when the user navigates to a record */
@@ -4217,6 +4520,9 @@
 
     VAS.VAS_105_AccountRightPanel.prototype.dispose = function () {
         if (typeof this.cleanup === 'function') this.cleanup();
+        if (this.curTab && typeof this.curTab.removeDataStatusListener === 'function') {
+            try { this.curTab.removeDataStatusListener(this.tabDataListener); } catch (e) { }
+        }
         var keyId = (this.widgetInfo && this.widgetInfo.AD_UserHomeWidgetID)
             ? this.widgetInfo.AD_UserHomeWidgetID
             : this.windowNo;

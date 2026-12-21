@@ -94,6 +94,14 @@
             return msg('VAS_016_NoChange', 'No change');
         }
 
+        /* Key shown by comparisonText for the same diff. */
+        function comparisonKey(diff) {
+            var d = diff || 0;
+            if (d < 0) { return 'VAS_016_DaysFasterThanLastQuarter'; }
+            if (d > 0) { return 'VAS_016_DaysSlowerThanLastQuarter'; }
+            return 'VAS_016_NoChange';
+        }
+
         /* ---- Render KPI content ---- */
         function renderKpi(data) {
             $container.empty();
@@ -111,14 +119,14 @@
                 +       '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>'
                 +     '</svg>'
                 +   '</div>'
-                +   '<div class="vas-apwdg-title">' + msg('VAS_016_AvgDaysToPay', 'Avg Days to Pay') + '</div>'
+                +   '<div class="vas-apwdg-title"' + mk('VAS_016_AvgDaysToPay') + '>' + msg('VAS_016_AvgDaysToPay', 'Avg Days to Pay') + '</div>'
                 + '</div>'
                 + '<div class="vas-apwdg-value" id="vas_apwdg_val_' + widgetID + '">'
                 +   '<span class="vas-apwdg-metric-val">' + days + '</span>'
-                +   '<span class="vas-apwdg-metric-suffix">' + daySuffix + '</span>'
+                +   '<span class="vas-apwdg-metric-suffix"' + mk('VAS_016_DaySuffix') + '>' + daySuffix + '</span>'
                 + '</div>'
                 + '<div class="vas-apwdg-why-wrap">'
-                +   '<span class="vas-apwdg-why-text">' + apEsc(subtitle) + '</span>'
+                +   '<span class="vas-apwdg-why-text"' + mk(comparisonKey(data.differenceDays)) + '>' + apEsc(subtitle) + '</span>'
                 + '</div>';
 
             $container.append(html);
@@ -127,6 +135,10 @@
         function msg(key, fallback) {
             return VIS.Msg.getMsg(key);
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + apEsc(keys) + '"' : ""; }
 
         function apEsc(value) {
             return $('<div>').text(value == null ? '' : value).html();

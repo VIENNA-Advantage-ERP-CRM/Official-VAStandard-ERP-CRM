@@ -39,6 +39,7 @@
  * 14  | Previous page                    | VAS_136_PrevPage
  * 15  | Next page                        | VAS_136_NextPage
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -97,6 +98,10 @@
         /** Loads every message key used by this widget in one VIS.Msg.translate call. */
         function loadMessages() {
             var elements = [
+                'VAS_136_StepComplete',
+                'VAS_136_StepFinalReview',
+                'VAS_136_StepProfileSetup',
+                'VAS_136_StepStarted',
                 'Loading',
                 'VAS_136_OnboardingStatus',
                 'VAS_136_Complete',
@@ -118,7 +123,7 @@
                 'VAS_136_Tier',
                 'VAS_136_Segment',
                 'VAS_136_Owner',
-                'VAS_136_ARR',
+                'VAS_136_LifetimeValue',
                 'VAS_136_OpenTicketsFact',
                 'VAS_136_Projects',
                 'VAS_136_Pipeline',
@@ -138,11 +143,36 @@
                 translatedTexts = {};
             }
         }
+        // VAI154: the server sends the onboarding step as an English word; shown through AD_Message
+        function stepText(step) {
+            if (step === 'Complete') { return label('VAS_136_StepComplete'); }
+            if (step === 'Final review') { return label('VAS_136_StepFinalReview'); }
+            if (step === 'Profile setup') { return label('VAS_136_StepProfileSetup'); }
+            if (step === 'Started') { return label('VAS_136_StepStarted'); }
+            return step || '';
+        }
+        /* Message key behind stepText(step); '' when the server word is shown as is. */
+        function stepKey(step) {
+            if (step === 'Complete') { return 'VAS_136_StepComplete'; }
+            if (step === 'Final review') { return 'VAS_136_StepFinalReview'; }
+            if (step === 'Profile setup') { return 'VAS_136_StepProfileSetup'; }
+            if (step === 'Started') { return 'VAS_136_StepStarted'; }
+            return '';
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
+        }
+
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
         }
@@ -172,13 +202,13 @@
             if (!isFinite(n)) { n = 0; }
             return Math.round(n).toLocaleString(window.navigator.language);
         }
-        // Locale-aware percentage (value is already 0..100, e.g. 45 -> "45%").
-        function formatPercent(value, maxFraction) {
+        // Locale-aware percentage, always 2 decimals (value is already 0..100, e.g. 45 -> "45.00%").
+        function formatPercent(value) {
             var n = Number(value || 0);
             if (!isFinite(n)) { n = 0; }
             try {
-                return new Intl.NumberFormat(window.navigator.language, { style: 'percent', minimumFractionDigits: 0, maximumFractionDigits: maxFraction || 0 }).format(n / 100);
-            } catch (e) { return n + '%'; }
+                return new Intl.NumberFormat(window.navigator.language, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n / 100);
+            } catch (e) { return n.toFixed(2) + '%'; }
         }
         // Currency symbol placement for the browser locale: returns { symbol, before, space }.
         // With no ISO available the server-supplied symbol is kept, in front.
@@ -257,8 +287,14 @@
             var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
             var sign = n < 0 ? '-' : '';
             var aff = currencyAffix(searchCurrency.iso, searchCurrency.symbol);
-            var compact = VIS.Util.formatCompactAmount(n, searchCurrency.iso, currencyPrecision());
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, searchCurrency.iso, currencyPrecision());
             return sign + (aff.before ? aff.symbol + aff.space + compact : compact + aff.space + aff.symbol);
+        }
+        // 2026-11-18: compact amount with the full amount (browser culture) as its hover tooltip.
+        function amountHtml(value) {
+            var full = (window.VIS && VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatFullAmount === 'function')
+                ? VIS.Util.BrowserCultureFormatter.formatFullAmount(Number(value) || 0, searchCurrency.iso, currencyPrecision()) : '';
+            return '<span' + (full ? ' title="' + escapeHtml(full) + '"' : '') + '>' + escapeHtml(formatArr(value)) + '</span>';
         }
 
         function stepClass(step) {
@@ -271,7 +307,7 @@
         /* ---------- Donut ---------- */
 
         function loadSummary() {
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_136_OnboardingStatusWidget/GetSummary',
                 type: 'GET', cache: false,
@@ -284,19 +320,19 @@
             });
         }
 
-        function renderState(message) {
-            $body.html('<div class="vas136-state">' + escapeHtml(message) + '</div>');
+        function renderState(message, msgKey) {
+            $body.html('<div class="vas136-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>');
         }
         function renderError() {
-            $body.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) +
-                ' <button type="button" class="vas136-retry">' + escapeHtml(label('VAS_136_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas136-state" data-msgkey="VAS_136_UnableToLoad">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) +
+                ' <button type="button" class="vas136-retry" data-msgkey="VAS_136_Retry">' + escapeHtml(label('VAS_136_Retry', 'Retry')) + '</button></div>');
         }
 
         function renderDonut(data) {
             var total = Number(data.totalCustomers || 0);
             if (total <= 0) {
-                if ($sub) { $sub.text(formatPercent(0) + ' ' + label('VAS_136_Complete', 'complete')); }
-                renderState(label('VAS_136_NothingHere', 'Nothing here right now.'));
+                if ($sub) { $sub.text(formatPercent(0) + ' ' + label('VAS_136_Complete', 'complete')).attr('data-msgkey', 'VAS_136_Complete'); }
+                renderState(label('VAS_136_NothingHere', 'Nothing here right now.'), 'VAS_136_NothingHere');
                 return;
             }
 
@@ -309,7 +345,7 @@
             var pct = Number(data.completionPercent || 0);
             if (!isFinite(pct) || pct < 0) { pct = 0; }
             if (pct > 100) { pct = 100; }
-            if ($sub) { $sub.text(formatPercent(Math.round(pct)) + ' ' + label('VAS_136_Complete', 'complete')); }
+            if ($sub) { $sub.text(formatPercent(pct) + ' ' + label('VAS_136_Complete', 'complete')).attr('data-msgkey', 'VAS_136_Complete'); }
             // Arc length = completion reached; the base ring shows what is left.
             var dashOffset = RING_CIRC * (1 - pct / 100);
 
@@ -319,21 +355,21 @@
                     '<circle class="vas136-ring-val" cx="48" cy="48" r="' + RING_RADIUS + '" fill="none" stroke-width="10" stroke-linecap="round"' +
                         ' stroke-dasharray="' + RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + dashOffset.toFixed(2) + '"></circle>' +
                 '</svg>' +
-                '<div class="vas136-ring-mid"><b>' + formatPercent(Math.round(pct)) + '</b><span>' + escapeHtml(label('VAS_136_Complete', 'complete')) + '</span></div>' +
+                '<div class="vas136-ring-mid"><b>' + formatPercent(pct) + '</b><span data-msgkey="VAS_136_Complete" title="' + escapeHtml(label('VAS_136_Complete', 'complete')) + '">' + escapeHtml(label('VAS_136_Complete', 'complete')) + '</span></div>' +
             '</div>';
 
             var legend = '<div class="vas136-legend">' +
                 '<button type="button" class="vas136-leg" data-status="done">' +
                     '<span class="vas136-dot vas136-dot-ok"></span>' +
-                    '<span class="vas136-leg-lab">' + escapeHtml(label('VAS_136_Onboarded', 'Onboarded')) + '</span>' +
+                    '<span class="vas136-leg-lab" data-msgkey="VAS_136_Onboarded">' + escapeHtml(label('VAS_136_Onboarded', 'Onboarded')) + '</span>' +
                     '<span class="vas136-leg-num vas136-num-ok">' + formatCount(onboarded) + '</span>' +
                 '</button>' +
                 '<button type="button" class="vas136-leg" data-status="incomplete">' +
                     '<span class="vas136-dot vas136-dot-warn"></span>' +
-                    '<span class="vas136-leg-lab">' + escapeHtml(label('VAS_136_InProgress', 'In progress')) + '</span>' +
+                    '<span class="vas136-leg-lab" data-msgkey="VAS_136_InProgress">' + escapeHtml(label('VAS_136_InProgress', 'In progress')) + '</span>' +
                     '<span class="vas136-leg-num vas136-num-warn">' + formatCount(inProgress) + '</span>' +
                 '</button>' +
-                '<div class="vas136-hint">' + escapeHtml(label('VAS_136_ClickHint', 'Click a segment to work the list')) + '</div>' +
+                '<div class="vas136-hint" data-msgkey="VAS_136_ClickHint">' + escapeHtml(label('VAS_136_ClickHint', 'Click a segment to work the list')) + '</div>' +
             '</div>';
 
             $body.html('<div class="vas136-wrap">' + ring + legend + '</div>');
@@ -346,7 +382,8 @@
             listOffset = 0;
             $listTitle.text(status === 'done'
                 ? label('VAS_136_OnboardedTitle', 'Onboarded customers')
-                : label('VAS_136_InProgressTitle', 'In-progress customers'));
+                : label('VAS_136_InProgressTitle', 'In-progress customers'))
+                .attr('data-msgkey', status === 'done' ? 'VAS_136_OnboardedTitle' : 'VAS_136_InProgressTitle');
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas136-modal-open');
             loadList();
@@ -358,7 +395,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas136-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas136-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_136_OnboardingStatusWidget/GetList',
@@ -367,16 +404,16 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas136-state" data-msgkey="VAS_136_UnableToLoad">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); return; }
                     listTotal = Number(data.total || 0);
                     renderList(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas136-state" data-msgkey="VAS_136_UnableToLoad">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); } }
             });
         }
         function renderList(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_NothingHere', 'Nothing here right now.')) + '</div>');
+                $listBody.html('<div class="vas136-state" data-msgkey="VAS_136_NothingHere">' + escapeHtml(label('VAS_136_NothingHere', 'Nothing here right now.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -387,10 +424,10 @@
                 return '<button type="button" class="vas136-row" data-id="' + Number(c.id) + '">' +
                     '<span class="vas136-row-main">' +
                         '<span class="vas136-row-title" title="' + escapeHtml(c.name) + '">' + escapeHtml(c.name) + '</span>' +
-                        '<span class="vas136-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                        '<span class="vas136-row-meta"' + msgKeyAttr(c.rep ? '' : 'VAS_136_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                     '</span>' +
-                    '<span class="vas136-tag ' + stepClass(c.onbStep) + '">' + escapeHtml(c.onbStep) + '</span>' +
-                    '<span class="vas136-row-pct">' + formatPercent(progress, 2) + '</span>' +
+                    '<span class="vas136-tag ' + stepClass(c.onbStep) + '"' + msgKeyAttr(stepKey(c.onbStep)) + '>' + escapeHtml(stepText(c.onbStep)) + '</span>' +
+                    '<span class="vas136-row-pct">' + formatPercent(progress) + '</span>' +
                 '</button>';
             }).join('');
 
@@ -407,11 +444,11 @@
 
             $listBody.html('<div class="vas136-list">' + rows + '</div>');
             $listPager.html(
-                '<span class="vas136-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas136-pglabel" data-msgkey="VAS_136_Showing, VAS_136_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas136-pgctl">' +
-                    '<button type="button" class="vas136-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_136_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas136-pgtext">' + escapeHtml(pageText) + '</span>' +
-                    '<button type="button" class="vas136-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_136_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas136-pgbtn" data-dir="prev" data-msgkey="VAS_136_PrevPage" aria-label="' + escapeHtml(label('VAS_136_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas136-pgtext" data-msgkey="VAS_136_Of">' + escapeHtml(pageText) + '</span>' +
+                    '<button type="button" class="vas136-pgbtn" data-dir="next" data-msgkey="VAS_136_NextPage" aria-label="' + escapeHtml(label('VAS_136_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -446,7 +483,7 @@
                     '<div class="vas136-scrim"></div>' +
                     '<section class="vas136-panel">' +
                         '<header class="vas136-phead"><h2 class="vas136-ptitle"></h2>' +
-                            '<button type="button" class="vas136-close" data-list-close aria-label="' + escapeHtml(label('VAS_136_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas136-close" data-list-close data-msgkey="VAS_136_Close" aria-label="' + escapeHtml(label('VAS_136_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas136-pbody"></div>' +
                         '<footer class="vas136-pfoot"><div class="vas136-pager"></div></footer>' +
                     '</section>' +
@@ -472,26 +509,26 @@
             currentDetailId = bpId;
             $detail.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas136-modal-open');
-            $detailSummary.text('');
-            $detailBody.html('<div class="vas136-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detailSummary.text('').removeAttr('data-msgkey');
+            $detailBody.html('<div class="vas136-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + CUSTOMER_ENDPOINT + 'GetCustomerDetail',
                 type: 'GET', cache: false, data: { C_BPartner_ID: bpId },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $detailBody.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); return; }
+                    if (data && data.error) { $detailBody.html('<div class="vas136-state" data-msgkey="VAS_136_UnableToLoad">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); return; }
                     renderCustomerDetail(data || {});
                 },
-                error: function () { $detailBody.html('<div class="vas136-state">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); }
+                error: function () { $detailBody.html('<div class="vas136-state" data-msgkey="VAS_136_UnableToLoad">' + escapeHtml(label('VAS_136_UnableToLoad', 'Unable to load onboarding status.')) + '</div>'); }
             });
         }
 
-        function fact(fallback, valueHtml) {
-            return '<div class="vas136-fact"><div class="vas136-fl">' + escapeHtml(fallback) + '</div><div class="vas136-fv">' + valueHtml + '</div></div>';
+        function fact(fallback, valueHtml, labelKey) {
+            return '<div class="vas136-fact"><div class="vas136-fl"' + msgKeyAttr(labelKey) + '>' + escapeHtml(fallback) + '</div><div class="vas136-fv">' + valueHtml + '</div></div>';
         }
-        function signalRow(iconName, color, titleHtml, detailText) {
+        function signalRow(iconName, color, titleHtml, detailText, titleKey, detailKey) {
             return '<div class="vas136-signal"><span class="vas136-sig-ic" style="color:' + color + ';background:' + color + '1f">' + icon(iconName) + '</span>' +
-                '<div class="vas136-sig-main"><div class="vas136-sig-name">' + titleHtml + '</div><div class="vas136-sig-detail">' + escapeHtml(detailText) + '</div></div></div>';
+                '<div class="vas136-sig-main"><div class="vas136-sig-name"' + msgKeyAttr(titleKey) + '>' + titleHtml + '</div><div class="vas136-sig-detail"' + msgKeyAttr(detailKey) + '>' + escapeHtml(detailText) + '</div></div></div>';
         }
 
         function renderCustomerDetail(data) {
@@ -506,32 +543,36 @@
             if (tierLabel) { summaryParts.push(tierLabel); }
             if (data.isKeyClient) { summaryParts.push(label('VAS_136_KeyClient', 'Key client')); }
             $detailSummary.text(summaryParts.join(' · '));
+            if (data.isKeyClient) { $detailSummary.attr('data-msgkey', 'VAS_136_KeyClient'); }
+            else { $detailSummary.removeAttr('data-msgkey'); }
 
             var projects = Number(data.projects || 0), pipeline = Number(data.pipelineValue || 0);
             var facts = '<div class="vas136-factgrid">' +
-                fact(label('VAS_136_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash) +
-                fact(label('VAS_136_Segment', 'Segment'), escapeHtml(data.segment || dash)) +
-                fact(label('VAS_136_Owner', 'Owner'), escapeHtml(data.rep || dash)) +
-                fact(label('VAS_136_ARR', 'ARR'), escapeHtml(formatArr(data.value))) +
-                fact(label('VAS_136_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0))) +
-                fact(label('VAS_136_Projects', 'Projects'), projectText(data.projectName, projects, dash)) +
-                fact(label('VAS_136_Pipeline', 'Pipeline'), pipeline > 0 ? escapeHtml(formatArr(pipeline)) : dash) +
-                fact(label('VAS_136_Overdue', 'Overdue'), Number(data.overdueAmount || 0) > 0 ? escapeHtml(formatArr(data.overdueAmount)) : dash) +
+                fact(label('VAS_136_Tier', 'Tier'), tierLabel ? escapeHtml(tierLabel) : dash, 'VAS_136_Tier') +
+                fact(label('VAS_136_Segment', 'Segment'), escapeHtml(data.segment || dash), 'VAS_136_Segment') +
+                fact(label('VAS_136_Owner', 'Owner'), escapeHtml(data.rep || dash), 'VAS_136_Owner') +
+                fact(label('VAS_136_LifetimeValue', 'Lifetime value'), amountHtml(data.value), 'VAS_136_LifetimeValue') +
+                fact(label('VAS_136_OpenTicketsFact', 'Open tickets'), escapeHtml(formatCount(data.openTickets || 0)), 'VAS_136_OpenTicketsFact') +
+                fact(label('VAS_136_Projects', 'Projects'), projectText(data.projectName, projects, dash), 'VAS_136_Projects') +
+                fact(label('VAS_136_Pipeline', 'Pipeline'), pipeline > 0 ? amountHtml(pipeline) : dash, 'VAS_136_Pipeline') +
+                fact(label('VAS_136_Overdue', 'Overdue'), Number(data.overdueAmount || 0) > 0 ? amountHtml(data.overdueAmount) : dash, 'VAS_136_Overdue') +
             '</div>';
 
             var signals = '';
             var openT = Number(data.openTickets || 0);
             if (openT > 0) {
                 signals += signalRow('ticket', '#ED1C24', escapeHtml(formatCount(openT) + ' ' + label('VAS_136_OpenSupportTickets', 'open support tickets')),
-                    data.isKeyClient ? label('VAS_136_KeyPrioritise', 'Key client — prioritise') : label('VAS_136_OpenRequests', 'Open support requests'));
+                    data.isKeyClient ? label('VAS_136_KeyPrioritise', 'Key client — prioritise') : label('VAS_136_OpenRequests', 'Open support requests'),
+                    'VAS_136_OpenSupportTickets', data.isKeyClient ? 'VAS_136_KeyPrioritise' : 'VAS_136_OpenRequests');
             }
             var overdue = Number(data.overdueAmount || 0);
             if (overdue > 0) {
                 var invPart = data.overdueInvoice ? ' · ' + data.overdueInvoice : '';
-                signals += signalRow('cash', '#ED1C24', escapeHtml(formatArr(overdue) + ' ' + label('VAS_136_OverdueWord', 'overdue') + invPart),
-                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_136_DaysPastDue', 'days past due'));
+                signals += signalRow('cash', '#ED1C24', amountHtml(overdue) + escapeHtml(' ' + label('VAS_136_OverdueWord', 'overdue') + invPart),
+                    formatCount(data.overdueDays || 0) + ' ' + label('VAS_136_DaysPastDue', 'days past due'),
+                    'VAS_136_OverdueWord', 'VAS_136_DaysPastDue');
             }
-            var signalsBlock = signals ? '<div class="vas136-signals"><div class="vas136-sig-title">' + escapeHtml(label('VAS_136_Signals', 'Signals')) + '</div>' + signals + '</div>' : '';
+            var signalsBlock = signals ? '<div class="vas136-signals"><div class="vas136-sig-title" data-msgkey="VAS_136_Signals">' + escapeHtml(label('VAS_136_Signals', 'Signals')) + '</div>' + signals + '</div>' : '';
 
             var identity = '<div class="vas136-id">' +
                 '<span class="vas136-id-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
@@ -552,15 +593,15 @@
 
         function createDetailDialog() {
             $detail = $(
-                '<div class="vas136-detail" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_136_CustomerDetails', 'Customer details')) + '">' +
+                '<div class="vas136-detail" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_136_CustomerDetails" aria-label="' + escapeHtml(label('VAS_136_CustomerDetails', 'Customer details')) + '">' +
                     '<div class="vas136-scrim"></div>' +
                     '<section class="vas136-dpanel">' +
-                        '<header class="vas136-phead"><h2 class="vas136-ptitle">' + escapeHtml(label('VAS_136_CustomerDetails', 'Customer details')) + '</h2>' +
+                        '<header class="vas136-phead"><h2 class="vas136-ptitle" data-msgkey="VAS_136_CustomerDetails">' + escapeHtml(label('VAS_136_CustomerDetails', 'Customer details')) + '</h2>' +
                             '<div class="vas136-dhead-right"><span class="vas136-dsummary"></span>' +
-                                '<button type="button" class="vas136-close" data-detail-close aria-label="' + escapeHtml(label('VAS_136_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas136-close" data-detail-close data-msgkey="VAS_136_Close" aria-label="' + escapeHtml(label('VAS_136_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas136-dbody"></div>' +
                         '<footer class="vas136-dfoot">' +
-                            '<button type="button" class="vas136-btn vas136-btn-primary" data-detail-act="open">' + icon('arrow') + escapeHtml(label('VAS_136_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas136-btn vas136-btn-primary" data-detail-act="open" data-msgkey="VAS_136_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_136_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -580,7 +621,7 @@
                     '<div class="vas136-head">' +
                         '<span class="vas136-iconwell">' + icon('rocket') + '</span>' +
                         '<div class="vas136-head-txt">' +
-                            '<div class="vas136-title">' + escapeHtml(label('VAS_136_OnboardingStatus', 'Onboarding status')) + '</div>' +
+                            '<div class="vas136-title" data-msgkey="VAS_136_OnboardingStatus">' + escapeHtml(label('VAS_136_OnboardingStatus', 'Onboarding status')) + '</div>' +
                             '<div class="vas136-sub"></div>' +
                         '</div>' +
                     '</div>' +

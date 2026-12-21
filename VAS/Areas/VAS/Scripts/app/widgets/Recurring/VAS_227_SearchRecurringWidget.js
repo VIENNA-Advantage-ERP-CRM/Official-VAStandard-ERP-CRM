@@ -180,11 +180,12 @@
 
             $input = $('<input type="text" class="vas-dssrch-input" autocomplete="off" spellcheck="false">')
                 .attr('placeholder', placeholder)
-                .attr('aria-label', placeholder);
+                .attr('aria-label', placeholder)
+                .attr('data-msgkey', 'VAS_227_Placeholder');
             $bar.append($input);
 
             var clearLabel = getMsg('VAS_227_Clear', 'Clear');
-            var $clear = $('<button type="button" class="vas-dssrch-clear" tabindex="-1" title="' +
+            var $clear = $('<button type="button" class="vas-dssrch-clear" tabindex="-1"' + mk('VAS_227_Clear') + ' title="' +
                 escapeHtml(clearLabel) + '" aria-label="' + escapeHtml(clearLabel) + '">&#215;</button>');
             $bar.append($clear);
             $root.append($bar);
@@ -332,18 +333,18 @@
         /* Rendering                                                    */
         /* ------------------------------------------------------------ */
         function renderHint() {
-            $panel.html(stateHtml(searchSvg(), getMsg('VAS_227_TypeToSearch', 'Type at least 2 characters to search'), false));
+            $panel.html(stateHtml(searchSvg(), getMsg('VAS_227_TypeToSearch', 'Type at least 2 characters to search'), false, 'VAS_227_TypeToSearch'));
             openPanel();
         }
 
         function renderError() {
-            $panel.html(stateHtml(alertSvg(), getMsg('VAS_227_CouldntLoad', 'Search failed. Please try again.'), true));
+            $panel.html(stateHtml(alertSvg(), getMsg('VAS_227_CouldntLoad', 'Search failed. Please try again.'), true, 'VAS_227_CouldntLoad'));
             openPanel();
         }
 
         function renderResults(rows) {
             if (!rows || rows.length === 0) {
-                $panel.html(stateHtml(searchSvg(), getMsg('VAS_227_NoResults', 'No matching recurring setups'), false));
+                $panel.html(stateHtml(searchSvg(), getMsg('VAS_227_NoResults', 'No matching recurring setups'), false, 'VAS_227_NoResults'));
                 openPanel();
                 return;
             }
@@ -381,7 +382,8 @@
 
         function updateCount() {
             $panel.find('.vas-dssrch-count')
-                .text(loadedCount + (hasMore ? '+' : '') + ' ' + getMsg('VAS_227_Results', 'results'));
+                .text(loadedCount + (hasMore ? '+' : '') + ' ' + getMsg('VAS_227_Results', 'results'))
+                .attr('data-msgkey', 'VAS_227_Results');
         }
 
         function showMoreSpinner(on) {
@@ -398,6 +400,7 @@
             var recurringId = VIS.Utility.Util.getValueOfInt(row.C_Recurring_ID);
             var type = TYPE_MAP[row.RecurringType];
             var typeLabel = type ? getMsg(type.key, type.text) : getMsg('VAS_227_Other', 'Other');
+            var typeKey = type ? type.key : 'VAS_227_Other';
             var chipClass = 'vas-dssrch-chip-' + (type ? type.chip : 'other');
             /* GL journal / journal-batch setups copy an internal document and have no
                business partner at all; the line is dropped rather than filled with a
@@ -406,7 +409,7 @@
 
             return (
                 '<div class="vas-dssrch-row' + (recurringId > 0 ? '' : ' vas-dssrch-nozoom') + '" data-id="' + recurringId + '">' +
-                    '<span class="vas-dssrch-chip ' + chipClass + '" title="' + escapeHtml(typeLabel) + '">' + escapeHtml(typeLabel) + '</span>' +
+                    '<span class="vas-dssrch-chip ' + chipClass + '"' + mk(typeKey) + ' title="' + escapeHtml(typeLabel) + '">' + escapeHtml(typeLabel) + '</span>' +
                     '<div class="vas-dssrch-main">' +
                         '<div class="vas-dssrch-docline">' +
                             '<span class="vas-dssrch-docno">' + escapeHtml(row.RecurringName || '') + '</span>' +
@@ -414,11 +417,11 @@
                             holdPill(row) +
                         '</div>' +
                         (partner ? '<div class="vas-dssrch-title">' + escapeHtml(partner) + '</div>' : '') +
-                        '<div class="vas-dssrch-rowmeta">' + detailLine(row) + '</div>' +
+                        '<div class="vas-dssrch-rowmeta"' + mk(VIS.Utility.Util.getValueOfInt(row.RunsRemaining) > 0 ? 'VAS_227_RunsLeft' : '') + '>' + detailLine(row) + '</div>' +
                     '</div>' +
                     '<div class="vas-dssrch-meta">' +
                         '<div class="vas-dssrch-amount">' + escapeHtml(formatAmount(row)) + '</div>' +
-                        '<div class="vas-dssrch-date">' + escapeHtml(nextRunLabel(row)) + '</div>' +
+                        '<div class="vas-dssrch-date"' + mk(formatDate(row.DateNextRun) ? 'VAS_227_NextRun' : 'VAS_227_NoNextRun') + '>' + escapeHtml(nextRunLabel(row)) + '</div>' +
                     '</div>' +
                 '</div>'
             );
@@ -432,14 +435,14 @@
             var label = getMsg(frequency.key, frequency.text);
             var every = VIS.Utility.Util.getValueOfInt(row.Frequency);
             if (every > 1) { label += ' · ' + every; }
-            return '<span class="vas-dssrch-status vas-dssrch-status-info">' + escapeHtml(label) + '</span>';
+            return '<span class="vas-dssrch-status vas-dssrch-status-info"' + mk(frequency.key) + '>' + escapeHtml(label) + '</span>';
         }
 
         /* A setup with nothing left to run cannot generate anything, which is worth
            seeing in the result itself rather than after opening it. */
         function holdPill(row) {
             if (VIS.Utility.Util.getValueOfInt(row.RunsRemaining) > 0) { return ''; }
-            return '<span class="vas-dssrch-status vas-dssrch-status-muted">' +
+            return '<span class="vas-dssrch-status vas-dssrch-status-muted"' + mk('VAS_227_StatusOnHold') + '>' +
                 escapeHtml(getMsg('VAS_227_StatusOnHold', 'On Hold')) + '</span>';
         }
 
@@ -572,6 +575,10 @@
                 .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         function searchSvg() {
             return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
         }
@@ -580,8 +587,8 @@
             return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
         }
 
-        function stateHtml(svg, text, isError) {
-            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '">' +
+        function stateHtml(svg, text, isError, key) {
+            return '<div class="vas-dssrch-state' + (isError ? ' vas-dssrch-state-error' : '') + '"' + mk(key) + '>' +
                 svg + escapeHtml(text) + '</div>';
         }
 

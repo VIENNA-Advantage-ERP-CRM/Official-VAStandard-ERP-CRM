@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -30,7 +31,7 @@ namespace VAS.Controllers
     ///               sales orders, the identical eligibility rule
     ///               VAS_273_OrderValueBookedMTDWidget uses: active, IsSOTrx=
     ///               'Y', non-return, not a quotation, DocStatus IN ('CO','CL'),
-    ///               value = TotalLines (pre-tax) converted to the tenant
+    ///               value = order total excluding tax converted to the tenant
     ///               accounting currency. Sources are read from the tenant's own
     ///               R_Source master data (AD_Client_ID IN (0, tenant)) rather
     ///               than a fixed name list, so this reconciles with whatever
@@ -41,6 +42,11 @@ namespace VAS.Controllers
     ///               a CTE alias.
     /// Chronological development:
     ///   VAI052      2026-09-23 Created
+    ///               2026-12-08 Tax-inclusive orders no longer carry tax in the value
+    ///                          (TotalLines is gross when IsTaxIncluded='Y')
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_300_BusinessBySourceWidgetController : Controller
     {
@@ -108,8 +114,10 @@ namespace VAS.Controllers
         /// <summary>Booked sales order value converted to the tenant accounting currency. Matches VAS_273's eligibility rule.</summary>
         private string BookedAmtExpr(Literals lit)
         {
-            return @"CASE WHEN o.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(o.TotalLines, 0)
-                          ELSE CurrencyConvert(COALESCE(o.TotalLines, 0), o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, "
+            // TotalLines still contains tax when the order's prices include it.
+            string netAmt = "(CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y' THEN o.GrandTotal - COALESCE((SELECT SUM(ot.TaxAmt) FROM C_OrderTax ot WHERE ot.C_Order_ID = o.C_Order_ID AND ot.IsActive = 'Y'), 0) ELSE o.TotalLines END)";
+            return @"CASE WHEN o.C_Currency_ID = sc.Acct_Currency_ID THEN COALESCE(" + netAmt + @", 0)
+                          ELSE CurrencyConvert(COALESCE(" + netAmt + @", 0), o.C_Currency_ID, sc.Acct_Currency_ID, o.DateOrdered, "
                           + lit.ConversionTypeId + @", o.AD_Client_ID, o.AD_Org_ID) END";
         }
 
@@ -138,7 +146,7 @@ namespace VAS.Controllers
                        bp.R_Source_ID AS R_Source_ID
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = " + lit.ClientId + @"
                   AND bp.R_Source_ID IS NOT NULL";
         }
@@ -298,11 +306,11 @@ namespace VAS.Controllers
                 string customerBody = @"
                     SELECT bp.C_BPartner_ID AS Bp_Id,
                            bp.Name AS Bp_Name,
-                           COALESCE(owner.Name, N'') AS Owner_Name
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name
                     FROM C_BPartner bp
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=bp.SalesRep_ID AND owner.AD_Client_ID=bp.AD_Client_ID AND owner.IsActive = 'Y')
                     WHERE bp.IsActive = 'Y'
-                      AND bp.IsCustomer = 'Y'
+                      AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                       AND bp.AD_Client_ID = " + lit.ClientId + @"
                       AND bp.R_Source_ID = " + IntSql(sourceId);
                 customerBody = MRole.GetDefault(ctx).AddAccessSQL(customerBody, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);

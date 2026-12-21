@@ -371,12 +371,25 @@
 ///                        stage now switches on this flag per delivery order (as
 ///                        asked): Y -> when it reached In Progress, N -> when it
 ///                        completed, drafted / none -> Pending.
+///   VAS163   2026-12-07  Blanket Order origin missing on PostgreSQL: the header
+///                        lookup joined on CAST(C_Order_Blanket AS INTEGER), and
+///                        C_Order_Blanket is a VARCHAR column - PostgreSQL keeps ''
+///                        and the cast failed, which also switched the lookup off for
+///                        every order until restart. The value is now read as it is
+///                        and parsed in code before the blanket is looked up by id.
+///   VAS163   2026-12-09  Invoiced card added invoice amounts of different
+///                        currencies. LoadInvoices now converts each invoice's
+///                        ex-tax subtotal into the ORDER's currency (the currency
+///                        every other card of the panel shows) with CURRENCYCONVERT
+///                        on the invoice's DateAcct and conversion type before the
+///                        panel sums it.
 /// </summary>
 
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using VAdvantage.DataBase;
@@ -515,6 +528,14 @@ namespace VASLogic.Models
             result.TaxAmt       = GetOrderTaxAmt(C_Order_ID);
             result.TotalLines   = GetOrderTaxableBase(C_Order_ID, storedTotalLines);
             result.GrandTotal   = result.TotalLines + result.TaxAmt;
+            // VAI154: voiding sets the lines and GrandTotal to 0 but leaves the C_OrderTax rows and the lines' tax, so the panel
+            // showed the old tax and a negative subtotal. A voided document shows 0 for every amount.
+            if (result.DocStatus == MOrder.DOCSTATUS_Voided)
+            {
+                result.TaxAmt     = 0;
+                result.TotalLines = 0;
+                result.GrandTotal = 0;
+            }
 
             result.C_Currency_ID = Util.GetValueOfInt(r["C_Currency_ID"]);
             result.CurSymbol     = Util.GetValueOfString(r["CurSymbol"]);
@@ -1243,31 +1264,52 @@ namespace VASLogic.Models
             // The header reference first — it names the blanket outright.
             if (_blanketLookupUsable != false)
             {
+                // VAS163 2026-12-07: C_Order_Blanket is a VARCHAR column (Search reference) on most databases. The
+                // join used CAST(o.C_Order_Blanket AS INTEGER): Oracle stores '' as NULL, but PostgreSQL keeps '' (and
+                // any non-numeric text) and the cast fails ("invalid input syntax for type integer") - and that one
+                // failure then switched this lookup off for every order until the app restarted. The column is now
+                // read as it is and parsed here, so it works whether it is text or numeric, and only a missing column
+                // (the read itself failing) turns the lookup off.
+                string raw = null;
                 try
                 {
-                    // COALESCE, not NVL: this statement has to read the same on
-                    // Oracle and PostgreSQL.
-                    string sql = @"SELECT bo.C_Order_ID AS BlanketOrderId,
-                                          bo.DocumentNo AS BlanketOrderNo
-                                     FROM C_Order o
-                                    INNER JOIN C_Order bo
-                                            ON (bo.C_Order_ID = o.C_Order_Blanket)
-                                    WHERE o.C_Order_ID = @C_Order_ID
-                                      AND COALESCE(bo.IsActive, 'Y') = 'Y'";
-                    DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
+                    object v = DB.ExecuteScalar("SELECT C_Order_Blanket FROM C_Order WHERE C_Order_ID = @C_Order_ID",
+                        OrderParam(C_Order_ID), null);
                     _blanketLookupUsable = true;
-                    if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
-                    {
-                        DataRow r = ds.Tables[0].Rows[0];
-                        d.BlanketOrderId = Util.GetValueOfInt(r["BlanketOrderId"]);
-                        d.BlanketOrderNo = Util.GetValueOfString(r["BlanketOrderNo"]);
-                        return;
-                    }
+                    raw = v == null || v == DBNull.Value ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
                 }
                 catch (Exception ex)
                 {
                     _blanketLookupUsable = false;
                     _log.Severe("LoadBlanketOrigin/header (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
+                }
+
+                decimal parsed;
+                int blanketId = !string.IsNullOrWhiteSpace(raw)
+                    && decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out parsed)
+                    && parsed > 0m && parsed <= int.MaxValue ? (int)parsed : 0;
+                if (blanketId > 0 && blanketId != C_Order_ID)
+                {
+                    try
+                    {
+                        DataSet ds = DB.ExecuteDataset(@"SELECT bo.C_Order_ID AS BlanketOrderId,
+                                                                 bo.DocumentNo AS BlanketOrderNo
+                                                            FROM C_Order bo
+                                                           WHERE bo.C_Order_ID = @Blanket_ID
+                                                             AND COALESCE(bo.IsActive, 'Y') = 'Y'",
+                            new SqlParameter[] { new SqlParameter("@Blanket_ID", blanketId) }, null);
+                        if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                        {
+                            DataRow r = ds.Tables[0].Rows[0];
+                            d.BlanketOrderId = Util.GetValueOfInt(r["BlanketOrderId"]);
+                            d.BlanketOrderNo = Util.GetValueOfString(r["BlanketOrderNo"]);
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Severe("LoadBlanketOrigin/blanket (C_Order_ID=" + C_Order_ID + ", blanket=" + blanketId + "): " + ex.Message);
+                    }
                 }
             }
 
@@ -1361,6 +1403,10 @@ namespace VASLogic.Models
                 string discountExpr = ColumnExists("C_OrderLineHistory", "Discount")
                     ? "COALESCE(olh.Discount, 0)" : "0";
 
+                // VAI154: billing frequency recorded with the version (a contract line carries one)
+                string frequencyExpr = ColumnExists("C_OrderLineHistory", "C_Frequency_ID")
+                    ? "COALESCE(olh.C_Frequency_ID, 0)" : "0";
+
                 string sql = @"SELECT olh.C_OrderLine_ID,
                                       COALESCE(ol.Line, olh.Line) AS LineNo,
                                       olh.Updated      AS ChangedOn,
@@ -1371,12 +1417,18 @@ namespace VASLogic.Models
                                       COALESCE(olh.LineNetAmt, 0) AS LineNetAmt,
                                       olh.Description  AS LineDescription,
                                       uom.Name         AS UOMName,
-                                      COALESCE(uom.StdPrecision, 0) AS UOMPrecision
+                                      COALESCE(uom.StdPrecision, 0) AS UOMPrecision,
+                                      p.Value          AS ProductValue,
+                                      COALESCE(p.Name, ch.Name) AS ItemName,
+                                      p.ProductType    AS ProductType,
+                                      " + frequencyExpr + @" AS FrequencyId
                                  FROM C_OrderLineHistory olh
                                 INNER JOIN C_Order o           ON (o.C_Order_ID = olh.C_Order_ID)
                                  LEFT OUTER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID = olh.C_OrderLine_ID)
                                  LEFT OUTER JOIN C_UOM uom      ON (uom.C_UOM_ID = olh.C_UOM_ID)
                                  LEFT OUTER JOIN AD_User uu     ON (uu.AD_User_ID = olh.UpdatedBy)
+                                 LEFT OUTER JOIN M_Product p    ON (p.M_Product_ID = olh.M_Product_ID)
+                                 LEFT OUTER JOIN C_Charge ch    ON (ch.C_Charge_ID = olh.C_Charge_ID)
                                 WHERE olh.C_Order_ID = @C_Order_ID
                                 ORDER BY COALESCE(ol.Line, olh.Line), olh.Updated DESC";
                 DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
@@ -1396,6 +1448,11 @@ namespace VASLogic.Models
                     h.Description    = Util.GetValueOfString(r["LineDescription"]);
                     h.UOMName        = Util.GetValueOfString(r["UOMName"]);
                     h.UOMPrecision   = Util.GetValueOfInt(r["UOMPrecision"]);
+                    // VAI154: a deleted line has no C_OrderLine any more, so its history row names the item itself
+                    h.ProductValue   = Util.GetValueOfString(r["ProductValue"]);
+                    h.ItemName       = Util.GetValueOfString(r["ItemName"]);
+                    h.IsService      = Util.GetValueOfString(r["ProductType"]) == "S";
+                    h.HasContractTerms = Util.GetValueOfInt(r["FrequencyId"]) > 0;
                     history.Add(h);
                 }
             }
@@ -1832,8 +1889,30 @@ namespace VASLogic.Models
                                   inv.Updated,
                                   COALESCE(inv.GrandTotal, 0) AS GrandTotal,
                                   COALESCE(inv.TotalLines, 0) AS SubTotal,
+                                  -- VAS163 2026-12-03: on a tax-inclusive invoice TotalLines (Subtotal) still
+                                  -- carries the tax; the extracted tax is subtracted below so the Invoiced card is ex-tax.
+                                  COALESCE(inv.IsTaxIncluded, 'N') AS IsTaxIncluded,
+                                  (SELECT COALESCE(SUM(it.TaxAmt), 0)
+                                     FROM C_InvoiceTax it
+                                    WHERE it.C_Invoice_ID = inv.C_Invoice_ID
+                                      AND it.IsActive     = 'Y') AS InvoiceTaxAmt,
+                                  -- VAS163 2026-12-09: the ex-tax subtotal converted into the ORDER's currency
+                                  -- (the currency of every other card) on the invoice's DateAcct, so invoices in
+                                  -- another currency are not added unconverted. NULL when no rate is defined.
+                                  CURRENCYCONVERT(COALESCE(inv.TotalLines, 0)
+                                      - CASE WHEN COALESCE(inv.IsTaxIncluded, 'N') = 'Y'
+                                             THEN (SELECT COALESCE(SUM(ct.TaxAmt), 0)
+                                                     FROM C_InvoiceTax ct
+                                                    WHERE ct.C_Invoice_ID = inv.C_Invoice_ID
+                                                      AND ct.IsActive     = 'Y')
+                                             ELSE 0 END,
+                                      inv.C_Currency_ID, o.C_Currency_ID, inv.DateAcct,
+                                      inv.C_ConversionType_ID, inv.AD_Client_ID, inv.AD_Org_ID) AS SubTotalConverted,
+                                  inv.C_Currency_ID AS InvoiceCurrency_ID,
+                                  o.C_Currency_ID   AS OrderCurrency_ID,
                                   inv.IsPaid
                                 FROM C_Invoice inv
+                                INNER JOIN C_Order o ON (o.C_Order_ID = inv.C_Order_ID)
                                 WHERE inv.C_Order_ID = @C_Order_ID
                                   AND inv.IsActive   = 'Y'
                                   AND inv.IsSOTrx    = 'Y'
@@ -1858,7 +1937,25 @@ namespace VASLogic.Models
                     iv.Created      = Stamp(r["Created"]);
                     iv.GrandTotal   = Util.GetValueOfDecimal(r["GrandTotal"]);
                     iv.SubTotal     = Util.GetValueOfDecimal(r["SubTotal"]);
-                    iv.IsPaid      = Util.GetValueOfString(r["IsPaid"]) == "Y";
+                    // VAS163 2026-12-03: Invoiced card shows the amount excluding taxes.
+                    if (Util.GetValueOfString(r["IsTaxIncluded"]) == "Y")
+                        iv.SubTotal -= Util.GetValueOfDecimal(r["InvoiceTaxAmt"]);
+                    // VAS163 2026-12-09: the card sums SubTotal against the order's TotalLines, so it
+                    // carries the amount converted into the order's currency. An invoice in another
+                    // currency with no conversion rate is left out (0) and logged rather than added
+                    // unconverted.
+                    if (Util.GetValueOfInt(r["InvoiceCurrency_ID"]) != Util.GetValueOfInt(r["OrderCurrency_ID"]))
+                    {
+                        if (r["SubTotalConverted"] == DBNull.Value)
+                        {
+                            _log.Warning("LoadInvoices: no conversion rate for invoice " + iv.DocumentNo
+                                + " (C_Invoice_ID=" + iv.C_Invoice_ID + ") into the order currency.");
+                            iv.SubTotal = 0;
+                        }
+                        else
+                            iv.SubTotal = Util.GetValueOfDecimal(r["SubTotalConverted"]);
+                    }
+                    iv.IsPaid     =Util.GetValueOfString(r["IsPaid"]) == "Y";
                     iv.CompletedDate = CompletedOn(stamps, iv.C_Invoice_ID, iv.DocStatus,
                                                    Stamp(r["Updated"]));
                     rows.Add(iv);
@@ -3415,6 +3512,13 @@ namespace VASLogic.Models
             public string    Description    { get; set; }
             public string    UOMName        { get; set; }
             public int       UOMPrecision   { get; set; }
+            // VAI154: shown for a deleted line (C_OrderLine_ID = 0): product search key and product / charge name
+            public string    ProductValue   { get; set; }
+            public string    ItemName       { get; set; }
+            // VAI154: Contract cell of a deleted line. The history keeps no contract flag or contract; a recorded
+            // billing frequency is what shows that the line was a contract line.
+            public bool      IsService        { get; set; }
+            public bool      HasContractTerms { get; set; }
         }
 
         public class DeliveryReadinessData
@@ -3521,7 +3625,8 @@ namespace VASLogic.Models
             /// The Invoiced stage reports the LATEST of these.</summary>
             public DateTime? CompletedDate { get; set; }
             public decimal  GrandTotal   { get; set; }
-            /// <summary>C_Invoice.TotalLines - the invoice subtotal, before tax.</summary>
+            /// <summary>C_Invoice.TotalLines - the invoice subtotal, before tax, in the
+            /// ORDER's currency (converted on DateAcct; VAS163 2026-12-09).</summary>
             public decimal  SubTotal     { get; set; }
             public bool     IsPaid       { get; set; }
         }

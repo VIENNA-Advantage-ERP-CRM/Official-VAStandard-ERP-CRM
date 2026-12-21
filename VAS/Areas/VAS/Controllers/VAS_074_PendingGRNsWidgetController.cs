@@ -2,6 +2,7 @@ using Newtonsoft.Json;
 using System;
 using System.Data.SqlClient;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
@@ -16,7 +17,9 @@ namespace VAS.Controllers
     /// Chronological development:
     ///   VAI154      2026-06-21 Created
     ///   VAI154      2026-06-22 Compliance update
+    ///   VAS163      2026-12-07 Performance: read-only session, so this KPI no longer queues behind the user's other requests
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_074_PendingGRNsWidgetController : Controller
     {
         private static readonly VLogger Log = VLogger.GetVLogger(typeof(VAS_074_PendingGRNsWidgetController).FullName);

@@ -7,8 +7,8 @@
  * ----+--------------------------------------+--------------------------------
  *  1  | 7-Day Cash Flow                      | VAS_051_SevenDayCashFlow
  *  2  | IN VS OUT                            | VAS_051_InVsOut
- *  3  | In                                   | VAS_051_CashIn
- *  4  | Out                                  | VAS_051_CashOut
+ *  3  | In (legend, day tooltip "In:")       | VAS_051_CashIn
+ *  4  | Out (legend, day tooltip "Out:")     | VAS_051_CashOut
  *  5  | Loading                              | VAS_051_Loading
  *  6  | No data                              | VAS_051_NoData
  *  7  | Unable to load seven day cash flow   | VAS_051_LoadError
@@ -83,18 +83,20 @@
         }
 
         /*
-         * Compact, locale-aware magnitude via VIS.Util.formatCompactAmount
-         * (K/L/Cr or M/B tiers by base currency). The formatter returns a
-         * non-negative magnitude, so we compose the final string ourselves:
-         * sign, then currency, then magnitude — a negative renders as e.g.
-         * -$200.56 (leading minus, before the symbol).
+         * Compact amount (K/L/Cr or M/B tiers by base currency) composed by
+         * VAS.formatAmountByBrowser: the browser culture places the minus and
+         * the currency sign; falls back to sign + currency + magnitude.
          */
         function formatCurrencyAmount(value, currencySymbol, currencyISO, precision) {
             var numericValue = safeNumber(value);
-            var sign = numericValue < 0 ? '-' : '';
             var currency = getCurrencyLabel(currencySymbol, currencyISO);
-            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
 
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                return VAS.formatAmountByBrowser(numericValue, currencyISO, getPrecision(precision), { compact: true, symbol: currency });
+            }
+
+            var sign = numericValue < 0 ? '-' : '';
+            var magnitude = VIS.Util.formatCompactAmount(numericValue, currencyISO, getPrecision(precision));
             return sign + currency + magnitude;
         }
 
@@ -123,6 +125,7 @@
 
             var $card = $('<section>', {
                 'class': 'VAS_051_cash-flow-card',
+                'data-msgkey': 'VAS_051_SevenDayCashFlow',
                 'aria-label': lbl('VAS_051_SevenDayCashFlow', '7-Day Cash Flow')
             });
 
@@ -152,6 +155,7 @@
             var $title = $('<span>', {
                 'class': 'VAS_051_cash-flow-title',
                 'id': 'VAS_051_cash-flow-title-' + widgetId,
+                'data-msgkey': 'VAS_051_SevenDayCashFlow',
                 'text': lbl('VAS_051_SevenDayCashFlow', '7-Day Cash Flow')
             });
 
@@ -163,10 +167,12 @@
             $legend
                 .append($('<span>', {
                     'class': 'VAS_051_cash-flow-legend-item VAS_051_cash-flow-legend-in',
+                    'data-msgkey': 'VAS_051_CashIn',
                     'text': lbl('VAS_051_CashIn', 'In')
                 }))
                 .append($('<span>', {
                     'class': 'VAS_051_cash-flow-legend-item VAS_051_cash-flow-legend-out',
+                    'data-msgkey': 'VAS_051_CashOut',
                     'text': lbl('VAS_051_CashOut', 'Out')
                 }));
 
@@ -186,14 +192,14 @@
             $root.append($card);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
 
             var widgetId = $self.AD_UserHomeWidgetID;
 
-            $root.find('#VAS_051_cash-flow-state-' + widgetId).text(message || '').addClass('is-visible');
+            $root.find('#VAS_051_cash-flow-state-' + widgetId).text(message || '').attr('data-msgkey', msgKey || null).addClass('is-visible');
             $root.find('#VAS_051_cash-flow-body-' + widgetId).empty();
         }
 
@@ -215,13 +221,15 @@
                 outHeight = 0;
             }
 
+            // "In" / "Out" from the existing VAS_051_CashIn / VAS_051_CashOut messages (were hard-coded English)
             var tooltip = (item.dayLabel || '') + ' ' + (item.date || '') +
-                ' | In: ' + formatCurrencyAmount(cashIn, currencySymbol, currencyISO, precision) +
-                ' | Out: ' + formatCurrencyAmount(cashOut, currencySymbol, currencyISO, precision);
+                ' | ' + lbl('VAS_051_CashIn', 'In') + ': ' + formatCurrencyAmount(cashIn, currencySymbol, currencyISO, precision) +
+                ' | ' + lbl('VAS_051_CashOut', 'Out') + ': ' + formatCurrencyAmount(cashOut, currencySymbol, currencyISO, precision);
 
             var $column = $('<div>', {
                 'class': 'VAS_051_cash-flow-day',
-                'title': tooltip
+                'title': tooltip,
+                'data-msgkey': 'VAS_051_CashIn, VAS_051_CashOut'
             });
 
             var $bars = $('<div>', {
@@ -257,14 +265,14 @@
             var items = data.items || [];
             var $body = $root.find('#VAS_051_cash-flow-body-' + widgetId);
 
-            $root.find('#VAS_051_cash-flow-state-' + widgetId).removeClass('is-visible').text('');
+            $root.find('#VAS_051_cash-flow-state-' + widgetId).removeClass('is-visible').text('').attr('data-msgkey', null);
             var title = data.title || lbl('VAS_051_SevenDayCashFlow', '7-Day Cash Flow');
-            $root.find('#VAS_051_cash-flow-title-' + widgetId).text(title).attr('title', title);
+            $root.find('#VAS_051_cash-flow-title-' + widgetId).text(title).attr('title', title).attr('data-msgkey', data.title ? null : 'VAS_051_SevenDayCashFlow');
 
             $body.empty();
 
             if (data.hasData === false || items.length === 0) {
-                setState(lbl('VAS_051_NoData', 'No data'));
+                setState(lbl('VAS_051_NoData', 'No data'), 'VAS_051_NoData');
                 return;
             }
 
@@ -305,17 +313,17 @@
                     }
 
                     if (!response) {
-                        setState(lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'));
+                        setState(lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'), 'VAS_051_LoadError');
                         return;
                     }
 
                     if (response.error === 'VAS_051_SessionExpired') {
-                        setState(lbl('VAS_051_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_051_SessionExpired', 'Session Expired'), 'VAS_051_SessionExpired');
                         return;
                     }
 
                     if (response.success === false || response.error) {
-                        setState(response.error || lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'));
+                        setState(response.error || lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'), response.error ? null : 'VAS_051_LoadError');
                         return;
                     }
 
@@ -323,7 +331,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        setState(lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'));
+                        setState(lbl('VAS_051_LoadError', 'Unable to load seven day cash flow'), 'VAS_051_LoadError');
                     }
                 },
                 complete: function () {

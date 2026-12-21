@@ -89,6 +89,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadData();
@@ -112,11 +116,11 @@
 
             var $title = $('<div class="vas-scheduled-ap-payment-title">').text(
                 lbl('VAS_029_MessageScheduled', 'Due This Week')
-            );
+            ).attr('data-msgkey', 'VAS_029_MessageScheduled');
 
             var $sub = $('<div class="vas-scheduled-ap-payment-sub">').text(
                 lbl('VAS_029_MessagePayablesDueThisWeek', 'Payables Due this week')
-            );
+            ).attr('data-msgkey', 'VAS_029_MessagePayablesDueThisWeek');
 
             /* The title and its subtitle stack in a box of their own so the
                icon stays centred against the pair rather than against the
@@ -179,7 +183,7 @@
                     var data = normalizeResponse(response);
 
                     if (!data || data.error) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                         return;
                     }
 
@@ -187,7 +191,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                     }
                 },
                 complete: function () {
@@ -254,7 +258,7 @@
                     'VAS_029_ScheduledForPaymentThisWeek',
                     'Scheduled for payment this week'
                 )
-            );
+            ).attr('data-msgkey', data.description ? null : 'VAS_029_ScheduledForPaymentThisWeek');
 
             refreshOpenDialog();
         }
@@ -519,7 +523,7 @@
             if (!rows || rows.length === 0) {
                 $dialogTbody.html(
                     '<tr class="vas-scheduled-ap-payment-dialog-empty-row">' +
-                    '<td class="vas-scheduled-ap-payment-dialog-empty" colspan="7">' +
+                    '<td class="vas-scheduled-ap-payment-dialog-empty" colspan="7"' + mk('VAS_029_MessageNoData') + '>' +
                     escapeHtml(lbl('VAS_029_MessageNoData', 'No Data')) +
                     '</td>' +
                     '</tr>'
@@ -539,6 +543,17 @@
                 var amountText = formatAmount(Math.abs(Number(row.amount || 0)), precision);
                 var sign = Number(row.amount || 0) < 0 ? '-' : '';
                 var amountHtml = sign + (sym ? '<span class="vas-scheduled-ap-payment-cur-inline">' + escapeHtml(sym) + '</span>' : '') + escapeHtml(amountText);
+                var amountTitle = sign + (sym ? sym : '') + amountText;
+                // browser culture places sign, styled symbol and separators
+                if (invoiceCurrency && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                    try {
+                        amountTitle = VAS.formatAmountByBrowser(Number(row.amount || 0) || 0, invoiceCurrency, precision, { symbol: row.invoiceCurrencySymbol });
+                        amountHtml = VAS.formatAmountByBrowser(Number(row.amount || 0) || 0, invoiceCurrency, precision, {
+                            symbol: row.invoiceCurrencySymbol,
+                            symbolWrap: function (s) { return '<span class="vas-scheduled-ap-payment-cur-inline">' + escapeHtml(s) + '</span>'; }
+                        });
+                    } catch (e) { if (window.console) { console.log(e); } }
+                }
                 var paymentMethodName = row.paymentMethodName || lbl('VAS_029_MessageNotSpecified', 'Not Specified');
 
                 $dialogTbody.append(
@@ -552,10 +567,10 @@
                     '</td>' +
                     '<td class="vas-scheduled-ap-payment-td-duedate" title="' + escapeHtml(dueDateText) + '">' + escapeHtml(dueDateText) + '</td>' +
                     '<td class="vas-scheduled-ap-payment-td-currency" title="' + escapeHtml(invoiceCurrency) + '">' + escapeHtml(invoiceCurrency) + '</td>' +
-                    '<td class="vas-scheduled-ap-payment-td-method" title="' + escapeHtml(paymentMethodName) + '">' +
-                    '<span class="vas-scheduled-ap-payment-truncate">' + escapeHtml(paymentMethodName) + '</span>' +
+                    '<td class="vas-scheduled-ap-payment-td-method"' + mk(row.paymentMethodName ? '' : 'VAS_029_MessageNotSpecified') + ' title="' + escapeHtml(paymentMethodName) + '">' +
+                    '<span class="vas-scheduled-ap-payment-truncate"' + mk(row.paymentMethodName ? '' : 'VAS_029_MessageNotSpecified') + '>' + escapeHtml(paymentMethodName) + '</span>' +
                     '</td>' +
-                    '<td class="vas-scheduled-ap-payment-td-amount" title="' + escapeHtml(sign + (sym ? sym : '') + amountText) + '">' + amountHtml + '</td>' +
+                    '<td class="vas-scheduled-ap-payment-td-amount" title="' + escapeHtml(amountTitle) + '">' + amountHtml + '</td>' +
                     '</tr>'
                 );
             }
@@ -589,10 +604,10 @@
                         lbl('VAS_Of', 'of') + ' ' +
                         totalRecords + ' ' +
                         lbl('VAS_029_MessageInvoices', 'invoices')
-                    );
+                    ).attr('data-msgkey', msgKeys('VAS_Showing', 'VAS_Of', 'VAS_029_MessageInvoices'));
                 }
                 else {
-                    $pagerHelper.text('');
+                    $pagerHelper.text('').removeAttr('data-msgkey');
                 }
             }
 
@@ -601,7 +616,7 @@
                which looks like a pager that failed to load rather than one
                with nowhere to go. Being disabled is what says that. */
             if ($pagerText) {
-                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages));
+                $pagerText.text(pageNo + ' ' + lbl('VAS_Of', 'of') + ' ' + Math.max(1, totalPages)).attr('data-msgkey', 'VAS_Of');
             }
 
             if ($pagerPrev) {
@@ -659,7 +674,7 @@
                 '<div class="vas-scheduled-ap-payment-dialog-title"></div>' +
                 '<div class="vas-scheduled-ap-payment-dialog-subtitle"></div>' +
                 '</div>' +
-                '<button type="button" class="vas-scheduled-ap-payment-dialog-close" aria-label="' + escapeHtml(lbl('VAS_Close', 'Close')) + '">' +
+                '<button type="button" class="vas-scheduled-ap-payment-dialog-close"' + mk('VAS_Close') + ' aria-label="' + escapeHtml(lbl('VAS_Close', 'Close')) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
                 '<line x1="18" y1="6" x2="6" y2="18"></line>' +
                 '<line x1="6" y1="6" x2="18" y2="18"></line>' +
@@ -672,13 +687,13 @@
                 '<table class="vas-scheduled-ap-payment-dialog-table">' +
                 '<thead>' +
                 '<tr>' +
-                '<th class="vas-scheduled-ap-payment-th-doc">' + escapeHtml(lbl('VAS_029_InvoiceNo', 'Invoice No.')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-invdate">' + escapeHtml(lbl('VAS_029_InvoiceDate', 'Invoice date')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-vendor">' + escapeHtml(lbl('VAS_029_MessageVendor', 'Vendor')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-duedate">' + escapeHtml(lbl('VAS_029_DueDate', 'Due date')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-currency">' + escapeHtml(lbl('VAS_PaymentCurrency', 'Currency')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-method">' + escapeHtml(lbl('VAS_029_MessageMethod', 'Payment Method')) + '</th>' +
-                '<th class="vas-scheduled-ap-payment-th-amount">' + escapeHtml(lbl('VAS_029_MessageAmount', 'Amount')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-doc"' + mk('VAS_029_InvoiceNo') + '>' + escapeHtml(lbl('VAS_029_InvoiceNo', 'Invoice No.')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-invdate"' + mk('VAS_029_InvoiceDate') + '>' + escapeHtml(lbl('VAS_029_InvoiceDate', 'Invoice date')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-vendor"' + mk('VAS_029_MessageVendor') + '>' + escapeHtml(lbl('VAS_029_MessageVendor', 'Vendor')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-duedate"' + mk('VAS_029_DueDate') + '>' + escapeHtml(lbl('VAS_029_DueDate', 'Due date')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-currency"' + mk('VAS_PaymentCurrency') + '>' + escapeHtml(lbl('VAS_PaymentCurrency', 'Currency')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-method"' + mk('VAS_029_MessageMethod') + '>' + escapeHtml(lbl('VAS_029_MessageMethod', 'Payment Method')) + '</th>' +
+                '<th class="vas-scheduled-ap-payment-th-amount"' + mk('VAS_029_MessageAmount') + '>' + escapeHtml(lbl('VAS_029_MessageAmount', 'Amount')) + '</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody class="vas-scheduled-ap-payment-dialog-tbody"></tbody>' +
@@ -688,11 +703,11 @@
                 '<div class="vas-scheduled-ap-payment-dialog-footer">' +
                 '<span class="vas-scheduled-ap-payment-pager-helper"></span>' +
                 '<div class="vas-scheduled-ap-payment-pager">' +
-                '<button type="button" class="vas-scheduled-ap-payment-pager-btn vas-scheduled-ap-payment-pager-prev" aria-label="' + escapeHtml(lbl('VAS_Previous', 'Previous')) + '">' +
+                '<button type="button" class="vas-scheduled-ap-payment-pager-btn vas-scheduled-ap-payment-pager-prev"' + mk('VAS_Previous') + ' aria-label="' + escapeHtml(lbl('VAS_Previous', 'Previous')) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>' +
                 '</button>' +
                 '<span class="vas-scheduled-ap-payment-pager-text"></span>' +
-                '<button type="button" class="vas-scheduled-ap-payment-pager-btn vas-scheduled-ap-payment-pager-next" aria-label="' + escapeHtml(lbl('VAS_Next', 'Next')) + '">' +
+                '<button type="button" class="vas-scheduled-ap-payment-pager-btn vas-scheduled-ap-payment-pager-next"' + mk('VAS_Next') + ' aria-label="' + escapeHtml(lbl('VAS_Next', 'Next')) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
                 '</button>' +
                 '</div>' +
@@ -713,7 +728,7 @@
             $pagerText = $dialog.find('.vas-scheduled-ap-payment-pager-text');
 
             if ($dialogTitle) {
-                $dialogTitle.text(lbl('VAS_029_MessagePaymentsDueThisWeek', 'Payments due this week'));
+                $dialogTitle.text(lbl('VAS_029_MessagePaymentsDueThisWeek', 'Payments due this week')).attr('data-msgkey', 'VAS_029_MessagePaymentsDueThisWeek');
             }
 
             if ($dialogBusy && $dialogBusy[0]) {
@@ -780,6 +795,11 @@
          * for example ID12,000. Table cells keep the exact amount.
          */
         function formatHeaderAmount(value, currencySymbol, currencyISO) {
+            // browser culture places sign, symbol and separators (whole numbers kept)
+            if (currencyISO && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try { return VAS.formatAmountByBrowser(Number(value || 0) || 0, currencyISO, 0, { symbol: currencySymbol }); } catch (e) { if (window.console) { console.log(e); } }
+            }
+
             var numericValue = Number(value || 0);
 
             if (isNaN(numericValue)) {
@@ -799,6 +819,12 @@
 
         function formatCurrencyAmount(value, currencySymbol, currencyISO, precision) {
             var numericValue = Number(value || 0);
+
+            // browser culture places sign, symbol and separators
+            if (currencyISO && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try { return VAS.formatAmountByBrowser(numericValue, currencyISO, normalizePrecision(precision), { symbol: currencySymbol }); } catch (e) { if (window.console) { console.log(e); } }
+            }
+
             var sign = numericValue < 0 ? '-' : '';
             var absValue = Math.abs(numericValue);
             var amount = formatAmount(absValue, normalizePrecision(precision));
@@ -810,10 +836,16 @@
             return currencyISO ? sign + amount + ' ' + currencyISO : sign + amount;
         }
 
+        /* Compact amount; the browser culture places the currency sign and the minus
+           (VAS.formatAmountByBrowser, 20-Nov-2026). The hand-composed form below is the
+           fallback when the shared formatter is not loaded. */
         function formatWidgetCompactAmount(value, currencySymbol, currencyISO, precision) {
             var numericValue = Number(value || 0);
             var sign = numericValue < 0 ? '-' : '';
             var stdPrecision = normalizePrecision(precision);
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                return VAS.formatAmountByBrowser(numericValue, currencyISO, stdPrecision, { compact: true, symbol: currencySymbol });
+            }
             var amount =
                 VIS &&
                     VIS.Util &&
@@ -868,9 +900,9 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, messageKey) {
             if ($state) {
-                $state.text(message || '').toggleClass('is-visible', !!show);
+                $state.text(message || '').attr('data-msgkey', messageKey || null).toggleClass('is-visible', !!show);
             }
 
             if ($body) {

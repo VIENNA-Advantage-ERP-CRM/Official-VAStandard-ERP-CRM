@@ -308,11 +308,33 @@
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
         // Compact amount in the base currency (shared helper picks Cr/L/K or K/M/B by ISO).
+        // VAS163 2026-11-12: delegates to VAS.formatAmountByBrowser (browser culture; server ISO + precision).
         function formatINR(value) {
-            var num = Number(value || 0);
-            var sym = currency.symbol || currency.iso || '';
-            var text = (num < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(num), currency.iso, currency.precision);
-            return sym ? sym + ' ' + text : text;
+            // VAS163 2026-11-23: compact amount through the common VIS.Util.BrowserCultureFormatter, as the Sales Quotation /
+            // Customer Master / Service Contract widgets do: the unit (K / M / Mio. / L / Cr / 万 ...), digits and the currency
+            // symbol position come from the browser culture; ISO code, symbol and precision from the server.
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var sign = n < 0 ? '-' : '';
+            var isoCode = String(currency.iso || '').trim();
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, isoCode, currency.precision);
+            if (isoCode) {
+                try {
+                    var parts = new Intl.NumberFormat(window.navigator.language, { style: 'currency', currency: isoCode }).formatToParts(1);
+                    var ci = -1, ni = -1;
+                    parts.forEach(function (p, idx) {
+                        if (p.type === 'currency' && ci < 0) { ci = idx; }
+                        if (p.type === 'integer' && ni < 0) { ni = idx; }
+                    });
+                    if (ci >= 0 && ni >= 0) {
+                        var sym = parts[ci].value;
+                        if (ci < ni) {
+                            return sign + sym + (parts[ci + 1] && parts[ci + 1].type === 'literal' ? parts[ci + 1].value : '') + compact;
+                        }
+                        return sign + compact + (parts[ci - 1] && parts[ci - 1].type === 'literal' ? parts[ci - 1].value : '') + sym;
+                    }
+                } catch (e) { /* fall back to the server symbol in front */ }
+            }
+            return sign + (String(currency.symbol || '').trim() || isoCode) + compact;
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -322,10 +344,10 @@
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
         // Amounts in the given currency and precision.
-        function formatMoney(value, symbol, precision) {
-            var prec = (typeof precision === 'number' && precision >= 0) ? precision : 2;
-            var text = Number(value || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: prec, maximumFractionDigits: prec });
-            return symbol ? symbol + ' ' + text : text;
+        // VAS163 2026-11-12: delegates to VAS.formatAmountByBrowser (browser culture; server ISO + precision).
+        function formatMoney(value, symbol, precision, iso) {
+            if (symbol === undefined && iso === undefined) { return VAS.formatAmountByBrowser(Number(value || 0), currency.iso, currency.precision, { symbol: currency.symbol }); } // no currency passed -> base currency
+            return VAS.formatAmountByBrowser(Number(value || 0), iso || '', precision, { symbol: symbol || '' });
         }
 
         // VAS163 2026-11-11: row 86 - quantities in the line's UOM can be fractional (e.g. ml).
@@ -352,7 +374,7 @@
         function formatDateShort(iso) {
             var d = parseIso(iso);
             if (!d) { return ''; }
-            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short' });
+            return d.toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' }); // VAS163 2026-11-20: Sr 244 dates show the year
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -589,7 +611,7 @@
                 var tint = MONTH_TINTS[((m.MonthIndex % 12) + 12) % 12];
                 var heightPct = scale > 0 ? Math.max(1, (m.Value / scale) * 100) : 1;
                 return '<div class="vas277-colwrap" tabindex="0" role="button" data-month="' + m.MonthIndex + '" aria-label="' + escapeHtml(idxLabel(m.MonthIndex)) + ' - ' + escapeHtml(formatMoney(m.Value)) + '">' +
-                    '<span class="vas277-colval">' + escapeHtml(formatMoney(m.Value)) + '</span>' +
+                    '<span class="vas277-colval">' + escapeHtml(formatINR(m.Value)) + '</span>' + // VAS163 2026-11-12: compact chart label (base currency), full value in aria-label
                     '<span class="vas277-col" style="height:' + (Math.round(heightPct * 100) / 100) + '%;background:' + tint[0] + ';border-color:' + tint[1] + ';"></span>' +
                 '</div>';
             }).join('');
@@ -662,7 +684,7 @@
                 return;
             }
             if (!window.VAS || !VAS.ZoomUtil) { return; }
-            VAS.ZoomUtil.zoomToRecord('C_Order_ID', orderId, zoomWindowId, ZOOM_WINDOW_NAME, ZOOM_WINDOW_NAME)
+            VAS.ZoomUtil.zoomToRecord('C_Order_ID', orderId, zoomWindowId, ZOOM_WINDOW_NAME, 'Sales Order') // VAS163 2026-11-12: legacy window name as fallback
                 .done(function (id) { if (id > 0) { zoomWindowId = id; } });
         }
 
@@ -766,9 +788,12 @@
                 RepresentativeName: row.RepresentativeName || '',
                 LineCount: Number(row.LineCount) || 0,
                 OrderQty: Number(row.OrderQty) || 0,
+                OrderUomName: row.OrderUomName || '', // VAS163 2026-11-17: Sr 209 UOM of the line quantities (single-UOM orders)
+                DocStatusCode: row.DocStatusCode || '', // VAS163 2026-11-17: Sr 208 raw DocStatus for the chip colour
                 OrderValue: Number(row.OrderValue) || 0,
                 // VAS163 2026-11-11: row 93 - document (price list) currency of OrderValue.
                 CurrencySymbol: row.CurrencySymbol || '',
+                CurrencyIso: row.CurrencyIso || '', // VAS163 2026-11-12: document currency ISO from the server
                 CurrencyPrecision: (typeof row.CurrencyPrecision === 'number') ? row.CurrencyPrecision : 2,
                 DocumentStatus: row.DocumentStatus || ''
             };
@@ -806,7 +831,7 @@
         ];
 
         function drawDocumentsTable() {
-            var el = document.getElementById('vas277-docstbl');
+            var el = ($mask ? $mask.find('#vas277-docstbl')[0] : null); // VAS163 2026-12-02: Sr 212 look inside this widget's own pop-up (a duplicate id elsewhere left the lines empty)
             if (!el || !monthState) { return; }
             var docs = monthState.docs;
             var tpl = DOC_COLS.map(function (c) { return 'minmax(0,' + c.w + 'fr)'; }).join(' ');
@@ -824,10 +849,12 @@
                     cellHtml(row.CustomerName, 'vas277-c-prim'),
                     cellHtml(row.RepresentativeName || '—', 'vas277-c-std'),
                     cellHtml(formatNum(row.LineCount), 'vas277-c-std', 'right'),
-                    cellHtml(formatNum(row.OrderQty), 'vas277-c-std', 'right'),
+                    // VAS163 2026-11-17: Sr 209 quantity in the lines' selected UOM (QtyEntered), with the UOM name.
+                    cellHtml(formatQty(row.OrderQty) + (row.OrderUomName ? ' ' + row.OrderUomName : ''), 'vas277-c-std', 'right'),
                     // VAS163 2026-11-11: row 93 - in the document (price list) currency.
-                    cellHtml(formatMoney(row.OrderValue, row.CurrencySymbol, row.CurrencyPrecision), 'vas277-c-emph', 'right'),
-                    '<span class="vas277-cell" title="' + escapeHtml(row.DocumentStatus) + '"><span class="vas277-chip vas277-chip-ok">' + escapeHtml(row.DocumentStatus) + '</span></span>'
+                    cellHtml(formatMoney(row.OrderValue, row.CurrencySymbol, row.CurrencyPrecision, row.CurrencyIso), 'vas277-c-emph', 'right'),
+                    // VAS163 2026-11-17: Sr 208 Drafted / In Progress in orange.
+                    '<span class="vas277-cell" title="' + escapeHtml(row.DocumentStatus) + '"><span class="vas277-chip ' + ((row.DocStatusCode === 'DR' || row.DocStatusCode === 'IP') ? 'vas277-chip-orange' : 'vas277-chip-ok') + '">' + escapeHtml(row.DocumentStatus) + '</span></span>'
                 ];
                 return '<div class="vas277-mrow" style="grid-template-columns:' + tpl + '">' + cells.join('') + '</div>';
             }).join('');
@@ -915,7 +942,7 @@
                 statTile(label('VAS_277_SoDate', 'SO date'), formatDateFull(order.SalesOrderDate)) +
                 statTile(label('VAS_277_DatePromised', 'Date promised'), formatDateFull(order.DatePromised)) +
                 // VAS163 2026-11-11: row 89 - ex-tax SO value in the document currency.
-                statTile(label('VAS_277_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision)) +
+                statTile(label('VAS_277_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision, order.CurrencyIso)) +
                 statTile(label('VAS_277_ShipFrom', 'Ship from'), order.WarehouseName) +
                 statTile(label('VAS_277_DeliveryMode', 'Delivery mode'), order.DeliveryMode) +
                 statTile(label('VAS_277_DocumentStatus', 'Document status'), order.DocumentStatus) +
@@ -990,7 +1017,7 @@
                 statTile(label('VAS_277_ColLine', 'Line') + 's', String(lines.length)) +
                 // VAS163 2026-11-11: rows 89/86 - ex-tax SO value in the document currency;
                 // quantities in the lines' selected UOM.
-                statTile(label('VAS_277_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision)) +
+                statTile(label('VAS_277_SoValue', 'SO value'), formatMoney(order.OrderValue, order.CurrencySymbol, order.CurrencyPrecision, order.CurrencyIso)) +
                 statTile(label('VAS_277_ColOrdered', 'Ordered'), formatQty(qtyOrdered)) +
                 statTile(label('VAS_277_ColPending', 'Pending'), formatQty(qtyPending)) +
             '</div>';
@@ -1068,8 +1095,8 @@
                     cellHtml(isItem ? inStockText(line) : '-', (isItem && Number(line.QtyShort) > 0 ? 'vas277-c-short' : 'vas277-c-ok'), 'right'),
                     // VAS163 2026-11-11: row 87 - Rate with 2 decimals; row 89 - document
                     // currency, ex-tax amounts.
-                    cellHtml(formatMoney(line.Rate, cur, 2), 'vas277-c-std', 'right'),
-                    cellHtml(formatMoney(line.Amount, cur, prec), 'vas277-c-emph', 'right')
+                    cellHtml(formatMoney(line.Rate, cur, Math.max(2, (typeof prec === 'number') ? prec : 2), lineState.order.CurrencyIso), 'vas277-c-std', 'right'),
+                    cellHtml(formatMoney(line.Amount, cur, prec, lineState.order.CurrencyIso), 'vas277-c-emph', 'right')
                 ].join('') + (st
                     ? '<span class="vas277-cell"><span class="vas277-chip ' + st.cls + '" title="' + escapeHtml(st.text) + '">' + escapeHtml(st.text) + '</span></span>'
                     : '<span class="vas277-cell">-</span>');
@@ -1181,3 +1208,78 @@
     };
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

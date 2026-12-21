@@ -110,12 +110,12 @@
                and focusable, and the keydown handler restores the Enter / Space
                activation a native button would have given for free. */
             $btn = $(
-                '<div class="vas-ncj-card" role="button" tabindex="0" aria-label="' + escapeAttr(title) + '">' +
+                '<div class="vas-ncj-card" role="button" tabindex="0" data-msgkey="VAS_NewCashJournal" aria-label="' + escapeAttr(title) + '">' +
                 '<span class="vas-ncj-icon">' + iconSvg + '</span>' +
                 '<span class="vas-ncj-title"></span>' +
                 '</div>'
             );
-            $btn.find(".vas-ncj-title").text(title);
+            $btn.find(".vas-ncj-title").text(title).attr("data-msgkey", "VAS_NewCashJournal");
 
             $btn.on("click", onTileClick);
             $btn.on("keydown", function (e) {

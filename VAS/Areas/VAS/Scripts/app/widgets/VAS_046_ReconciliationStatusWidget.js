@@ -69,8 +69,8 @@
             );
 
             var $headText = $('<div class="vas-reconciliation-status-head-text">');
-            var $title = $('<div class="vas-reconciliation-status-title">').text(lbl('VAS_046_ReconciliationStatus', 'Reconciliation status'));
-            var $sub = $('<div class="vas-reconciliation-status-sub">').text(lbl('VAS_046_MatchedToBillsBank', 'Matched to bills + bank'));
+            var $title = $('<div class="vas-reconciliation-status-title">').text(lbl('VAS_046_ReconciliationStatus', 'Reconciliation status')).attr('data-msgkey', 'VAS_046_ReconciliationStatus');
+            var $sub = $('<div class="vas-reconciliation-status-sub">').text(lbl('VAS_046_MatchedToBillsBank', 'Matched to bills + bank')).attr('data-msgkey', 'VAS_046_MatchedToBillsBank');
 
             $iconBox.append($icon);
             $headText.append($title).append($sub);
@@ -92,7 +92,7 @@
 
             var $center = $('<div class="vas-reconciliation-status-center">');
             $percent = $('<span class="vas-reconciliation-status-percent">');
-            var $cap = $('<span class="vas-reconciliation-status-cap">').text(lbl('VAS_046_Matched', 'Matched'));
+            var $cap = $('<span class="vas-reconciliation-status-cap">').text(lbl('VAS_046_Matched', 'Matched')).attr('data-msgkey', 'VAS_046_Matched');
 
             $center.append($percent).append($cap);
             $donut.append($svg).append($center);
@@ -154,13 +154,13 @@
                             data = JSON.parse(response);
                         }
                         catch (e) {
-                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                            showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                             return;
                         }
                     }
 
                     if (!data || data.error) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                         return;
                     }
 
@@ -168,7 +168,7 @@
                 },
                 error: function () {
                     if (!isDisposed) {
-                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'));
+                        showState(true, lbl('VAS_ErrorLoading', 'Could not load data'), 'VAS_ErrorLoading');
                     }
                 },
                 complete: function () {
@@ -198,8 +198,8 @@
             $percent.text(percentageText);
             $progress.attr('stroke-dasharray', percentage + ' 100');
 
-            $strong.text(lbl('VAS_046_PercentageAutoMatched', '{0} auto-matched').replace('{0}', percentageText));
-            $subText.text(lbl('VAS_046_PaymentsNeedManualMatch', '{0} payments need manual match').replace('{0}', manualCount.toLocaleString(window.navigator.language)));
+            $strong.text(lbl('VAS_046_PercentageAutoMatched', '{0} auto-matched').replace('{0}', percentageText)).attr('data-msgkey', 'VAS_046_PercentageAutoMatched');
+            $subText.text(lbl('VAS_046_PaymentsNeedManualMatch', '{0} payments need manual match').replace('{0}', manualCount.toLocaleString(window.navigator.language))).attr('data-msgkey', 'VAS_046_PaymentsNeedManualMatch');
 
             renderTooltip(data, percentageText, manualCount);
         }
@@ -221,24 +221,28 @@
             $tooltip.empty()
                 .append($('<div class="vas-reconciliation-status-tooltip-title">').text(
                     lbl('VAS_046_Matched', 'Matched') + ' · ' + percentageText
-                ))
+                ).attr('data-msgkey', 'VAS_046_Matched'))
                 .append(createTooltipRow(
                     lbl('VAS_046_MatchedPayments', 'Matched payments'),
-                    matchedCount.toLocaleString(locale)
+                    matchedCount.toLocaleString(locale),
+                    'VAS_046_MatchedPayments'
                 ))
                 .append(createTooltipRow(
                     lbl('VAS_046_NeedManualMatch', 'Need manual match'),
-                    manualCount.toLocaleString(locale)
+                    manualCount.toLocaleString(locale),
+                    'VAS_046_NeedManualMatch'
                 ))
                 .append(createTooltipRow(
                     lbl('VAS_046_TotalPayments', 'Total payments'),
-                    totalCount.toLocaleString(locale)
+                    totalCount.toLocaleString(locale),
+                    'VAS_046_TotalPayments'
                 ));
 
             if (period) {
                 $tooltip.append(createTooltipRow(
                     lbl('VAS_046_Period', 'Period'),
-                    period
+                    period,
+                    'VAS_046_Period'
                 ));
             }
 
@@ -247,12 +251,12 @@
                 lbl('VAS_046_MatchedPayments', 'Matched payments') + ': ' + matchedCount.toLocaleString(locale) + '. ' +
                 lbl('VAS_046_NeedManualMatch', 'Need manual match') + ': ' + manualCount.toLocaleString(locale) + '. ' +
                 lbl('VAS_046_TotalPayments', 'Total payments') + ': ' + totalCount.toLocaleString(locale)
-            );
+            ).attr('data-msgkey', 'VAS_046_Matched, VAS_046_MatchedPayments, VAS_046_NeedManualMatch, VAS_046_TotalPayments');
         }
 
-        function createTooltipRow(label, value) {
+        function createTooltipRow(label, value, labelKey) {
             return $('<div class="vas-reconciliation-status-tooltip-row">')
-                .append($('<span>').text(label))
+                .append($('<span>').text(label).attr('data-msgkey', labelKey || null))
                 .append($('<strong>').text(value));
         }
 
@@ -337,9 +341,9 @@
             }
         }
 
-        function showState(show, message) {
+        function showState(show, message, msgKey) {
             if ($state) {
-                $state.text(message || '').toggleClass('is-visible', !!show);
+                $state.text(message || '').attr('data-msgkey', msgKey || null).toggleClass('is-visible', !!show);
             }
 
             if ($body) {
@@ -348,7 +352,7 @@
         }
 
         function setNoData() {
-            showState(true, lbl('VAS_046_NoData', 'No Data'));
+            showState(true, lbl('VAS_046_NoData', 'No Data'), 'VAS_046_NoData');
         }
 
         this.refreshWidget = function () {

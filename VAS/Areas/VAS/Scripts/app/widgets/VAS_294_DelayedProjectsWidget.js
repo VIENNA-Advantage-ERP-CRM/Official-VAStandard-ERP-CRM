@@ -54,6 +54,7 @@
  * 24  | Next page                       | VAS_294_NextPage
  * 25  | Active projects                 | VAS_294_ActiveProjects
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -151,9 +152,17 @@
             if (translatedTexts === null) { loadMessages(); }
             var text = translatedTexts ? translatedTexts[key] : null;
             if (!text || text === key || String(text).charAt(0) === '[') {
-                return fallback != null ? fallback : key;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
         function escapeHtml(value) {
             if (value == null) { return ''; }
@@ -213,6 +222,23 @@
             return '';
         }
 
+        // Message key behind stateLabel().
+        function stateKey(state) {
+            if (state === 'delayed') { return 'VAS_294_StateDelayed'; }
+            if (state === 'ontime') { return 'VAS_294_StateOnTime'; }
+            if (state === 'ongoing') { return 'VAS_294_StateOngoing'; }
+            if (state === 'upcoming') { return 'VAS_294_StateUpcoming'; }
+            return 'VAS_294_StateCompleted';
+        }
+        // Message key behind statusText(); a status shown as received has none.
+        function statusKey(status) {
+            if (status === 'Delayed') { return stateKey('delayed'); }
+            if (status === 'On time') { return stateKey('ontime'); }
+            if (status === 'Ongoing') { return stateKey('ongoing'); }
+            if (status === 'Upcoming') { return stateKey('upcoming'); }
+            if (status === 'Completed') { return stateKey('completed'); }
+            return '';
+        }
         function stateLabel(state) {
             if (state === 'delayed') { return label('VAS_294_StateDelayed', 'Delayed'); }
             if (state === 'ontime') { return label('VAS_294_StateOnTime', 'On time'); }
@@ -241,7 +267,7 @@
 
         function loadRows() {
             var seq = ++rowsSeq;
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_294_DelayedProjectsWidget/GetList',
                 type: 'GET', cache: false,
@@ -251,15 +277,16 @@
                     var data = parseResponse(response);
                     if (data && data.error) { renderErrorState(); return; }
                     listTotal = Number(data.total || 0);
-                    $sub.text(formatCount(listTotal) + ' ' + label('VAS_294_Clients', 'clients') + ' ' + label('VAS_294_WithSlippingWork', 'with slipping work'));
+                    $sub.text(formatCount(listTotal) + ' ' + label('VAS_294_Clients', 'clients') + ' ' + label('VAS_294_WithSlippingWork', 'with slipping work'))
+                        .attr('data-msgkey', 'VAS_294_Clients, VAS_294_WithSlippingWork');
                     renderRows(data.items || []);
                 },
                 error: function () { if (seq === rowsSeq) { renderErrorState(); } }
             });
         }
 
-        function renderState(message) { $body.html('<div class="vas294-state">' + escapeHtml(message) + '</div>'); }
-        function renderErrorState() { $body.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); }
+        function renderState(message, msgKey) { $body.html('<div class="vas294-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>'); }
+        function renderErrorState() { $body.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); }
 
         function rowHtml(customer) {
             var owner = customer.ownerName || label('VAS_294_NoOwner', 'No owner');
@@ -270,10 +297,10 @@
                 '<span class="vas294-row-ic">' + icon('alert') + '</span>' +
                 '<span class="vas294-row-main">' +
                     '<span class="vas294-row-title" title="' + escapeHtml(customer.customerName) + '">' + escapeHtml(customer.customerName) + '</span>' +
-                    '<span class="vas294-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                    '<span class="vas294-row-meta"' + msgKeyAttr(customer.firstDelayedProject ? '' : 'VAS_294_ProjectFallback', customer.ownerName ? '' : 'VAS_294_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                 '</span>' +
-                '<span class="vas294-tag vas294-tag-delayed">' + formatCount(delayed) + ' ' + escapeHtml(label('VAS_294_Delayed', 'delayed')) + '</span>' +
-                '<button type="button" class="vas294-view" data-id="' + Number(customer.customerId) + '">' + escapeHtml(label('VAS_294_View', 'View')) + '</button>' +
+                '<span class="vas294-tag vas294-tag-delayed" data-msgkey="VAS_294_Delayed">' + formatCount(delayed) + ' ' + escapeHtml(label('VAS_294_Delayed', 'delayed')) + '</span>' +
+                '<button type="button" class="vas294-view" data-id="' + Number(customer.customerId) + '" data-msgkey="VAS_294_View">' + escapeHtml(label('VAS_294_View', 'View')) + '</button>' +
             '</div>';
         }
 
@@ -290,17 +317,17 @@
             var helper = label('VAS_294_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(total);
             var pageText = formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages);
             return '<div class="vas294-pager">' +
-                '<span class="vas294-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas294-pglabel" data-msgkey="VAS_294_Showing, VAS_294_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas294-pgctl">' +
-                    '<button type="button" class="vas294-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_294_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas294-pgtext">' + escapeHtml(pageText) + '</span>' +
-                    '<button type="button" class="vas294-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_294_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas294-pgbtn" data-dir="prev" data-msgkey="VAS_294_PrevPage" aria-label="' + escapeHtml(label('VAS_294_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas294-pgtext" data-msgkey="VAS_294_Of">' + escapeHtml(pageText) + '</span>' +
+                    '<button type="button" class="vas294-pgbtn" data-dir="next" data-msgkey="VAS_294_NextPage" aria-label="' + escapeHtml(label('VAS_294_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>' +
             '</div>';
         }
 
         function renderRows(items) {
-            if (!items.length) { renderState(label('VAS_294_NothingHere', 'Nothing here right now.')); return; }
+            if (!items.length) { renderState(label('VAS_294_NothingHere', 'Nothing here right now.'), 'VAS_294_NothingHere'); return; }
             // Divide the body into pageSize equal rows so records fill the widget
             // top-to-bottom; partial pages stay top-aligned (empty tracks below).
             $body.html('<div class="vas294-list" style="grid-template-rows: repeat(' + pageSize + ', minmax(0, 1fr))">' + items.map(rowHtml).join('') + '</div>' + pagerHtml(pageOffset, pageSize, listTotal));
@@ -332,7 +359,7 @@
         }
         function loadAll() {
             var seq = ++allSeq;
-            $allBody.html('<div class="vas294-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $allBody.html('<div class="vas294-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $allPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_294_DelayedProjectsWidget/GetList',
@@ -341,15 +368,15 @@
                 success: function (response) {
                     if (seq !== allSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $allBody.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $allBody.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     allTotal = Number(data.total || 0);
                     if ($allCount) { $allCount.text(formatCount(allTotal)); }
                     var items = data.items || [];
-                    if (!items.length) { $allBody.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>'); return; }
+                    if (!items.length) { $allBody.html('<div class="vas294-state" data-msgkey="VAS_294_NothingHere">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>'); return; }
                     $allBody.html('<div class="vas294-list">' + items.map(rowHtml).join('') + '</div>');
                     $allPager.html(pagerHtml(allOffset, ALL_PAGE, allTotal));
                 },
-                error: function () { if (seq === allSeq) { $allBody.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); } }
+                error: function () { if (seq === allSeq) { $allBody.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); } }
             });
         }
         function turnAllPage(direction) {
@@ -361,12 +388,12 @@
         }
         function createAllDialog() {
             $all = $(
-                '<div class="vas294-dialog" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_294_AllTitle', 'Customers with delayed projects')) + '">' +
+                '<div class="vas294-dialog" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_294_AllTitle" aria-label="' + escapeHtml(label('VAS_294_AllTitle', 'Customers with delayed projects')) + '">' +
                     '<div class="vas294-scrim" data-all-close></div>' +
                     '<section class="vas294-panel">' +
-                        '<header class="vas294-phead"><h2 class="vas294-ptitle">' + escapeHtml(label('VAS_294_AllTitle', 'Customers with delayed projects')) + '</h2>' +
+                        '<header class="vas294-phead"><h2 class="vas294-ptitle" data-msgkey="VAS_294_AllTitle">' + escapeHtml(label('VAS_294_AllTitle', 'Customers with delayed projects')) + '</h2>' +
                             '<div class="vas294-phead-right"><span class="vas294-pcount"></span>' +
-                                '<button type="button" class="vas294-close" data-all-close aria-label="' + escapeHtml(label('VAS_294_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
+                                '<button type="button" class="vas294-close" data-all-close data-msgkey="VAS_294_Close" aria-label="' + escapeHtml(label('VAS_294_Close', 'Close')) + '">' + icon('close') + '</button></div></header>' +
                         '<div class="vas294-pbody"></div>' +
                         '<footer class="vas294-pfoot"><div class="vas294-pager"></div></footer>' +
                     '</section>' +
@@ -389,16 +416,16 @@
             activeState = null;
             $modal.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas294-modal-open');
-            $modalBody.html('<div class="vas294-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $modalBody.html('<div class="vas294-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + PROJECT_ENDPOINT + 'GetProjects',
                 type: 'GET', cache: false, data: { C_BPartner_ID: bpId },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $modalBody.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $modalBody.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     renderProjects(data || {});
                 },
-                error: function () { $modalBody.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); }
+                error: function () { $modalBody.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); }
             });
         }
         function closeProjects() {
@@ -410,7 +437,7 @@
 
         function statCellHtml(state, count) {
             return '<button type="button" class="vas294-astat MPC-astat-' + state + (activeState === state ? ' is-active' : '') + '" data-state="' + state + '">' +
-                '<b>' + formatCount(count) + '</b><span>' + escapeHtml(stateLabel(state)) + '</span></button>';
+                '<b>' + formatCount(count) + '</b><span' + msgKeyAttr(stateKey(state)) + '>' + escapeHtml(stateLabel(state)) + '</span></button>';
         }
 
         function projectRowHtml(project) {
@@ -418,18 +445,18 @@
             var progress = Number(project.progressPercent || 0);
             var breakdown = STATES.map(function (s) {
                 var n = Number(project[s] || 0);
-                return n > 0 ? '<span class="vas294-bd MPC-bd-' + s + '">' + formatCount(n) + ' ' + escapeHtml(stateLabel(s)) + '</span>' : '';
+                return n > 0 ? '<span class="vas294-bd MPC-bd-' + s + '"' + msgKeyAttr(stateKey(s)) + '>' + formatCount(n) + ' ' + escapeHtml(stateLabel(s)) + '</span>' : '';
             }).filter(function (x) { return x; }).join('');
             return '<div class="vas294-proj">' +
                 '<div class="vas294-proj-head">' +
                     '<span class="vas294-proj-name" title="' + escapeHtml(project.name) + '">' + escapeHtml(project.name) + '</span>' +
-                    '<span class="vas294-tag ' + statusClass(project.status) + '">' + escapeHtml(statusText(project.status)) + '</span>' +
+                    '<span class="vas294-tag ' + statusClass(project.status) + '"' + msgKeyAttr(statusKey(project.status)) + '>' + escapeHtml(statusText(project.status)) + '</span>' +
                 '</div>' +
                 (breakdown ? '<div class="vas294-proj-bd">' + breakdown + '</div>' : '') +
                 '<div class="vas294-bar"><div style="width:' + Math.max(0, Math.min(100, progress)) + '%"></div></div>' +
                 '<div class="vas294-proj-foot">' +
-                    '<span>' + formatCount(project.completed) + '/' + formatCount(total) + ' ' + escapeHtml(label('VAS_294_Activities', 'activities')) + ' · ' + escapeHtml(formatPercent(progress)) + '</span>' +
-                    '<span>' + escapeHtml(label('VAS_294_Due', 'Due')) + ' ' + escapeHtml(formatDate(project.dueDate)) + '</span>' +
+                    '<span data-msgkey="VAS_294_Activities">' + formatCount(project.completed) + '/' + formatCount(total) + ' ' + escapeHtml(label('VAS_294_Activities', 'activities')) + ' · ' + escapeHtml(formatPercent(progress)) + '</span>' +
+                    '<span data-msgkey="VAS_294_Due">' + escapeHtml(label('VAS_294_Due', 'Due')) + ' ' + escapeHtml(formatDate(project.dueDate)) + '</span>' +
                 '</div>' +
             '</div>';
         }
@@ -440,7 +467,7 @@
             var cells = STATES.map(function (s) { return statCellHtml(s, summary[s] || 0); }).join('');
             var projRows = projects.length
                 ? projects.map(projectRowHtml).join('')
-                : '<div class="vas294-state">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>';
+                : '<div class="vas294-state" data-msgkey="VAS_294_NothingHere">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>';
             $modalBody.html(
                 '<div class="vas294-statgrid">' + cells + '</div>' +
                 '<div class="vas294-actdetail"></div>' +
@@ -458,7 +485,7 @@
             }
             activeState = state;
             $modal.find('.vas294-astat').removeClass('is-active').filter('[data-state="' + state + '"]').addClass('is-active');
-            $detail.html('<div class="vas294-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $detail.html('<div class="vas294-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $.ajax({
                 url: VIS.Application.contextUrl + PROJECT_ENDPOINT + 'GetActivityDetail',
                 type: 'GET', cache: false, data: { C_BPartner_ID: currentModalId, state: state },
@@ -466,17 +493,17 @@
                     if (activeState !== state) { return; }
                     var data = parseResponse(response);
                     var items = (data && data.items) || [];
-                    if (!items.length) { $detail.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>'); return; }
+                    if (!items.length) { $detail.html('<div class="vas294-state" data-msgkey="VAS_294_NothingHere">' + escapeHtml(label('VAS_294_NothingHere', 'Nothing here right now.')) + '</div>'); return; }
                     var rows = items.map(function (a) {
                         return '<div class="vas294-act">' +
                             '<div class="vas294-act-main"><span class="vas294-act-name" title="' + escapeHtml(a.phaseName) + '">' + escapeHtml(a.phaseName) + '</span>' +
                                 '<span class="vas294-act-proj" title="' + escapeHtml(a.projectName) + '">' + escapeHtml(a.projectName) + '</span></div>' +
-                            '<span class="vas294-act-due">' + escapeHtml(label('VAS_294_Due', 'Due')) + ' ' + escapeHtml(formatDate(a.dueDate)) + '</span>' +
+                            '<span class="vas294-act-due" data-msgkey="VAS_294_Due">' + escapeHtml(label('VAS_294_Due', 'Due')) + ' ' + escapeHtml(formatDate(a.dueDate)) + '</span>' +
                         '</div>';
                     }).join('');
                     $detail.html('<div class="vas294-actlist">' + rows + '</div>');
                 },
-                error: function () { if (activeState === state) { $detail.html('<div class="vas294-state">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); } }
+                error: function () { if (activeState === state) { $detail.html('<div class="vas294-state" data-msgkey="VAS_294_UnableToLoad">' + escapeHtml(label('VAS_294_UnableToLoad', 'Unable to load')) + '</div>'); } }
             });
         }
 
@@ -499,14 +526,14 @@
 
         function createProjectsDialog() {
             $modal = $(
-                '<div class="vas294-detail" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_294_ActiveProjects', 'Active projects')) + '">' +
+                '<div class="vas294-detail" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_294_ActiveProjects" aria-label="' + escapeHtml(label('VAS_294_ActiveProjects', 'Active projects')) + '">' +
                     '<div class="vas294-scrim" data-modal-close></div>' +
                     '<section class="vas294-dpanel">' +
-                        '<header class="vas294-phead"><h2 class="vas294-ptitle">' + escapeHtml(label('VAS_294_ActiveProjects', 'Active projects')) + '</h2>' +
-                            '<button type="button" class="vas294-close" data-modal-close aria-label="' + escapeHtml(label('VAS_294_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                        '<header class="vas294-phead"><h2 class="vas294-ptitle" data-msgkey="VAS_294_ActiveProjects">' + escapeHtml(label('VAS_294_ActiveProjects', 'Active projects')) + '</h2>' +
+                            '<button type="button" class="vas294-close" data-modal-close data-msgkey="VAS_294_Close" aria-label="' + escapeHtml(label('VAS_294_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas294-dbody"></div>' +
                         '<footer class="vas294-dfoot">' +
-                            '<button type="button" class="vas294-btn vas294-btn-primary" data-modal-act="open">' + icon('arrow') + escapeHtml(label('VAS_294_OpenRecord', 'Open record')) + '</button>' +
+                            '<button type="button" class="vas294-btn vas294-btn-primary" data-modal-act="open" data-msgkey="VAS_294_OpenRecord">' + icon('arrow') + escapeHtml(label('VAS_294_OpenRecord', 'Open record')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -526,10 +553,10 @@
                     '<div class="vas294-head">' +
                         '<div class="vas294-head-l">' +
                             '<span class="vas294-iconwell">' + icon('alert') + '</span>' +
-                            '<div class="vas294-head-txt"><div class="vas294-title">' + escapeHtml(label('VAS_294_DelayedProjects', 'Delayed projects')) + '</div>' +
+                            '<div class="vas294-head-txt"><div class="vas294-title" data-msgkey="VAS_294_DelayedProjects">' + escapeHtml(label('VAS_294_DelayedProjects', 'Delayed projects')) + '</div>' +
                                 '<div class="vas294-sub"></div></div>' +
                         '</div>' +
-                        '<button type="button" class="vas294-alllink">' + escapeHtml(label('VAS_294_All', 'All')) + ' ' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas294-alllink" data-msgkey="VAS_294_All">' + escapeHtml(label('VAS_294_All', 'All')) + ' ' + icon('chev') + '</button>' +
                     '</div>' +
                     '<div class="vas294-body"></div>' +
                 '</div>'

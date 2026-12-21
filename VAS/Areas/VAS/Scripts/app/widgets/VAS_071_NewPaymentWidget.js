@@ -110,12 +110,12 @@
                 '</svg>';
 
             $btn = $(
-                '<button type="button" class="vas-npmt-card" aria-label="' + escapeAttr(aria) + '">' +
+                '<button type="button" class="vas-npmt-card"' + mk("VAS_071_CreateNewPayment") + ' aria-label="' + escapeAttr(aria) + '">' +
                 '<span class="vas-npmt-icon">' + iconSvg + '</span>' +
                 '<span class="vas-npmt-title"></span>' +
                 '</button>'
             );
-            $btn.find(".vas-npmt-title").text(title);
+            $btn.find(".vas-npmt-title").text(title).attr("data-msgkey", "VAS_071_NewPayment");
 
             $btn.on("click", onTileClick);
             $root.append($btn);
@@ -166,6 +166,10 @@
         function getMsg(key, fallback) {
             return VIS.Msg.getMsg(key);
         }
+
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeAttr(keys) + '"' : ""; }
 
         this.getRoot = function () { return $root; };
     };

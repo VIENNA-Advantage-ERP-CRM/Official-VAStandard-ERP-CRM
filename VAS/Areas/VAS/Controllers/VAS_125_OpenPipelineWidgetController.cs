@@ -8,8 +8,10 @@
 
 using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Text.RegularExpressions;
 using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Logging;
@@ -49,6 +51,14 @@ namespace VAS.Controllers
     ///   VAI052      2026-08-10 Source switched from C_Project (VAS_ProjectStatus
     ///                          'DR'/'IP') to VAS_Opportunity, per the open-stage rule
     ///                          in VA061_056_OpenOpportunitiesModel
+    ///   VAI052      2026-12-10 Business-partner-backed opportunities only (lead-only ones are
+    ///                          no longer counted), same as the Customer details pipeline
+    ///                          (VAS_126), so the tile equals the sum of the customer panels.
+    ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
+    ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
+    ///                          opportunities already linked to an order are no longer dropped.
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_125_OpenPipelineWidgetController : Controller
     {
@@ -65,7 +75,7 @@ namespace VAS.Controllers
         /// widened form is not used here.
         /// </summary>
         private const string OpenStagePredicate =
-            "(o.VAS_OppStage IN ('10','11','12','13','15') OR o.VAS_OppStage IS NULL)";
+            "(o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
 
         /// <summary>
         /// The account an opportunity belongs to. VAS_Opportunity carries it on
@@ -73,6 +83,37 @@ namespace VAS.Controllers
         /// it is a fallback rather than the primary link.
         /// </summary>
         private const string CustomerIdExpr = "COALESCE(o.Ref_BPartner_ID, o.C_BPartner_ID)";
+
+        /// <summary>
+        /// Oracle binds positionally: every placeholder occurrence in the SQL text needs its own
+        /// bind, in order of appearance. A repeated named placeholder, or parameters listed in a
+        /// different order than they appear, raises ORA-01008 or silently binds the wrong value
+        /// (e.g. a language string into AD_Client_ID -> ORA-01722). Numbers each occurrence of a
+        /// known placeholder (@Client_ID -> @Client_ID_1, @Client_ID_2 ...) and returns one
+        /// parameter per occurrence, in SQL order. Call AFTER MRole.AddAccessSQL / concatenation.
+        /// </summary>
+        private static SqlParameter[] BindInOrder(ref string sql, Dictionary<string, object> values)
+        {
+            Dictionary<string, object> lookup = new Dictionary<string, object>(values, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<SqlParameter> list = new List<SqlParameter>();
+
+            sql = Regex.Replace(sql, @"@([A-Za-z_][A-Za-z0-9_]*)", delegate (Match m)
+            {
+                string name = m.Groups[1].Value;
+                object value;
+                if (!lookup.TryGetValue(name, out value)) { return m.Value; }
+                int n;
+                seen.TryGetValue(name, out n);
+                n++;
+                seen[name] = n;
+                string unique = "@" + name + "_" + n;
+                list.Add(new SqlParameter(unique, value));
+                return unique;
+            });
+
+            return list.ToArray();
+        }
 
         /// <summary>
         /// KPI tile data: base-currency open-pipeline total, distinct customer and
@@ -155,14 +196,12 @@ namespace VAS.Controllers
                            END), 0) AS Missing_Rate_Count
                     FROM VAS_Opportunity o
                     INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
-                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y')
+                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN C_Lead ld ON (ld.C_Lead_ID=o.C_Lead_ID AND ld.AD_Client_ID=o.AD_Client_ID AND ld.IsActive = 'Y')
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = @Client_ID
                       AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL
-                      AND (bp.C_BPartner_ID IS NOT NULL OR ld.C_Lead_ID IS NOT NULL)";
+                      AND bp.C_BPartner_ID IS NOT NULL";
 
                 // MRole supplies tenant + organization + record access on the main
                 // physical table alias "o" (CTE rule: main data source only, not the
@@ -202,14 +241,14 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(
-                        sql,
-                        new SqlParameter[]
-                        {
-                            new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                            new SqlParameter("@ConversionType_ID", conversionTypeId)
-                        }
-                    );
+                    // @ConversionType_ID occurs twice and comes BEFORE @Client_ID in the SQL; Oracle
+                    // binds positionally, so one bind per occurrence, in SQL order.
+                    SqlParameter[] pipeParams = BindInOrder(ref sql, new Dictionary<string, object>
+                    {
+                        { "Client_ID", ctx.GetAD_Client_ID() },
+                        { "ConversionType_ID", conversionTypeId }
+                    });
+                    dr = DB.ExecuteReader(sql, pipeParams);
 
                     if (dr != null && dr.Read())
                     {

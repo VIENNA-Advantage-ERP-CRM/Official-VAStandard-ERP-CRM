@@ -217,6 +217,14 @@ namespace VAdvantage.Model
                 //	BOM Type               
             }
 
+            // Manufacturing (VAMFG) BOM template check, run only when the module is installed (16 Dec 2026, replaces the tenant validator)
+            string mfgMsg = VAS_MfgBOMHook.BeforeSave(this, newRecord);
+            if (mfgMsg != null)
+            {
+                log.SaveError("Error", mfgMsg);
+                return false;
+            }
+
             return true;
         }	//	beforeSave
 
@@ -232,6 +240,10 @@ namespace VAdvantage.Model
                     log.SaveError("Error", "Verified not updated on Product : " + product.GetValue());
                 }
             }
+
+            // Manufacturing (VAMFG): first save of a BOM with a BOM template writes the template lines (16 Dec 2026)
+            if (success && !VAS_MfgBOMHook.AfterSave(this, newRecord, success))
+                return false;
             return true;
         }
 

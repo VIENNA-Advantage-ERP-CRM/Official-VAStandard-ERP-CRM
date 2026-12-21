@@ -7,6 +7,7 @@
  *                  due within 7 days, and nearest promised orders.
  * Chronological Development:
  *   2026-08-17   : Created
+ *   VAS163 2026-12-14 : Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -21,6 +22,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -150,9 +152,10 @@ namespace VIS.Controllers
                         o.AD_Org_ID AS org_id,
                         bp.Name AS vendor_name,
                         w.Name AS warehouse_name,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         c.CurSymbol AS doc_cur_symbol,
                         c.ISO_Code AS doc_cur_iso,
+                        c.StdPrecision AS doc_cur_precision,
                         -- PO value excludes taxes: on a tax-inclusive order TotalLines carries the
                         -- gross, so the extracted tax (C_OrderTax) is taken off to get the sub total.
                         " + PO_VALUE_EXCL_TAX_SQL + @" AS po_value,
@@ -230,6 +233,8 @@ namespace VIS.Controllers
                         string repName = Util.GetValueOfString(row["representative_name"]);
                         string docCurSymbol = Util.GetValueOfString(row["doc_cur_symbol"]);
                         string docCurIso = Util.GetValueOfString(row["doc_cur_iso"]);
+                        // VAS163 2026-11-12: document currency precision for the client-side amount format.
+                        int docCurPrecision = row["doc_cur_precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(row["doc_cur_precision"]);
                         decimal poValue = Util.GetValueOfDecimal(row["po_value"]);
                         decimal orderedQty = Util.GetValueOfDecimal(row["ordered_qty"]);
                         decimal deliveredQty = Util.GetValueOfDecimal(row["delivered_qty"]);
@@ -312,6 +317,7 @@ namespace VIS.Controllers
                             CurrencyID = orderCurId,
                             CurrencySymbol = docCurSymbol,
                             CurrencyISO = docCurIso,
+                            StdPrecision = docCurPrecision, // VAS163 2026-11-12
                             OrderedQty = orderedQty,
                             DeliveredQty = deliveredQty,
                             PendingQty = pendingQty,
@@ -426,7 +432,7 @@ namespace VIS.Controllers
                         " + PO_VALUE_EXCL_TAX_SQL + @" AS GrandTotal,
                         bp.Name AS VendorName,
                         w.Name AS WarehouseName,
-                        rep.Name AS RepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS RepName,
                         cur.CurSymbol,
                         cur.ISO_Code,
                         COALESCE(cur.StdPrecision, 2) AS StdPrecision

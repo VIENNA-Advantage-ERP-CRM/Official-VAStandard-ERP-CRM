@@ -94,6 +94,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         this.Initalize = function () {
             createWidget();
             loadData();
@@ -141,7 +145,22 @@
             });
         }
 
+        /* Shared browser-culture formatter: the scale follows the currency (lakh / crore
+           only for Indian-numbering currencies, K / M / B otherwise) and the browser culture
+           places the minus and the currency sign. The local helpers are the fallback. */
+        function sharedAmount(value, compact) {
+            if (!(window.VAS && typeof VAS.formatAmountByBrowser === 'function')) { return null; }
+            try {
+                return VAS.formatAmountByBrowser(Number(value || 0), (trend && trend.CurrencyIso) || '',
+                    trend ? Number(trend.StdPrecision) : getStdPrecision(),
+                    { compact: compact, symbol: (trend && trend.CurrencySymbol) || '' });
+            }
+            catch (e) { if (window.console) { console.log(e); } return null; }
+        }
+
         function formatAmount(value) {
+            var shared = sharedAmount(value, true);
+            if (shared !== null) { return shared; }
             var sym = (trend && trend.CurrencySymbol) || "";
             var prec = trend ? Number(trend.StdPrecision) : getStdPrecision();
             var sign = (Number(value) < 0) ? '-' : '';
@@ -149,6 +168,8 @@
         }
 
         function formatExactAmount(value) {
+            var shared = sharedAmount(value, false);
+            if (shared !== null) { return shared; }
             var sym = (trend && trend.CurrencySymbol) || "";
             var prec = trend ? Number(trend.StdPrecision) : getStdPrecision();
             var sign = (Number(value) < 0) ? '-' : '';
@@ -183,7 +204,7 @@
 
             if (!hasData()) {
                 geom = null;
-                $chartEl.html('<div class="vas-dct-empty">' + escapeHtml(lbl("VIS_NoDataFound", "No Data Found")) + '</div>');
+                $chartEl.html('<div class="vas-dct-empty"' + mk("VIS_NoDataFound") + '>' + escapeHtml(lbl("VIS_NoDataFound", "No Data Found")) + '</div>');
                 return;
             }
 
@@ -356,13 +377,13 @@
             $legendEl.html(
                 '<span class="vas-dct-legend-item">' +
                 '<span class="vas-dct-dot vas-dct-dot-line"></span>' +
-                '<span class="vas-dct-legend-label">' + escapeHtml(lbl("VAS_014_DailyReceived", "Daily received")) + '</span>' +
-                '<span class="vas-dct-legend-strong">' + escapeHtml(peakText) + '</span>' +
+                '<span class="vas-dct-legend-label"' + mk("VAS_014_DailyReceived") + '>' + escapeHtml(lbl("VAS_014_DailyReceived", "Daily received")) + '</span>' +
+                '<span class="vas-dct-legend-strong"' + mk("VAS_014_Peak") + '>' + escapeHtml(peakText) + '</span>' +
                 '</span>' +
                 '<span class="vas-dct-legend-item">' +
                 '<span class="vas-dct-dot vas-dct-dot-avg"></span>' +
-                '<span class="vas-dct-legend-label">' + escapeHtml(lbl("VAS_014_FourteenDayAverage", "14-day average")) + '</span>' +
-                '<span class="vas-dct-legend-strong">' + escapeHtml(avgText) + '</span>' +
+                '<span class="vas-dct-legend-label"' + mk("VAS_014_FourteenDayAverage") + '>' + escapeHtml(lbl("VAS_014_FourteenDayAverage", "14-day average")) + '</span>' +
+                '<span class="vas-dct-legend-strong"' + mk("VAS_014_PerDay") + '>' + escapeHtml(avgText) + '</span>' +
                 '</span>'
             );
         }
@@ -405,8 +426,8 @@
                 '<div class="vas-dct-head-left">' +
                 '<div class="vas-dct-icon">' + trendIconSvg() + '</div>' +
                 '<div class="vas-dct-title-group">' +
-                '<div class="vas-dct-title">' + escapeHtml(lbl("VAS_014_DailyCollectionTrend", "Daily collection trend")) + '</div>' +
-                '<div class="vas-dct-subtitle">' + escapeHtml(lbl("VAS_014_Subtitle", "Cash inflow · last 14 days")) + '</div>' +
+                '<div class="vas-dct-title"' + mk("VAS_014_DailyCollectionTrend") + '>' + escapeHtml(lbl("VAS_014_DailyCollectionTrend", "Daily collection trend")) + '</div>' +
+                '<div class="vas-dct-subtitle"' + mk("VAS_014_Subtitle") + '>' + escapeHtml(lbl("VAS_014_Subtitle", "Cash inflow · last 14 days")) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +

@@ -4,6 +4,7 @@
  * chronological  : Development
  * Created Date   : 2026-09-14
  * Created by     : VAI052
+ * VAS163         : 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ******************************************************/
 
 using Newtonsoft.Json;
@@ -18,6 +19,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -55,7 +57,8 @@ namespace VAS.Controllers
     ///     - Rate = the pending-quantity-weighted average of C_OrderLine.PriceActual
     ///       for that product/warehouse's demand (SUM(pendingQty*rate)/SUM(pendingQty)) -
     ///       the value at risk is the value of the actual commitment, never the item
-    ///       master's standard price.
+    ///       master's standard price. VAS163 2026-11-25: Sr 300 PriceActual is taken net of tax on
+    ///       tax-inclusive orders, so Rate and valueBlocked exclude tax.
     ///     - valueBlocked = shortQty * weightedRate - the sort key, descending.
     ///
     ///   Per the CTE/MRole rule (Prompt_Instructions.txt "Case 1"): the demand and
@@ -68,6 +71,8 @@ namespace VAS.Controllers
     ///   Read-only here; no writes.
     /// Chronological development:
     ///   VAI052      2026-09-14 Created
+    ///   VAS163      2026-11-25 Sr 295-304: stocked products only, SO values without tax, item-only
+    ///                          quantities / status, charge names, line UOM in the lines pop-up.
     /// </summary>
     [System.Web.Mvc.SessionState(System.Web.SessionState.SessionStateBehavior.ReadOnly)]
     public class VAS_280_ShortSupplyBlockingDispatchWidgetController : Controller
@@ -193,11 +198,31 @@ namespace VAS.Controllers
         /// left one occurrence unbound (ORA-01008) - distinct names per fragment make
         /// every occurrence unambiguous regardless of the driver's binding mode.
         /// </summary>
-        private static string BuildBaseOrderLinesSql(bool filterProductWarehouse, string suffix)
+        private static string BuildBaseOrderLinesSql(bool filterProductWarehouse, string suffix, int baseCurrencyId)
         {
             string filter = filterProductWarehouse
                 ? " AND ol.M_Product_ID = @M_Product_ID" + suffix + " AND o.M_Warehouse_ID = @M_Warehouse_ID" + suffix
                 : "";
+
+            // VAS163 2026-11-25: Sr 300 Value blocked and Rate exclude tax. On a tax-inclusive order (totals-based
+            // rule, as OrderValueExclTaxSql: 2 * (GrandTotal - TotalLines) < SUM(C_OrderTax.TaxAmt)) PriceActual is
+            // reduced by the net / gross ratio of the line's tax (as GetOrderTaxNetRatios: (gross - tax) / gross,
+            // gross = SUM(LineNetAmt) of the order's lines with that tax). Other orders keep PriceActual.
+            // VAS163 2026-11-27: Sr 304 PriceActual is a price per line (entered) UOM while the pending quantity is in
+            // the product UOM (QtyOrdered - QtyDelivered), so the price is first turned into a price per product UOM:
+            // PriceActual * QtyEntered / QtyOrdered (e.g. SO 50207: 100,000 per metre = 100 per millimetre).
+            // VAS163 2026-12-04: Sr 300 the tax is taken out with the Sales Order window's Sub Total rule (see
+            // BuildNetPriceSql) instead of the totals-based test and the C_OrderTax ratio.
+            string netPriceSql = BuildNetPriceSql("COALESCE(o.IsTaxIncluded, 'N')");
+
+            // VAS163 2026-11-25: Sr 304 the price is converted from the order currency to the base currency (as
+            // VAS_285: order's conversion type and accounting date) so Value blocked, its total and Rate are always
+            // in the base currency. A missing rate gives 0, as in the other SO widgets.
+            string priceSql = baseCurrencyId > 0
+                ? "CASE WHEN o.C_Currency_ID = " + baseCurrencyId + " THEN " + netPriceSql + " " +
+                  "ELSE COALESCE(currencyConvert(" + netPriceSql + ", o.C_Currency_ID, " + baseCurrencyId + ", " +
+                  "COALESCE(o.DateAcct, o.DateOrdered), o.C_ConversionType_ID, o.AD_Client_ID, o.AD_Org_ID), 0) END"
+                : netPriceSql;
 
             return @"
                 SELECT o.C_Order_ID AS C_Order_ID,
@@ -205,7 +230,7 @@ namespace VAS.Controllers
                        o.M_Warehouse_ID AS M_Warehouse_ID,
                        ol.QtyOrdered AS Qty_Ordered,
                        ol.QtyDelivered AS Qty_Delivered,
-                       ol.PriceActual AS Price_Actual
+                       " + priceSql + @" AS Price_Actual
                   FROM C_Order o
                   INNER JOIN C_OrderLine ol ON ( ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y' )
                  WHERE o.AD_Client_ID = @AD_Client_ID" + suffix + @"
@@ -214,6 +239,24 @@ namespace VAS.Controllers
                    AND EXISTS (SELECT 1 FROM C_DocType dt WHERE dt.C_DocType_ID = o.C_DocTypeTarget_ID AND dt.DocSubTypeSO IN ('SO', 'WR', 'BO'))
                    AND COALESCE(o.IsReturnTrx, 'N') = 'N'
                    AND o.DocStatus = 'CO'" + filter;
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-04: Sr 300 / Sr 304 one order line's price per product UOM without tax, in the order
+        /// currency. PriceActual is a price per line (entered) UOM, so it is first turned into a price per product
+        /// UOM (PriceActual * QtyEntered / QtyOrdered, Sr 304). On an order with IsTaxIncluded = 'Y' the price is
+        /// then reduced by the line's own tax and surcharge share, (LineNetAmt - TaxAmt - SurchargeAmt) / LineNetAmt -
+        /// the Sales Order window's Sub Total rule (VAS_304). Alias "ol" = C_OrderLine.
+        /// </summary>
+        /// <param name="taxIncludedSql">SQL expression giving the order's IsTaxIncluded flag ('Y' / 'N').</param>
+        /// <returns>SQL expression of the net price.</returns>
+        private static string BuildNetPriceSql(string taxIncludedSql)
+        {
+            string uomPriceSql = "(CASE WHEN COALESCE(ol.QtyOrdered, 0) <> 0 AND COALESCE(ol.QtyEntered, 0) <> 0 " +
+                                 "THEN ol.PriceActual * ol.QtyEntered / ol.QtyOrdered ELSE ol.PriceActual END)";
+            return "ROUND(CASE WHEN " + taxIncludedSql + " = 'Y' AND COALESCE(ol.LineNetAmt, 0) <> 0 " +
+                   "THEN " + uomPriceSql + " * (COALESCE(ol.LineNetAmt, 0) - COALESCE(ol.TaxAmt, 0) - COALESCE(ol.SurchargeAmt, 0)) / ol.LineNetAmt " +
+                   "ELSE " + uomPriceSql + " END, 6)";
         }
 
         /// <summary>
@@ -247,7 +290,8 @@ namespace VAS.Controllers
         /// </summary>
         private string BuildShortageCalcCtesSql(Ctx ctx, bool filterProductWarehouse)
         {
-            string baseLinesSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseOrderLinesSql(filterProductWarehouse, "L"), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            // VAS163 2026-11-25: Sr 304 prices converted to the base currency.
+            string baseLinesSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseOrderLinesSql(filterProductWarehouse, "L", GetBaseCurrencyId(ctx)), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             string baseStockSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseStockSql(filterProductWarehouse, "S"), "s", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
             string warehouseJoinFilter = filterProductWarehouse ? " AND l.M_Warehouse_ID = @M_Warehouse_IDS" : "";
@@ -313,6 +357,8 @@ namespace VAS.Controllers
             string language = GetLanguage(ctx);
             Dictionary<string, string> uomCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+            // VAS163 2026-11-25: Sr 295 only stocked products (M_Product.IsStocked = 'Y'); products with
+            // IsStocked 'N' or empty are left out of the list, its count and the value-blocked total.
             string sql = @"
                 WITH " + BuildShortageCalcCtesSql(ctx, false) + @"
                 SELECT
@@ -334,6 +380,7 @@ namespace VAS.Controllers
                   LEFT OUTER JOIN C_UOM uom ON ( uom.C_UOM_ID = p.C_UOM_ID )
                   INNER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = c.M_Warehouse_ID )
                  WHERE c.Short_Qty > 0
+                   AND p.IsStocked = 'Y'
                  ORDER BY (c.Short_Qty * c.Weighted_Rate) DESC, p.Name ASC
                  OFFSET @Row_Offset ROWS FETCH NEXT @Page_Size ROWS ONLY";
 
@@ -415,7 +462,9 @@ namespace VAS.Controllers
                   FROM calc c
                   INNER JOIN M_Product p ON ( p.M_Product_ID = c.M_Product_ID )
                   LEFT OUTER JOIN C_UOM uom ON ( uom.C_UOM_ID = p.C_UOM_ID )
-                  INNER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = c.M_Warehouse_ID )";
+                  INNER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = c.M_Warehouse_ID )
+                 WHERE p.IsStocked = 'Y'";
+            // VAS163 2026-11-25: Sr 295 a non-stocked product has no drill-down (it is not listed).
 
             IDataReader dr = null;
             try
@@ -451,27 +500,41 @@ namespace VAS.Controllers
             // happens in the outer line_pending CTE.
             string baseOrdersSql = MRole.GetDefault(ctx).AddAccessSQL(BuildBaseOrdersForWarehouseSql(), "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
+            // VAS163 2026-11-25: Sr 303 the delivery status from Item-type product lines only (charges / services left out).
+            // VAS163 2026-12-04: Sr 300 the Value column is the value held on this product in the order - pending qty x
+            // price without tax (BuildNetPriceSql, order currency) - so the rows add up to the Value blocked card when the
+            // whole demand is short, instead of showing the whole order. @M_Product_ID still occurs once, in the same
+            // place (positional binding).
             string listSql = @"
                 WITH base_orders AS (" + baseOrdersSql + @"),
-                line_pending AS (
+                line_rows AS (
                     SELECT
                         bo.C_Order_ID AS C_Order_ID,
-                        SUM(COALESCE(ol.QtyOrdered, 0)) AS Qty_Ordered,
-                        SUM(COALESCE(ol.QtyDelivered, 0)) AS Qty_Delivered,
-                        SUM(
-                            CASE WHEN ol.M_Product_ID = @M_Product_ID
-                                  AND COALESCE(ol.QtyOrdered, 0) > COALESCE(ol.QtyDelivered, 0)
-                                 THEN COALESCE(ol.QtyOrdered, 0) - COALESCE(ol.QtyDelivered, 0)
-                                 ELSE 0
-                            END
-                        ) AS Product_Pending_Qty
+                        CASE WHEN lpr.ProductType = 'I' THEN COALESCE(ol.QtyOrdered, 0) ELSE 0 END AS Item_Qty_Ordered,
+                        CASE WHEN lpr.ProductType = 'I' THEN COALESCE(ol.QtyDelivered, 0) ELSE 0 END AS Item_Qty_Delivered,
+                        CASE WHEN ol.M_Product_ID = @M_Product_ID
+                              AND COALESCE(ol.QtyOrdered, 0) > COALESCE(ol.QtyDelivered, 0)
+                             THEN COALESCE(ol.QtyOrdered, 0) - COALESCE(ol.QtyDelivered, 0)
+                             ELSE 0
+                        END AS Pending_Qty,
+                        " + BuildNetPriceSql("bo.Tax_Included") + @" AS Net_Price
                       FROM base_orders bo
                       INNER JOIN C_OrderLine ol ON ( ol.C_Order_ID = bo.C_Order_ID AND ol.IsActive = 'Y' )
-                     GROUP BY bo.C_Order_ID
+                      LEFT OUTER JOIN M_Product lpr ON ( lpr.M_Product_ID = ol.M_Product_ID )
+                ),
+                line_pending AS (
+                    SELECT
+                        lr.C_Order_ID AS C_Order_ID,
+                        SUM(lr.Item_Qty_Ordered) AS Qty_Ordered,
+                        SUM(lr.Item_Qty_Delivered) AS Qty_Delivered,
+                        SUM(lr.Pending_Qty) AS Product_Pending_Qty,
+                        SUM(lr.Pending_Qty * COALESCE(lr.Net_Price, 0)) AS Product_Pending_Value
+                      FROM line_rows lr
+                     GROUP BY lr.C_Order_ID
                 ),
                 pending_orders AS (
                     SELECT bo.C_Order_ID AS C_Order_ID, bo.Document_No AS Document_No, bo.Date_Ordered AS Date_Ordered,
-                           bo.Order_Value AS Order_Value, bo.Doc_Status_Code AS Doc_Status_Code,
+                           ROUND(lp.Product_Pending_Value, 6) AS Order_Value, bo.Doc_Status_Code AS Doc_Status_Code,
                            bo.Bpartner_Id AS Bpartner_Id, bo.Warehouse_Id AS Warehouse_Id, bo.Sales_Rep_Id AS Sales_Rep_Id,
                            lp.Qty_Ordered AS Qty_Ordered, lp.Qty_Delivered AS Qty_Delivered,
                            bo.Currency_Id AS Currency_Id
@@ -489,7 +552,7 @@ namespace VAS.Controllers
                     po.Qty_Delivered AS Qty_Delivered,
                     COALESCE(bp.Name, N'') AS Customer_Name,
                     COALESCE(wh.Name, N'') AS Warehouse_Name,
-                    COALESCE(rep.Name, N'') AS Representative_Name,
+                    " + VAS_UserNameSql.FullName("rep") + @" AS Representative_Name,
                     cur.CurSymbol AS Currency_Symbol,
                     cur.ISO_Code AS Currency_Code,
                     cur.StdPrecision AS Currency_Precision,
@@ -574,7 +637,8 @@ namespace VAS.Controllers
                        o.C_BPartner_ID AS Bpartner_Id,
                        o.M_Warehouse_ID AS Warehouse_Id,
                        o.SalesRep_ID AS Sales_Rep_Id,
-                       o.C_Currency_ID AS Currency_Id
+                       o.C_Currency_ID AS Currency_Id,
+                       COALESCE(o.IsTaxIncluded, 'N') AS Tax_Included
                   FROM C_Order o
                  WHERE o.AD_Client_ID = @AD_Client_ID
                    AND o.IsActive = 'Y'
@@ -584,7 +648,19 @@ namespace VAS.Controllers
                    AND o.DocStatus = 'CO'
                    AND o.M_Warehouse_ID = @M_Warehouse_ID";
             // VAS163 2026-11-11: Row 93 - Currency_Id (document / price list currency) added for the SO list.
+            // VAS163 2026-12-04: Sr 300 Tax_Included (order IsTaxIncluded flag) for the rows' net price; Grand_Total removed.
         }
+
+        /// <summary>
+        /// VAS163 2026-12-04: Sr 300 order value without tax for the SO detail header - the Sales Order
+        /// window's "Sub Total" (VAS_304): IsTaxIncluded = 'Y' -> SUM(LineNetAmt - TaxAmt - SurchargeAmt) of the
+        /// active lines, otherwise TotalLines. Alias "o" = C_Order.
+        /// </summary>
+        private const string OrderValueExclTaxSql =
+            "CASE WHEN COALESCE(o.IsTaxIncluded, 'N') = 'Y' " +
+            "THEN (SELECT COALESCE(SUM(COALESCE(olx.LineNetAmt, 0) - COALESCE(olx.TaxAmt, 0) - COALESCE(olx.SurchargeAmt, 0)), 0) " +
+            "FROM C_OrderLine olx WHERE olx.C_Order_ID = o.C_Order_ID AND olx.IsActive = 'Y') " +
+            "ELSE COALESCE(o.TotalLines, 0) END";
 
         private OrderDetailResult GetSalesOrderDetailData(Ctx ctx, int orderId)
         {
@@ -600,11 +676,15 @@ namespace VAS.Controllers
                        o.DateOrdered AS Date_Ordered,
                        o.DatePromised AS Date_Promised,
                        o.DocStatus AS Doc_Status_Code,
-                       o.TotalLines AS Order_Value,
+                       " + OrderValueExclTaxSql + @" AS Order_Value,
+                       COALESCE(o.IsTaxIncluded, 'N') AS Tax_Included,
                        o.DeliveryViaRule AS Delivery_Via_Rule,
                        o.M_Warehouse_ID AS Warehouse_Id,
                        COALESCE(bp.Name, N'') AS Customer_Name,
-                       COALESCE(w.Name, N'') AS Warehouse_Name
+                       COALESCE(w.Name, N'') AS Warehouse_Name,
+                       (SELECT hc.ISO_Code FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Code,
+                       (SELECT hc.CurSymbol FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Symbol,
+                       (SELECT hc.StdPrecision FROM C_Currency hc WHERE hc.C_Currency_ID = o.C_Currency_ID) AS Header_Currency_Precision
                   FROM C_Order o
                   INNER JOIN C_BPartner bp ON ( bp.C_BPartner_ID = o.C_BPartner_ID )
                   LEFT OUTER JOIN M_Warehouse w ON ( w.M_Warehouse_ID = o.M_Warehouse_ID )
@@ -615,6 +695,8 @@ namespace VAS.Controllers
             headerSql = MRole.GetDefault(ctx).AddAccessSQL(headerSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
             int warehouseId = 0;
+            bool taxIncluded = false;
+            int currencyPrecision = 2;
 
             IDataReader dr = null;
             try
@@ -632,15 +714,25 @@ namespace VAS.Controllers
                 DateTime? dateOrdered = dr["Date_Ordered"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["Date_Ordered"]);
                 DateTime? datePromised = dr["Date_Promised"] == DBNull.Value ? (DateTime?)null : Util.GetValueOfDateTime(dr["Date_Promised"]);
 
+                // VAS163 2026-12-04: Sr 300 SO value without tax = the Sales Order window's Sub Total (VAS_304):
+                // the order's IsTaxIncluded flag decides, line tax and surcharge taken out of the line amounts.
+                decimal orderValue = dr["Order_Value"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Order_Value"]);
+                taxIncluded = string.Equals((Util.GetValueOfString(dr["Tax_Included"]) ?? "").Trim(), "Y", StringComparison.OrdinalIgnoreCase);
+                currencyPrecision = dr["Header_Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Header_Currency_Precision"]);
+
                 result.Order = new OrderHeader
                 {
+                    // VAS163 2026-11-12: order (document) currency of OrderValue / line amounts.
+                    CurrencyIso = (Util.GetValueOfString(dr["Header_Currency_Code"]) ?? "").Trim(),
+                    CurrencySymbol = (Util.GetValueOfString(dr["Header_Currency_Symbol"]) ?? "").Trim(),
+                    CurrencyPrecision = dr["Header_Currency_Precision"] == DBNull.Value ? 2 : Util.GetValueOfInt(dr["Header_Currency_Precision"]),
                     SalesOrderId = Util.GetValueOfInt(dr["Order_Id"]),
                     SalesOrderNumber = Util.GetValueOfString(dr["Document_No"]),
                     SalesOrderDate = dateOrdered.HasValue ? dateOrdered.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                     DatePromised = datePromised.HasValue ? datePromised.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "",
                     CustomerName = Util.GetValueOfString(dr["Customer_Name"]),
                     DocumentStatus = DecodeLabel(docStatusMap, docStatusCode),
-                    OrderValue = dr["Order_Value"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Order_Value"]),
+                    OrderValue = orderValue,
                     WarehouseName = Util.GetValueOfString(dr["Warehouse_Name"]),
                     DeliveryMode = DecodeLabel(GetDecodeMap("C_Order", "DeliveryViaRule", language), Util.GetValueOfString(dr["Delivery_Via_Rule"]))
                 };
@@ -652,12 +744,16 @@ namespace VAS.Controllers
 
             if (result.Order == null) { return result; }
 
-            LoadOrderLines(ctx, result, orderId, warehouseId);
+            LoadOrderLines(ctx, result, orderId, warehouseId, taxIncluded, currencyPrecision);
 
+            // VAS163 2026-11-25: Sr 303 delivery status from Item-type product lines only (charges and
+            // other product types are left out), as VAS_288.
             bool anyDelivered = false, allDelivered = true;
-            bool hasLines = result.Lines.Count > 0;
+            bool hasLines = false;
             foreach (OrderLineRow line in result.Lines)
             {
+                if (!line.IsItem) { continue; }
+                hasLines = true;
                 if (line.QtyDelivered > 0) { anyDelivered = true; }
                 if (line.QtyDelivered < line.QtyOrdered) { allDelivered = false; }
             }
@@ -671,27 +767,59 @@ namespace VAS.Controllers
             return result;
         }
 
-        /// <summary>Every active line of the order, each carrying its own free-stock figure.</summary>
-        private void LoadOrderLines(Ctx ctx, OrderDetailResult result, int orderId, int headerWarehouseId)
+        /// <summary>
+        /// Every active line of the order, each carrying its own free-stock figure.
+        /// VAS163 2026-11-25: Sr 298/299/301/303/300 (same rules as VAS_288's lines pop-up):
+        ///  - charge lines show the charge name (C_Charge.Name);
+        ///  - Ordered / Delivered / Pending / In stock / Line status only for Item-type products
+        ///    (M_Product.ProductType = 'I'), flagged with IsItem;
+        ///  - quantities in the line's selected UOM: QtyEntered, delivered scaled by QtyEntered / QtyOrdered;
+        ///    In stock stays in the product's base UOM (its name is sent as BaseUomName);
+        ///  - Attribute only for lines with an attribute set instance (HasAttribute);
+        ///  - on a tax-inclusive order rate and amount are restated without tax (VAS163 2026-12-04: Sr 300
+        ///    LineNetAmt - TaxAmt - SurchargeAmt, the Sales Order window's Sub Total rule).
+        /// </summary>
+        /// <param name="ctx">Login context.</param>
+        /// <param name="result">Detail result the lines are added to.</param>
+        /// <param name="orderId">C_Order_ID.</param>
+        /// <param name="headerWarehouseId">Order warehouse (fallback for the line warehouse).</param>
+        /// <param name="taxIncluded">Order prices include tax - amounts restated without tax.</param>
+        /// <param name="stdPrecision">Order currency precision.</param>
+        private void LoadOrderLines(Ctx ctx, OrderDetailResult result, int orderId, int headerWarehouseId, bool taxIncluded, int stdPrecision)
         {
+            // ProductType is a CHAR column and the charge / product names are NVARCHAR - selected raw
+            // and resolved in C# (no COALESCE against a literal, see VAS_271).
             string sql = @"
                 SELECT ol.C_OrderLine_ID AS Line_Id,
                        ol.Line AS Line_No,
                        ol.M_Product_ID AS Product_Id,
+                       ol.C_Charge_ID AS Charge_Id,
+                       ol.Description AS Description,
                        ol.QtyOrdered AS Qty_Ordered,
+                       ol.QtyEntered AS Qty_Entered,
                        ol.QtyDelivered AS Qty_Delivered,
                        ol.PriceActual AS Price_Actual,
+                       ol.PriceEntered AS Price_Entered,
                        ol.LineNetAmt AS Line_Net_Amt,
+                       ol.TaxAmt AS Line_Tax_Amt,
+                       ol.SurchargeAmt AS Line_Surcharge_Amt,
                        ol.M_AttributeSetInstance_ID AS Asi_Id,
                        ol.C_UOM_ID AS Uom_Id,
                        ol.M_Warehouse_ID AS Line_Warehouse_Id,
                        COALESCE(p.Name, p.Value) AS Product_Name,
+                       p.ProductType AS Product_Type,
+                       ch.Name AS Charge_Name,
                        COALESCE(asi.Description, N'') AS Attribute_Text,
-                       COALESCE(u.Name, N'') AS Uom_Name
+                       COALESCE(u.Name, N'') AS Uom_Name,
+                       u.StdPrecision AS Uom_Precision,
+                       COALESCE(bu.Name, N'') AS Base_Uom_Name,
+                       bu.StdPrecision AS Base_Uom_Precision
                   FROM C_OrderLine ol
                   LEFT OUTER JOIN M_Product p ON ( p.M_Product_ID = ol.M_Product_ID )
+                  LEFT OUTER JOIN C_Charge ch ON ( ch.C_Charge_ID = ol.C_Charge_ID )
                   LEFT OUTER JOIN M_AttributeSetInstance asi ON ( asi.M_AttributeSetInstance_ID = ol.M_AttributeSetInstance_ID )
                   LEFT OUTER JOIN C_UOM u ON ( u.C_UOM_ID = ol.C_UOM_ID )
+                  LEFT OUTER JOIN C_UOM bu ON ( bu.C_UOM_ID = p.C_UOM_ID )
                  WHERE ol.C_Order_ID = @Order_Id
                    AND ol.IsActive = 'Y'
                  ORDER BY ol.Line ASC
@@ -708,25 +836,72 @@ namespace VAS.Controllers
 
                 while (dr != null && dr.Read())
                 {
-                    decimal qtyOrdered = dr["Qty_Ordered"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Qty_Ordered"]);
-                    decimal qtyDelivered = dr["Qty_Delivered"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Qty_Delivered"]);
+                    decimal qtyOrderedBase = dr["Qty_Ordered"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Qty_Ordered"]);
+                    decimal qtyEntered = dr["Qty_Entered"] == DBNull.Value ? qtyOrderedBase : Util.GetValueOfDecimal(dr["Qty_Entered"]);
+                    decimal qtyDeliveredBase = dr["Qty_Delivered"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Qty_Delivered"]);
                     int productId = dr["Product_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Product_Id"]);
                     int lineWarehouseId = dr["Line_Warehouse_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Line_Warehouse_Id"]);
                     int warehouseId = lineWarehouseId > 0 ? lineWarehouseId : headerWarehouseId;
+                    int uomPrecision = dr["Uom_Precision"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Uom_Precision"]);
+
+                    // Sr 298: line UOM quantities (QtyOrdered / QtyDelivered / storage are base UOM).
+                    decimal uomRatio = qtyOrderedBase != 0m ? (qtyEntered / qtyOrderedBase) : 1m;
+                    decimal qtyOrdered = qtyEntered;
+                    decimal qtyDelivered = Math.Round(qtyDeliveredBase * uomRatio, Math.Max(0, Math.Min(uomPrecision, 12)), MidpointRounding.AwayFromZero);
+
+                    // Sr 303: quantities / stock / status only for Item-type products.
+                    bool isItem = productId > 0
+                        && string.Equals((Util.GetValueOfString(dr["Product_Type"]) ?? "").Trim(), "I", StringComparison.OrdinalIgnoreCase);
+
+                    // Sr 301: a charge line shows the charge's name.
+                    string productName = Util.GetValueOfString(dr["Product_Name"]);
+                    if (string.IsNullOrEmpty(productName)) { productName = Util.GetValueOfString(dr["Charge_Name"]); }
+                    if (string.IsNullOrEmpty(productName)) { productName = Util.GetValueOfString(dr["Description"]); }
+
+                    // Sr 300: amount / rate without tax on a tax-inclusive order.
+                    // VAS163 2026-12-04: Sr 300 Sales Order window Sub Total rule - LineNetAmt - TaxAmt - SurchargeAmt.
+                    decimal lineGross = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"]);
+                    decimal lineAmt = lineGross;
+                    if (taxIncluded)
+                    {
+                        decimal lineTax = dr["Line_Tax_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Tax_Amt"]);
+                        decimal lineSurcharge = dr["Line_Surcharge_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Surcharge_Amt"]);
+                        lineAmt = lineGross - lineTax - lineSurcharge;
+                    }
+
+                    // Rate per selected UOM (PriceEntered), falling back to PriceActual.
+                    decimal rate = dr["Price_Entered"] == DBNull.Value
+                        ? (dr["Price_Actual"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Price_Actual"]))
+                        : Util.GetValueOfDecimal(dr["Price_Entered"]);
+                    if (taxIncluded && lineGross != 0m)
+                    {
+                        rate = Math.Round(rate * lineAmt / lineGross, 6, MidpointRounding.AwayFromZero);
+                    }
+
+                    int asiId = dr["Asi_Id"] == DBNull.Value ? 0 : Util.GetValueOfInt(dr["Asi_Id"]);
+                    // VAS163 2026-11-11: row 58 In stock never negative - show 0. Base UOM (Sr 304).
+                    decimal stockBase = isItem ? Math.Max(0m, ResolveFreeStock(ctx, productId, warehouseId)) : 0m;
+                    decimal qtyPending = isItem ? Math.Max(0m, qtyOrdered - qtyDelivered) : 0m;
 
                     result.Lines.Add(new OrderLineRow
                     {
                         LineNo = Util.GetValueOfInt(dr["Line_No"]),
-                        ProductName = Util.GetValueOfString(dr["Product_Name"]),
-                        AttributeText = Util.GetValueOfString(dr["Attribute_Text"]),
+                        ProductName = productName,
+                        HasAttribute = asiId > 0,
+                        AttributeText = asiId > 0 ? Util.GetValueOfString(dr["Attribute_Text"]) : string.Empty,
                         UomName = Util.GetValueOfString(dr["Uom_Name"]),
+                        UomPrecision = uomPrecision,
+                        BaseUomName = Util.GetValueOfString(dr["Base_Uom_Name"]),
+                        BaseUomPrecision = dr["Base_Uom_Precision"] == DBNull.Value ? uomPrecision : Util.GetValueOfInt(dr["Base_Uom_Precision"]),
+                        IsItem = isItem,
                         QtyOrdered = qtyOrdered,
-                        QtyDelivered = qtyDelivered,
-                        QtyPending = qtyOrdered - qtyDelivered,
-                        // VAS163 2026-11-11: row 58 In stock never negative - show 0.
-                        FreeStock = Math.Max(0m, ResolveFreeStock(ctx, productId, warehouseId)),
-                        Rate = dr["Price_Actual"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Price_Actual"]),
-                        Amount = dr["Line_Net_Amt"] == DBNull.Value ? 0m : Util.GetValueOfDecimal(dr["Line_Net_Amt"])
+                        QtyDelivered = isItem ? qtyDelivered : 0m,
+                        QtyPending = qtyPending,
+                        FreeStock = stockBase,
+                        // Shortage judged in the line UOM (stock is base UOM).
+                        QtyShort = isItem ? Math.Max(0m, qtyPending - stockBase * uomRatio) : 0m,
+                        Rate = rate,
+                        Amount = lineAmt
                     });
                 }
             }
@@ -745,9 +920,10 @@ namespace VAS.Controllers
         {
             if (productId <= 0 || warehouseId <= 0) { return 0m; }
 
+            // VAS163 2026-11-13: rows 1029/1064 one In-stock definition in every SO lines pop-up (same as VAS_270/271/272):
+            // on-hand of the order's warehouse in the base UOM (the reservation already holds this order), clamped at 0 by the caller.
             string sql = @"
-                SELECT COALESCE(SUM(COALESCE(s.QtyOnHand, 0) - COALESCE(s.QtyReserved, 0)
-                              - COALESCE(s.QtyDedicated, 0) - COALESCE(s.QtyAllocated, 0)), 0) AS Free_Stock
+                SELECT COALESCE(SUM(COALESCE(s.QtyOnHand, 0)), 0) AS Free_Stock
                   FROM M_Storage s
                   INNER JOIN M_Locator loc ON ( loc.M_Locator_ID = s.M_Locator_ID )
                  WHERE s.M_Product_ID = @M_Product_ID
@@ -891,6 +1067,31 @@ namespace VAS.Controllers
             }
         }
 
+        /// <summary>
+        /// VAS163 2026-11-25: Sr 304 C_Currency_ID of the login client's primary accounting schema
+        /// (same lookup as FillBaseCurrency / VAS_285); 0 when it cannot be resolved.
+        /// </summary>
+        /// <param name="ctx">Login context.</param>
+        /// <returns>Base currency id or 0.</returns>
+        private static int GetBaseCurrencyId(Ctx ctx)
+        {
+            if (ctx == null) { return 0; }
+            try
+            {
+                return Util.GetValueOfInt(DB.ExecuteScalar(@"
+                    SELECT cs.C_Currency_ID
+                      FROM AD_ClientInfo ci
+                     INNER JOIN C_AcctSchema cs ON ( cs.C_AcctSchema_ID = ci.C_AcctSchema1_ID )
+                     WHERE ci.AD_Client_ID = @AD_Client_ID",
+                    new[] { new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()) }, null));
+            }
+            catch (Exception ex)
+            {
+                Log.Log(Level.WARNING, "VAS_280_ShortSupplyBlockingDispatchWidget.GetBaseCurrencyId", ex);
+                return 0;
+            }
+        }
+
         /// <summary>VAS163 2026-11-10: base (accounting-schema) currency carried by the widget's first payload.</summary>
         private class CurrencyPayload
         {
@@ -973,6 +1174,10 @@ namespace VAS.Controllers
 
         private class OrderHeader
         {
+            // VAS163 2026-11-12: order (document) currency.
+            public string CurrencyIso { get; set; }
+            public string CurrencySymbol { get; set; }
+            public int CurrencyPrecision { get; set; }
             public int SalesOrderId { get; set; }
             public string SalesOrderNumber { get; set; }
             public string SalesOrderDate { get; set; }
@@ -991,6 +1196,13 @@ namespace VAS.Controllers
             public string ProductName { get; set; }
             public string AttributeText { get; set; }
             public string UomName { get; set; }
+            /// <summary>VAS163 2026-11-25: Sr 298/299/303 line flags / UOM data (as VAS_288).</summary>
+            public bool HasAttribute { get; set; }
+            public bool IsItem { get; set; }
+            public int UomPrecision { get; set; }
+            public string BaseUomName { get; set; }
+            public int BaseUomPrecision { get; set; }
+            public decimal QtyShort { get; set; }
             public decimal QtyOrdered { get; set; }
             public decimal QtyDelivered { get; set; }
             public decimal QtyPending { get; set; }

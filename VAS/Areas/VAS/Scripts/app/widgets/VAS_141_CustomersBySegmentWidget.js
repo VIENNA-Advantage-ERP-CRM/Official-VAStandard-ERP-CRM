@@ -52,6 +52,7 @@
  * 22  | Could not assign.                  | VAS_141_AssignFailed
  * 23  | Select a target list.              | VAS_141_SelectList
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -151,9 +152,17 @@
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
             if (v == null || v === '' || v === key || String(v).charAt(0) === '[') {
-                return fallback == null ? key : fallback;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return v;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
         function escapeHtml(value) {
             if (value == null) { return ''; }
@@ -202,15 +211,26 @@
             return !isNaN(p) && p >= 0 ? p : 0;
         }
         // Compact money against the base (accounting-schema) currency the endpoint
-        // reported. VIS.Util.formatCompactAmount supplies the scaled magnitude at the
+        // reported. VIS.Util.BrowserCultureFormatter.formatCompactAmount supplies the scaled magnitude at the
         // system-configured precision; the sign is composed before the symbol here.
         function formatMoney(value, cur) {
             var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
             var sign = n < 0 ? '-' : '';
             var iso = (cur && cur.iso) || '';
             var aff = currencyAffix(iso, cur && cur.symbol);
-            var compact = VIS.Util.formatCompactAmount(n, iso, precisionOf(cur));
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, iso, precisionOf(cur));
             return sign + (aff.before ? aff.symbol + aff.space + compact : compact + aff.space + aff.symbol);
+        }
+        // 2026-11-18: hover tooltip - the FULL amount (browser culture, currency precision)
+        // behind a compact amount (title text / ' title="..."' fragment, '' when unavailable).
+        function fullMoney(value, cur) {
+            if (!(window.VIS && VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatFullAmount === 'function')) { return ''; }
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            return VIS.Util.BrowserCultureFormatter.formatFullAmount(n, (cur && cur.iso) || '', precisionOf(cur));
+        }
+        function fullTitleAttr(value, cur) {
+            var full = fullMoney(value, cur);
+            return full ? ' title="' + escapeHtml(full) + '"' : '';
         }
         var AVATAR_COLORS = ['#1F83FF', '#5F4AA6', '#0B6B45', '#D78B10', '#0083DA', '#A33F3F'];
         function avatarColor(text) {
@@ -244,7 +264,7 @@
         /* ---------- Distribution ---------- */
 
         function loadSegments() {
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_141_CustomersBySegmentWidget/GetSegments',
                 type: 'GET', cache: false,
@@ -253,17 +273,18 @@
                     if (data && data.error) { renderError(); return; }
                     var segmented = Number(data.segmented || 0);
                     var unsegmented = Number(data.unsegmented || 0);
-                    $sub.text(formatCount(segmented) + ' ' + label('VAS_141_Segmented', 'segmented') + ' · ' + formatCount(unsegmented) + ' ' + label('VAS_141_Unsegmented', 'unsegmented'));
+                    $sub.text(formatCount(segmented) + ' ' + label('VAS_141_Segmented', 'segmented') + ' · ' + formatCount(unsegmented) + ' ' + label('VAS_141_Unsegmented', 'unsegmented'))
+                        .attr('data-msgkey', 'VAS_141_Segmented, VAS_141_Unsegmented');
                     renderSegments(data.segments || []);
                 },
                 error: renderError
             });
         }
 
-        function renderState(message) { $body.html('<div class="vas141-state">' + escapeHtml(message) + '</div>'); }
+        function renderState(message, msgKey) { $body.html('<div class="vas141-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>'); }
         function renderError() {
-            $body.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) +
-                ' <button type="button" class="vas141-retry">' + escapeHtml(label('VAS_141_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas141-state" data-msgkey="VAS_141_UnableToLoad">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) +
+                ' <button type="button" class="vas141-retry" data-msgkey="VAS_141_Retry">' + escapeHtml(label('VAS_141_Retry', 'Retry')) + '</button></div>');
         }
 
         function segRowHtml(seg, i) {
@@ -286,7 +307,7 @@
             hasSegments = allSegments.length > 0;
             segPage = 0;
             if (!allSegments.length) {
-                renderState(label('VAS_141_NothingHere', 'Nothing here right now.'));
+                renderState(label('VAS_141_NothingHere', 'Nothing here right now.'), 'VAS_141_NothingHere');
                 return;
             }
             renderSegPage();
@@ -314,11 +335,11 @@
                 var segOf = label('VAS_141_Of', 'of');
                 var segHelper = label('VAS_141_Showing', 'Showing') + ' ' + formatCount(from) + '–' + formatCount(to) + ' ' + segOf + ' ' + formatCount(total);
                 html += '<div class="vas141-wpager">' +
-                    '<span class="vas141-wpglabel">' + escapeHtml(segHelper) + '</span>' +
+                    '<span class="vas141-wpglabel" data-msgkey="VAS_141_Showing, VAS_141_Of">' + escapeHtml(segHelper) + '</span>' +
                     '<span class="vas141-wpgctl">' +
-                        '<button type="button" class="vas141-wpgbtn" data-segdir="prev" aria-label="' + escapeHtml(label('VAS_141_PrevPage', 'Previous page')) + '" ' + (segPage <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                        '<span class="vas141-wpgtext">' + escapeHtml(formatCount(segPage + 1) + ' ' + segOf + ' ' + formatCount(pages)) + '</span>' +
-                        '<button type="button" class="vas141-wpgbtn" data-segdir="next" aria-label="' + escapeHtml(label('VAS_141_NextPage', 'Next page')) + '" ' + (segPage >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas141-wpgbtn" data-segdir="prev" data-msgkey="VAS_141_PrevPage" aria-label="' + escapeHtml(label('VAS_141_PrevPage', 'Previous page')) + '" ' + (segPage <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                        '<span class="vas141-wpgtext" data-msgkey="VAS_141_Of">' + escapeHtml(formatCount(segPage + 1) + ' ' + segOf + ' ' + formatCount(pages)) + '</span>' +
+                        '<button type="button" class="vas141-wpgbtn" data-segdir="next" data-msgkey="VAS_141_NextPage" aria-label="' + escapeHtml(label('VAS_141_NextPage', 'Next page')) + '" ' + (segPage >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                     '</span>' +
                 '</div>';
             }
@@ -343,7 +364,7 @@
             if (!segId) { return; }
             listSegId = segId;
             listOffset = 0;
-            $listTitle.text(label('VAS_141_SegmentTitle', 'Segment') + ' · ' + (segName || ''));
+            $listTitle.text(label('VAS_141_SegmentTitle', 'Segment') + ' · ' + (segName || '')).attr('data-msgkey', 'VAS_141_SegmentTitle');
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas141-modal-open');
             loadList();
@@ -355,7 +376,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas141-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas141-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_141_CustomersBySegmentWidget/GetSegmentCustomers',
@@ -364,12 +385,12 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas141-state" data-msgkey="VAS_141_UnableToLoad">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); return; }
                     listTotal = Number(data.total || 0);
                     listCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     renderListRows(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas141-state" data-msgkey="VAS_141_UnableToLoad">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); } }
             });
         }
         function custRowHtml(item) {
@@ -379,14 +400,14 @@
                 '<span class="vas141-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<span class="vas141-row-main">' +
                     '<span class="vas141-row-title" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                    '<span class="vas141-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                    '<span class="vas141-row-meta"' + msgKeyAttr(item.ownerName ? '' : 'VAS_141_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                 '</span>' +
-                '<span class="vas141-row-val">' + escapeHtml(formatMoney(item.customerValue, listCurrency)) + '</span>' +
+                '<span class="vas141-row-val"' + fullTitleAttr(item.customerValue, listCurrency) + '>' + escapeHtml(formatMoney(item.customerValue, listCurrency)) + '</span>' +
             '</button>';
         }
         function renderListRows(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_NoCustomers', 'No customers.')) + '</div>');
+                $listBody.html('<div class="vas141-state" data-msgkey="VAS_141_NoCustomers">' + escapeHtml(label('VAS_141_NoCustomers', 'No customers.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -400,11 +421,11 @@
             var of = label('VAS_141_Of', 'of');
             var helper = label('VAS_141_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal);
             $listPager.html(
-                '<span class="vas141-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas141-pglabel" data-msgkey="VAS_141_Showing, VAS_141_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas141-pgctl">' +
-                    '<button type="button" class="vas141-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_141_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas141-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas141-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_141_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas141-pgbtn" data-dir="prev" data-msgkey="VAS_141_PrevPage" aria-label="' + escapeHtml(label('VAS_141_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas141-pgtext" data-msgkey="VAS_141_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas141-pgbtn" data-dir="next" data-msgkey="VAS_141_NextPage" aria-label="' + escapeHtml(label('VAS_141_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -439,7 +460,7 @@
                     '<div class="vas141-scrim" data-list-close></div>' +
                     '<section class="vas141-panel">' +
                         '<header class="vas141-phead"><h2 class="vas141-ptitle"></h2>' +
-                            '<button type="button" class="vas141-close" data-list-close aria-label="' + escapeHtml(label('VAS_141_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas141-close" data-list-close data-msgkey="VAS_141_Close" aria-label="' + escapeHtml(label('VAS_141_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas141-pbody"></div>' +
                         '<footer class="vas141-pfoot"><div class="vas141-pager"></div></footer>' +
                     '</section>' +
@@ -459,19 +480,19 @@
         function openBulk() {
             $bulk.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas141-modal-open');
-            $bulkError.hide().text('');
-            $bulkBody.html('<div class="vas141-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $bulkError.hide().text('').removeAttr('data-msgkey');
+            $bulkBody.html('<div class="vas141-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $bulkSelect.html('');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_141_CustomersBySegmentWidget/GetUnsegmented',
                 type: 'GET', cache: false, data: { offset: 0, limit: 12 },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $bulkBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); return; }
+                    if (data && data.error) { $bulkBody.html('<div class="vas141-state" data-msgkey="VAS_141_UnableToLoad">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); return; }
                     bulkCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     renderBulk(data.customers || [], data.segments || []);
                 },
-                error: function () { $bulkBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); }
+                error: function () { $bulkBody.html('<div class="vas141-state" data-msgkey="VAS_141_UnableToLoad">' + escapeHtml(label('VAS_141_UnableToLoad', 'Unable to load segments.')) + '</div>'); }
             });
         }
         function closeBulk() {
@@ -483,7 +504,7 @@
         function renderBulk(customers, segments) {
             // Segment selector.
             if (!segments.length) {
-                $bulkSelect.html('<option value="0">' + escapeHtml(label('VAS_141_NoTargetLists', 'No target lists are configured.')) + '</option>');
+                $bulkSelect.html('<option value="0" data-msgkey="VAS_141_NoTargetLists">' + escapeHtml(label('VAS_141_NoTargetLists', 'No target lists are configured.')) + '</option>');
             } else {
                 $bulkSelect.html('<option value="0">—</option>' + segments.map(function (s) {
                     return '<option value="' + Number(s.id) + '">' + escapeHtml(s.name) + '</option>';
@@ -491,21 +512,23 @@
             }
             // Customer checklist.
             if (!customers.length) {
-                $bulkBody.html('<div class="vas141-state">' + escapeHtml(label('VAS_141_AllSegmented', 'All active customers are segmented.')) + '</div>');
+                $bulkBody.html('<div class="vas141-state" data-msgkey="VAS_141_AllSegmented">' + escapeHtml(label('VAS_141_AllSegmented', 'All active customers are segmented.')) + '</div>');
                 updateBulkSave();
                 return;
             }
             var rows = customers.map(function (c) {
                 var name = c.customerName || '';
                 var meta = [c.ownerName, formatMoney(c.customerValue, bulkCurrency)].filter(function (p) { return p; }).join(' · ');
+                // Tooltip = the same line with the amount shown in full (2026-11-18).
+                var metaTitle = [c.ownerName, fullMoney(c.customerValue, bulkCurrency) || formatMoney(c.customerValue, bulkCurrency)].filter(function (p) { return p; }).join(' · ');
                 return '<label class="vas141-chk">' +
                     '<input type="checkbox" class="vas141-cbx" value="' + Number(c.customerId) + '" checked>' +
                     '<span class="vas141-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                     '<span class="vas141-chk-main"><span class="vas141-row-title" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                        '<span class="vas141-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span></span>' +
+                        '<span class="vas141-row-meta" title="' + escapeHtml(metaTitle) + '">' + escapeHtml(meta) + '</span></span>' +
                 '</label>';
             }).join('');
-            $bulkBody.html('<div class="vas141-sectitle">' + escapeHtml(label('VAS_141_TopUnsegmented', 'Top unsegmented by value')) + '</div>' + rows);
+            $bulkBody.html('<div class="vas141-sectitle" data-msgkey="VAS_141_TopUnsegmented">' + escapeHtml(label('VAS_141_TopUnsegmented', 'Top unsegmented by value')) + '</div>' + rows);
             updateBulkSave();
         }
         function selectedCustomerIds() {
@@ -520,38 +543,38 @@
         function saveBulk() {
             var segId = Number($bulkSelect.val() || 0);
             var ids = selectedCustomerIds();
-            if (segId <= 0) { $bulkError.text(label('VAS_141_SelectList', 'Select a target list.')).show(); return; }
+            if (segId <= 0) { $bulkError.text(label('VAS_141_SelectList', 'Select a target list.')).attr('data-msgkey', 'VAS_141_SelectList').show(); return; }
             if (!ids.length) { return; }
             $bulkSave.prop('disabled', true);
-            $bulkError.hide().text('');
+            $bulkError.hide().text('').removeAttr('data-msgkey');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_141_CustomersBySegmentWidget/AssignSegment',
                 type: 'POST', data: { C_MasterTargetList_ID: segId, customerIds: ids.join(',') },
                 success: function (response) {
                     var data = parseResponse(response);
-                    if (data && data.error) { $bulkError.text(data.error).show(); $bulkSave.prop('disabled', false); return; }
+                    if (data && data.error) { console.log(data.error); $bulkError.text(label('VAS_141_AssignFailed')).attr('data-msgkey', 'VAS_141_AssignFailed').show(); $bulkSave.prop('disabled', false); return; }
                     closeBulk();
                     loadSegments();  // refresh distribution + header
                 },
-                error: function () { $bulkError.text(label('VAS_141_AssignFailed', 'Could not assign.')).show(); $bulkSave.prop('disabled', false); }
+                error: function () { $bulkError.text(label('VAS_141_AssignFailed', 'Could not assign.')).attr('data-msgkey', 'VAS_141_AssignFailed').show(); $bulkSave.prop('disabled', false); }
             });
         }
         function createBulkDialog() {
             $bulk = $(
-                '<div class="vas141-bulk" role="dialog" aria-modal="true" aria-hidden="true" aria-label="' + escapeHtml(label('VAS_141_BulkTitle', 'Segment customers')) + '">' +
+                '<div class="vas141-bulk" role="dialog" aria-modal="true" aria-hidden="true" data-msgkey="VAS_141_BulkTitle" aria-label="' + escapeHtml(label('VAS_141_BulkTitle', 'Segment customers')) + '">' +
                     '<div class="vas141-scrim" data-bulk-close></div>' +
                     '<section class="vas141-bpanel">' +
-                        '<header class="vas141-phead"><h2 class="vas141-ptitle">' + escapeHtml(label('VAS_141_BulkTitle', 'Segment customers')) + '</h2>' +
-                            '<button type="button" class="vas141-close" data-bulk-close aria-label="' + escapeHtml(label('VAS_141_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                        '<header class="vas141-phead"><h2 class="vas141-ptitle" data-msgkey="VAS_141_BulkTitle">' + escapeHtml(label('VAS_141_BulkTitle', 'Segment customers')) + '</h2>' +
+                            '<button type="button" class="vas141-close" data-bulk-close data-msgkey="VAS_141_Close" aria-label="' + escapeHtml(label('VAS_141_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas141-bbody">' +
-                            '<label class="vas141-flabel">' + escapeHtml(label('VAS_141_AddToSegment', 'Add selected to segment')) + '</label>' +
+                            '<label class="vas141-flabel" data-msgkey="VAS_141_AddToSegment">' + escapeHtml(label('VAS_141_AddToSegment', 'Add selected to segment')) + '</label>' +
                             '<select class="vas141-bselect"></select>' +
                             '<div class="vas141-checklist"></div>' +
                             '<div class="vas141-berror"></div>' +
                         '</div>' +
                         '<footer class="vas141-bfoot">' +
-                            '<button type="button" class="vas141-btn vas141-btn-ghost" data-bulk-close>' + escapeHtml(label('VAS_141_Cancel', 'Cancel')) + '</button>' +
-                            '<button type="button" class="vas141-btn vas141-btn-primary" data-bulk-save>' + icon('target') + escapeHtml(label('VAS_141_AddButton', 'Add to segment')) + '</button>' +
+                            '<button type="button" class="vas141-btn vas141-btn-ghost" data-bulk-close data-msgkey="VAS_141_Cancel">' + escapeHtml(label('VAS_141_Cancel', 'Cancel')) + '</button>' +
+                            '<button type="button" class="vas141-btn vas141-btn-primary" data-bulk-save data-msgkey="VAS_141_AddButton">' + icon('target') + escapeHtml(label('VAS_141_AddButton', 'Add to segment')) + '</button>' +
                         '</footer>' +
                     '</section>' +
                 '</div>'
@@ -575,10 +598,10 @@
                     '<div class="vas141-head">' +
                         '<div class="vas141-head-l">' +
                             '<span class="vas141-iconwell">' + icon('layers') + '</span>' +
-                            '<div class="vas141-head-txt"><div class="vas141-title">' + escapeHtml(label('VAS_141_CustomersBySegment', 'Customers by segment')) + '</div>' +
+                            '<div class="vas141-head-txt"><div class="vas141-title" data-msgkey="VAS_141_CustomersBySegment">' + escapeHtml(label('VAS_141_CustomersBySegment', 'Customers by segment')) + '</div>' +
                                 '<div class="vas141-sub"></div></div>' +
                         '</div>' +
-                        '<button type="button" class="vas141-seglink">' + escapeHtml(label('VAS_141_SegmentLink', 'Segment')) + ' ' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas141-seglink" data-msgkey="VAS_141_SegmentLink">' + escapeHtml(label('VAS_141_SegmentLink', 'Segment')) + ' ' + icon('chev') + '</button>' +
                     '</div>' +
                     '<div class="vas141-body"></div>' +
                 '</div>'

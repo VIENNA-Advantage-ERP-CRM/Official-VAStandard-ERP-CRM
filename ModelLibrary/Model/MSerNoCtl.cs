@@ -72,6 +72,86 @@ namespace VAdvantage.Model
             return name.ToString();
         }
 
+        /// <summary>Most numbers skipped before giving up (Unique Serial No)</summary>
+        public const int UNIQUE_MAX_TRIES = 1000;
+
+        /// <summary>
+        /// Next serial number for an attribute group with "Unique Serial No" ticked (VAS 28-Nov-2026). Like CreateSerNo,
+        /// but the counter row is locked until the transaction ends, so two users never get the same number, and
+        /// numbers already used in the attribute group are skipped. Only called for ticked attribute groups; product,
+        /// business partner and asset numbering keep using CreateSerNo / CreateDefiniteSerNo.
+        /// </summary>
+        /// <param name="AD_Client_ID">tenant of the new serial number</param>
+        /// <param name="M_AttributeSet_ID">attribute group of the new serial number</param>
+        /// <returns>serial number, or null (error saved in the log) when no free number is found</returns>
+        public String CreateUniqueSerNo(int AD_Client_ID, int M_AttributeSet_ID)
+        {
+            Trx trx = Get_Trx();
+            bool ownTrx = trx == null;
+            if (ownTrx)
+                trx = Trx.GetTrx("SerNoCtl" + DateTime.Now.Ticks);
+            string found = null;
+            try
+            {
+                // lock the counter row (held until commit / rollback of this transaction)
+                if (DB.ExecuteQuery("UPDATE M_SerNoCtl SET CurrentNext = CurrentNext WHERE M_SerNoCtl_ID = " + GetM_SerNoCtl_ID(), null, trx) < 0)
+                {
+                    log.Warning("Serial no control not locked: " + GetM_SerNoCtl_ID());
+                    if (ownTrx)
+                        trx.Rollback();
+                    return null;
+                }
+                DataSet ds = DB.ExecuteDataset("SELECT CurrentNext, IncrementNo, Prefix, Suffix FROM M_SerNoCtl WHERE M_SerNoCtl_ID = " + GetM_SerNoCtl_ID(), null, trx);
+                if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
+                {
+                    if (ownTrx)
+                        trx.Rollback();
+                    log.SaveError("VAS_SerNoControlNotFound", Msg.GetMsg(GetCtx(), "VAS_SerNoControlNotFound"));
+                    return null;
+                }
+                DataRow dr = ds.Tables[0].Rows[0];
+                int next = Util.GetValueOfInt(dr["CurrentNext"]);
+                int increment = Util.GetValueOfInt(dr["IncrementNo"]);
+                if (increment <= 0)
+                    increment = 1;
+                string prefix = Util.GetValueOfString(dr["Prefix"]);
+                string suffix = Util.GetValueOfString(dr["Suffix"]);
+
+                for (int i = 0; i < UNIQUE_MAX_TRIES; i++)
+                {
+                    string candidate = prefix + next + suffix;
+                    next += increment;
+                    if (!MSerNoUniqueRule.IsUsed(AD_Client_ID, M_AttributeSet_ID, candidate, trx))
+                    {
+                        found = candidate;
+                        break;
+                    }
+                }
+
+                // keep the counter after the last number looked at, also when nothing was free
+                DB.ExecuteQuery("UPDATE M_SerNoCtl SET CurrentNext = " + next + " WHERE M_SerNoCtl_ID = " + GetM_SerNoCtl_ID(), null, trx);
+                Set_ValueNoCheck("CurrentNext", next);
+                if (ownTrx)
+                    trx.Commit();
+
+                if (found == null)
+                    log.SaveError("VAS_SerNoNoFreeNumber", MSerNoUniqueRule.Format(GetCtx(), "VAS_SerNoNoFreeNumber", GetName(), UNIQUE_MAX_TRIES));
+                return found;
+            }
+            catch (Exception e)
+            {
+                log.Log(Level.SEVERE, "(Unique Serial No)", e);
+                if (ownTrx)
+                    trx.Rollback();
+                return null;
+            }
+            finally
+            {
+                if (ownTrx)
+                    trx.Close();
+            }
+        }
+
         /// <summary>
         /// Organization level numbering needs the column that holds the record's organisation
         /// </summary>

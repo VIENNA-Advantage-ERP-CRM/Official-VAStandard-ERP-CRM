@@ -2,13 +2,13 @@
  * Delivery Orders by Representative Widget (Delivery Order dashboard)
  * Widget number 145.
  * Widget size: 4 columns x 2 rows.
- * Per-representative 100% stacked status-mix bars (In Progress / Draft /
- * Completed / Voided) of outbound customer delivery orders for one selected
- * Month + Year (defaults: current month/year; future months of the current
- * year are disabled). 5 representatives per page, most orders first. A row
+ * Per-representative 100% stacked status-mix bars (Drafted / In Progress /
+ * Completed / Closed / Voided / Reversed) of outbound customer delivery orders
+ * for one selected Month + Year (defaults: current month/year; every month
+ * selectable). 5 representatives per page, most orders first. A row
  * click opens the drill-down modal listing that representative's delivery
- * orders (DO Number | Customer | Date | Status | Value) with per-currency
- * totals in the footer. Read-only. The representative is strictly
+ * orders (DO Number | Customer | Date | Status | Value) with values and one
+ * total in the base currency. Read-only. The representative is strictly
  * M_InOut.SalesRep_ID (resolved to AD_User.Name server-side).
  * Backend - VAS_145_DeliveryOrdersByRepWidget/GetRepresentativeSummary
  *           VAS_145_DeliveryOrdersByRepWidget/GetRepresentativeOrders
@@ -20,6 +20,7 @@
  *  3 | Draft                                            | VAS_145_Draft
  *  4 | Completed                                        | VAS_145_Completed
  *  5 | Voided                                           | VAS_145_Voided
+ *  5a| Closed / Reversed (VAS163 2026-11-30: Sr 75/78)  | VAS_145_Closed / VAS_145_Reversed
  *  6 | Filter by month                                  | VAS_145_FilterByMonth
  *  7 | Filter by year                                   | VAS_145_FilterByYear
  *  8 | Delivery Orders                                  | VAS_145_DeliveryOrders
@@ -32,7 +33,7 @@
  * 15 | View delivery orders for (name appended in code) | VAS_145_ViewOrdersFor
  * 16 | DO Number                                        | VAS_145_DONumber
  * 17 | Customer                                         | VAS_145_Customer
- * 18 | Date                                             | VAS_145_Date
+ * 18 | Movement Date (VAS163 2026-12-04: Sr 80)         | MovementDate (standard element, VIS.Msg.translate)
  * 19 | Status                                           | VAS_145_Status
  * 20 | Value                                            | VAS_145_Value
  * 21 | Retry                                            | VAS_145_Retry
@@ -41,6 +42,7 @@
  * 24 | Couldn't load                                    | VAS_CouldntLoad
  * 25 | Previous page / Next page                        | VAS_PreviousPage / VAS_NextPage
  * 26 | Close                                            | Close
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -102,15 +104,20 @@
            unknown, null) = In Progress. The summary counts arrive already
            bucketed by the matching SQL CASEs; this constant buckets the
            drill-down rows, chips and labels. */
+        /* VAS163 2026-11-30: Sr 75/78 one bucket (legend entry, colour, bar segment) per document status:
+           DR Drafted, IP (and every other open status) In Progress, CO Completed, CL Closed, VO Voided,
+           RE Reversed - CO+CL and VO+RE were grouped before. "count" is the summary field of the bucket. */
         var STATUS_BUCKETS = [
-            { key: 'inProgress', msgKey: 'VAS_145_InProgress', fallback: 'In Progress', seg: 'MPC-dor-seg-inprogress', chip: 'MPC-dor-st-inprogress' },
-            { key: 'draft', msgKey: 'VAS_145_Draft', fallback: 'Draft', seg: 'MPC-dor-seg-draft', chip: 'MPC-dor-st-draft' },
-            { key: 'completed', msgKey: 'VAS_145_Completed', fallback: 'Completed', seg: 'MPC-dor-seg-completed', chip: 'MPC-dor-st-completed' },
-            { key: 'voided', msgKey: 'VAS_145_Voided', fallback: 'Voided', seg: 'MPC-dor-seg-voided', chip: 'MPC-dor-st-voided' }
+            { key: 'draft', codes: ['DR'], count: 'draftCount', msgKey: 'VAS_145_Draft', fallback: 'Draft', seg: 'MPC-dor-seg-draft', chip: 'MPC-dor-st-draft' },
+            { key: 'inProgress', codes: [], count: 'inProgressCount', msgKey: 'VAS_145_InProgress', fallback: 'In Progress', seg: 'MPC-dor-seg-inprogress', chip: 'MPC-dor-st-inprogress' },
+            { key: 'completed', codes: ['CO'], count: 'completedCount', msgKey: 'VAS_145_Completed', fallback: 'Completed', seg: 'MPC-dor-seg-completed', chip: 'MPC-dor-st-completed' },
+            { key: 'closed', codes: ['CL'], count: 'closedCount', msgKey: 'VAS_145_Closed', fallback: 'Closed', seg: 'MPC-dor-seg-closed', chip: 'MPC-dor-st-closed' },
+            { key: 'voided', codes: ['VO'], count: 'voidedCount', msgKey: 'VAS_145_Voided', fallback: 'Voided', seg: 'MPC-dor-seg-voided', chip: 'MPC-dor-st-voided' },
+            { key: 'reversed', codes: ['RE'], count: 'reversedCount', msgKey: 'VAS_145_Reversed', fallback: 'Reversed', seg: 'MPC-dor-seg-reversed', chip: 'MPC-dor-st-reversed' }
         ];
-        var DRAFT_STATUSES = ['DR'];
-        var COMPLETED_STATUSES = ['CO', 'CL'];
-        var VOIDED_STATUSES = ['VO', 'RE'];
+        var IN_PROGRESS_BUCKET = STATUS_BUCKETS[1];
+        // data-msgkey of a summary row (its title / aria-label name every status bucket).
+        var BUCKET_MSG_KEYS = STATUS_BUCKETS.map(function (b) { return b.msgKey; }).join(', ');
 
         var now = new Date();
         var CURRENT_MONTH = now.getMonth() + 1;
@@ -124,6 +131,14 @@
         function label(key, fallback) {
             var text = VIS.Msg.getMsg(key);
             if (!text || text === key || text === '[' + key + ']') { return fallback || key; }
+            return text;
+        }
+
+        // VAS163 2026-12-04: Sr 80 "Movement Date" = translated name of the standard element MovementDate.
+        function movementDateLabel() {
+            var text = '';
+            try { text = VIS.Msg.translate(VIS.Env.getCtx(), 'MovementDate'); } catch (e) { text = ''; }
+            if (!text || text === 'MovementDate' || text === '[MovementDate]') { return 'Movement Date'; }
             return text;
         }
 
@@ -142,29 +157,29 @@
 
         function statusBucket(docStatus) {
             var code = String(docStatus || '').toUpperCase();
-            if (DRAFT_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[1]; }
-            if (COMPLETED_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[2]; }
-            if (VOIDED_STATUSES.indexOf(code) >= 0) { return STATUS_BUCKETS[3]; }
-            return STATUS_BUCKETS[0];
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
+                if (STATUS_BUCKETS[i].codes.indexOf(code) >= 0) { return STATUS_BUCKETS[i]; }
+            }
+            return IN_PROGRESS_BUCKET;
         }
 
-        var INDIAN_NUMBERING_CURRENCIES = ['INR', 'PKR', 'BDT', 'NPR', 'BTN', 'LKR'];
-
-        // VAS163 2026-11-10: browser locale (6-Nov retest2).
-        function currencyLocale(iso) {
-            return window.navigator.language;
+        /* VAS163 2026-11-30: Sr 75 "<count> <status>" for every bucket of a summary row (tooltip / aria text). */
+        function bucketCountParts(item) {
+            var parts = [];
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
+                var b = STATUS_BUCKETS[i];
+                parts.push(formatCount(item[b.count]) + ' ' + label(b.msgKey, b.fallback));
+            }
+            return parts;
         }
 
-        /* "ISO 1,234.56" - the ISO code comes from the document currency (or
-           the session default); never a hardcoded symbol. */
-        function formatValue(value, iso) {
-            var amount = Number(value || 0).toLocaleString(currencyLocale(iso), {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            });
-            return (iso ? iso + ' ' : '') + amount;
+        /* VAS163 2026-11-12: the document currency (currencyIso / currencyPrecision from the
+           server) through the shared helper - no fixed 2 decimals, no "ISO + ' ' + number";
+           the browser culture decides symbol position and separators. */
+        // VAS163 2026-12-02: Sr 110/77 server symbol passed as the fallback sign (browser without a sign for the ISO).
+        function formatValue(value, iso, precision, symbol) {
+            return VAS.formatAmountByBrowser(Number(value || 0), iso || '', precision, { symbol: symbol || '' });
         }
-
         function formatCount(value) {
             return Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
         }
@@ -174,7 +189,8 @@
         }
 
         function periodLabel() {
-            return monthName(state.month) + ' ' + state.year;
+            // VAS163 2026-11-12: month + year composed by the browser culture.
+            return new Date(state.year, state.month - 1, 1).toLocaleDateString(window.navigator.language, { month: 'long', year: 'numeric' });
         }
 
         function formatDate(value) {
@@ -202,17 +218,12 @@
             clampFutureMonths();
         }
 
-        /* Future months are unselectable while the current year is chosen. */
+        /* VAS163 2026-11-30: Sr 79 every month is selectable, as in the other DO widgets (VAS_146 / VAS_154).
+           Months after the current month of the current year were disabled here (in November 2026 December
+           could not be picked), although Delivery Orders can carry a future movement date. The server already
+           accepts month 12. Kept as a function so the existing callers stay unchanged. */
         function clampFutureMonths() {
-            var isCurrentYear = state.year === CURRENT_YEAR;
-            $monthSelect.find('option').each(function () {
-                var m = Number($(this).val());
-                $(this).prop('disabled', isCurrentYear && m > CURRENT_MONTH);
-            });
-            if (isCurrentYear && state.month > CURRENT_MONTH) {
-                state.month = CURRENT_MONTH;
-                $monthSelect.val(String(state.month));
-            }
+            $monthSelect.find('option').prop('disabled', false);
         }
 
         /* ---- Summary (status-mix rows) ---- */
@@ -257,7 +268,7 @@
                     '</div>';
             }
             $body.html(html);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -265,12 +276,12 @@
             state.items = [];
             $body.html(
                 '<div class="MPC-dor-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $body.find('.MPC-dor-retry').on('click.' + eventNamespace, loadSummary);
-            $footHelper.text('');
+            $footHelper.text('').removeAttr('data-msgkey');
             $pager.addClass('MPC-dor-hidden');
         }
 
@@ -282,21 +293,17 @@
         function rowAriaLabel(item) {
             /* e.g. "View delivery orders for Diana Morris - 4 In Progress, 2
                Draft, 9 Completed, 1 Voided, 16 total". */
-            var counts = [item.inProgressCount, item.draftCount, item.completedCount, item.voidedCount];
-            var parts = [];
-            for (var i = 0; i < STATUS_BUCKETS.length; i++) {
-                parts.push(counts[i] + ' ' + label(STATUS_BUCKETS[i].msgKey, STATUS_BUCKETS[i].fallback));
-            }
+            var parts = bucketCountParts(item); // VAS163 2026-11-30: Sr 75 all six statuses
             return label('VAS_145_ViewOrdersFor', 'View delivery orders for') + ' ' + item.representativeName +
-                ' - ' + parts.join(', ') + ', ' + item.totalCount + ' ' + label('VAS_145_Total', 'total');
+                ' - ' + parts.join(', ') + ', ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Total', 'total'); // VAS163 2026-11-12: locale counts
         }
 
         function renderSummary() {
             var total = state.items.length;
 
             if (!total) {
-                $body.html('<div class="MPC-dor-state">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
-                $footHelper.text('');
+                $body.html('<div class="MPC-dor-state" data-msgkey="VAS_145_NoOrdersInPeriod">' + escapeHtml(label('VAS_145_NoOrdersInPeriod', 'No delivery orders in') + ' ' + periodLabel()) + '</div>');
+                $footHelper.text('').removeAttr('data-msgkey');
                 $pager.addClass('MPC-dor-hidden');
                 return;
             }
@@ -311,30 +318,26 @@
             var html = '';
             for (var index = start; index < end; index++) {
                 var item = state.items[index];
-                var counts = [item.inProgressCount, item.draftCount, item.completedCount, item.voidedCount];
-                var tooltipParts = [];
+                var tooltipParts = bucketCountParts(item); // VAS163 2026-11-30: Sr 75 all six statuses
+                var segments = '';
                 for (var b = 0; b < STATUS_BUCKETS.length; b++) {
-                    tooltipParts.push(counts[b] + ' ' + label(STATUS_BUCKETS[b].msgKey, STATUS_BUCKETS[b].fallback));
+                    segments += segHtml(STATUS_BUCKETS[b], Number(item[STATUS_BUCKETS[b].count] || 0), item.totalCount);
                 }
                 html +=
                     '<button type="button" class="MPC-dor-row MPC-dor-mix-row" data-index="' + index + '"' +
-                        ' title="' + escapeHtml(tooltipParts.join(', ') + ', ' + item.totalCount + ' ' + label('VAS_145_Total', 'total')) + '"' +
+                        ' data-msgkey="' + escapeHtml(BUCKET_MSG_KEYS + ', VAS_145_Total, VAS_145_ViewOrdersFor') + '"' +
+                        ' title="' + escapeHtml(tooltipParts.join(', ') + ', ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Total', 'total')) + '"' +
                         ' aria-label="' + escapeHtml(rowAriaLabel(item)) + '">' +
                         '<span class="MPC-dor-mix-label" title="' + escapeHtml(item.representativeName) + '">' + escapeHtml(item.representativeName) + '</span>' +
-                        '<span class="MPC-dor-mix-track">' +
-                            segHtml(STATUS_BUCKETS[0], item.inProgressCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[1], item.draftCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[2], item.completedCount, item.totalCount) +
-                            segHtml(STATUS_BUCKETS[3], item.voidedCount, item.totalCount) +
-                        '</span>' +
+                        '<span class="MPC-dor-mix-track">' + segments + '</span>' +
                         '<span class="MPC-dor-mix-total">' + escapeHtml(formatCount(item.totalCount)) + '</span>' +
                     '</button>';
             }
             $body.html(html);
 
-            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + (start + 1) + '–' + end + ' ' + label('VAS_Of', 'of') + ' ' + total);
+            $footHelper.text(label('VAS_Showing', 'Showing') + ' ' + formatCount(start + 1) + '–' + formatCount(end) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(total)).attr('data-msgkey', 'VAS_Showing, VAS_Of'); // VAS163 2026-11-12: locale counts
             $pager.removeClass('MPC-dor-hidden');
-            $pageText.text((state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + pageCount);
+            $pageText.text(formatCount(state.page + 1) + ' ' + label('VAS_Of', 'of') + ' ' + formatCount(pageCount)).attr('data-msgkey', 'VAS_Of');
             $prevButton.prop('disabled', state.page === 0);
             $nextButton.prop('disabled', state.page >= pageCount - 1);
         }
@@ -357,11 +360,12 @@
                         '</div>' +
                         '<div class="MPC-dor-m-body">' +
                             '<div class="MPC-dor-do-row MPC-dor-do-head">' +
-                                '<div>' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Date', 'Date')) + '</div>' +
-                                '<div>' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
-                                '<div class="MPC-dor-ta-r">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
+                                '<div data-msgkey="VAS_145_DONumber">' + escapeHtml(label('VAS_145_DONumber', 'DO Number')) + '</div>' +
+                                '<div data-msgkey="VAS_145_Customer">' + escapeHtml(label('VAS_145_Customer', 'Customer')) + '</div>' +
+                                // VAS163 2026-12-04: Sr 80 column caption "Movement Date" from the standard element MovementDate (was VAS_145_Date "Date").
+                                '<div data-msgkey="MovementDate">' + escapeHtml(movementDateLabel()) + '</div>' +
+                                '<div data-msgkey="VAS_145_Status">' + escapeHtml(label('VAS_145_Status', 'Status')) + '</div>' +
+                                '<div class="MPC-dor-ta-r" data-msgkey="VAS_145_Value">' + escapeHtml(label('VAS_145_Value', 'Value')) + '</div>' +
                             '</div>' +
                             '<div class="MPC-dor-m-rows"></div>' +
                         '</div>' +
@@ -377,7 +381,7 @@
 
             // Own key, like VAS_144 / VAS_146: the framework "Close" text reads "Close Window".
             var closeText = label('VAS_145_Close', 'Close');
-            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText });
+            $modal.find('.MPC-dor-m-close').attr({ 'aria-label': closeText, title: closeText, 'data-msgkey': 'VAS_145_Close' });
             $('body').append($modal);
 
             $modal.on('click' + modalEventNamespace, '.MPC-dor-m-close', closeModal);
@@ -394,8 +398,8 @@
             createModal();
             lastFocusedRow = index;
 
-            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || ''));
-            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders'));
+            $modalTitle.text(label('VAS_145_DeliveryOrders', 'Delivery Orders') + ' · ' + (item.representativeName || '')).attr('data-msgkey', 'VAS_145_DeliveryOrders');
+            $modalSubtitle.text(periodLabel() + ' · ' + formatCount(item.totalCount) + ' ' + label('VAS_145_Orders', 'orders')).attr('data-msgkey', 'VAS_145_Orders');
             $modalFooter.text('');
 
             $modal.addClass('MPC-dor-open').attr('aria-hidden', 'false');
@@ -429,7 +433,7 @@
                         showModalError(item);
                         return;
                     }
-                    renderModalRows(item, result.items || []);
+                    renderModalRows(item, result.items || [], result.currency || {}, result.totalValue); // VAS163 2026-12-02: Sr 77
                 },
                 error: function (xhr, status) {
                     if (status !== 'abort') { showModalError(item); }
@@ -440,8 +444,8 @@
         function showModalError(item) {
             $modalRows.html(
                 '<div class="MPC-dor-m-state">' +
-                    '<span>' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
-                    '<button type="button" class="MPC-dor-retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
+                    '<span data-msgkey="VAS_CouldntLoad">' + escapeHtml(label('VAS_CouldntLoad', "Couldn't load")) + '</span>' +
+                    '<button type="button" class="MPC-dor-retry" data-msgkey="VAS_145_Retry">' + escapeHtml(label('VAS_145_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
             $modalRows.find('.MPC-dor-retry').on('click' + modalEventNamespace, function () {
@@ -450,14 +454,14 @@
             $modalFooter.text('');
         }
 
-        function renderModalRows(item, orders) {
+        function renderModalRows(item, orders, currency, totalBase) {
             modalItem = item;
             modalOrders = orders || [];
             modalPage = 0;
 
             if (!modalOrders.length) {
                 modalSummaryText = '';
-                $modalRows.html('<div class="MPC-dor-m-state">' +
+                $modalRows.html('<div class="MPC-dor-m-state" data-msgkey="VAS_145_NoOrdersForRep, VAS_145_NoOrdersForRepIn">' +
                     escapeHtml(label('VAS_145_NoOrdersForRep', 'No delivery orders found for') + ' ' + item.representativeName +
                         ' ' + label('VAS_145_NoOrdersForRepIn', 'in') + ' ' + periodLabel()) +
                     '</div>');
@@ -465,26 +469,14 @@
                 return;
             }
 
-            /* Never sum unlike currencies: totals are accumulated per ISO code
-               and rendered one total per currency in the footer. */
-            var totalsByIso = {};
-            var isoOrder = [];
-            for (var i = 0; i < modalOrders.length; i++) {
-                var iso = modalOrders[i].currencyIso || '';
-                if (totalsByIso[iso] == null) { totalsByIso[iso] = 0; isoOrder.push(iso); }
-                totalsByIso[iso] += Number(modalOrders[i].value || 0);
-            }
-
-            var totalTexts = [];
-            for (var t = 0; t < isoOrder.length; t++) {
-                totalTexts.push(formatValue(totalsByIso[isoOrder[t]], isoOrder[t]));
-            }
-            var totalsLabel = isoOrder.length > 1
-                ? label('VAS_145_TotalValues', 'Total values')
-                : label('VAS_145_TotalValue', 'Total value');
+            /* VAS163 2026-12-02: Sr 77 the footer shows ONE total in the base currency (the payload "currency"):
+               the server sums the per-DO values converted to the base currency (rows are in their SO currency,
+               Sr 110, so they are never added up here). */
+            currency = currency || {};
+            var totalValue = Number(totalBase || 0);
             modalSummaryText =
                 formatCount(modalOrders.length) + ' ' + label('VAS_145_DeliveryOrdersLower', 'delivery orders') +
-                ' · ' + totalsLabel + ' ' + totalTexts.join('; ');
+                ' · ' + label('VAS_145_TotalValue', 'Total value') + ' ' + formatValue(totalValue, currency.iso || '', currency.precision, currency.symbol);
 
             renderModalPage();
         }
@@ -507,9 +499,10 @@
                     '<div class="MPC-dor-do-row">' +
                         '<div class="MPC-dor-do-id" title="' + escapeHtml(order.deliveryOrderNumber) + '"><a href="javascript:void(0)" class="MPC-dor-do-link" data-id="' + Number(order.deliveryOrderId || 0) + '">' + escapeHtml(order.deliveryOrderNumber) + '</a></div>' +
                         '<div class="MPC-dor-do-cell" title="' + escapeHtml(order.customerName) + '">' + escapeHtml(order.customerName) + '</div>' +
-                        '<div class="MPC-dor-do-cell">' + escapeHtml(formatDate(order.documentDate)) + '</div>' +
-                        '<div><span class="MPC-dor-do-status ' + bucket.chip + '"><span class="MPC-dor-dot"></span>' + escapeHtml(label(bucket.msgKey, bucket.fallback)) + '</span></div>' +
-                        '<div class="MPC-dor-do-amount" title="' + escapeHtml(formatValue(order.value, order.currencyIso)) + '">' + escapeHtml(formatValue(order.value, order.currencyIso)) + '</div>' +
+                        '<div class="MPC-dor-do-cell" title="' + escapeHtml(formatDate(order.documentDate)) + '">' + escapeHtml(formatDate(order.documentDate)) + '</div>' +
+                        '<div><span class="MPC-dor-do-status ' + bucket.chip + '" data-msgkey="' + escapeHtml(bucket.msgKey) + '"><span class="MPC-dor-dot"></span>' + escapeHtml(label(bucket.msgKey, bucket.fallback)) + '</span></div>' +
+                        // VAS163 2026-12-02: Sr 110 value in the DO's sales order (price list) currency.
+                        '<div class="MPC-dor-do-amount" title="' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision, order.currencySymbol)) + '">' + escapeHtml(formatValue(order.value, order.currencyIso, order.currencyPrecision, order.currencySymbol)) + '</div>' +
                     '</div>';
             }
             $modalRows.html(html);
@@ -520,19 +513,22 @@
         function renderModalFooter(pageCount) {
             var pagerHtml = '';
             if (pageCount > 1) {
+                // VAS163 2026-11-30: Sr 76 bigger pager (CSS) with hover text on the buttons.
+                var prevText = escapeHtml(label('VAS_PreviousPage', 'Previous page'));
+                var nextText = escapeHtml(label('VAS_NextPage', 'Next page'));
                 pagerHtml =
                     '<span class="MPC-dor-m-pager">' +
-                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-prev">' +
+                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-prev" data-msgkey="VAS_PreviousPage" title="' + prevText + '" aria-label="' + prevText + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>' +
                         '</button>' +
-                        '<span class="MPC-dor-m-pgtext">' + (modalPage + 1) + ' / ' + pageCount + '</span>' +
-                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-next">' +
+                        '<span class="MPC-dor-m-pgtext">' + formatCount(modalPage + 1) + ' / ' + formatCount(pageCount) + '</span>' +
+                        '<button type="button" class="MPC-dor-pgbtn MPC-dor-m-next" data-msgkey="VAS_NextPage" title="' + nextText + '" aria-label="' + nextText + '">' +
                             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>' +
                         '</button>' +
                     '</span>';
             }
             $modalFooter.html(
-                '<span class="MPC-dor-m-foot-text">' + escapeHtml(modalSummaryText) + '</span>' +
+                '<span class="MPC-dor-m-foot-text" data-msgkey="VAS_145_DeliveryOrdersLower, VAS_145_TotalValue">' + escapeHtml(modalSummaryText) + '</span>' +
                 pagerHtml
             );
             $modalFooter.find('.MPC-dor-m-prev')
@@ -561,7 +557,14 @@
 
         function legendItemHtml(bucket) {
             var text = label(bucket.msgKey, bucket.fallback);
-            return '<span class="MPC-dor-legend-item" title="' + escapeHtml(text) + '"><span class="MPC-dor-sw ' + bucket.seg + '"></span>' + escapeHtml(text) + '</span>';
+            return '<span class="MPC-dor-legend-item" data-msgkey="' + escapeHtml(bucket.msgKey) + '" title="' + escapeHtml(text) + '"><span class="MPC-dor-sw ' + bucket.seg + '"></span>' + escapeHtml(text) + '</span>';
+        }
+
+        /* VAS163 2026-11-30: Sr 75 a legend entry for every status bucket. */
+        function legendHtml() {
+            var html = '';
+            for (var i = 0; i < STATUS_BUCKETS.length; i++) { html += legendItemHtml(STATUS_BUCKETS[i]); }
+            return html;
         }
 
         /* Navigate to the Delivery Order record WITHOUT spawning a second window
@@ -616,26 +619,21 @@
                             '</span>' +
                             '<span class="MPC-dor-titles">' +
                                 /* Full title on hover when it is truncated. */
-                                '<span class="MPC-dor-title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
+                                '<span class="MPC-dor-title" data-msgkey="VAS_145_Title" title="' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '">' + escapeHtml(label('VAS_145_Title', 'Delivery Orders by Representative')) + '</span>' +
                             '</span>' +
                             /* Month / Year filters on the header row, right after
                                the title (5-Nov sheet row 15 - supersedes the 30-Oct
                                own-row layout); the title truncates first. */
                             '<div class="MPC-dor-filters">' +
-                                '<select class="MPC-dor-select MPC-dor-month" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
-                                '<select class="MPC-dor-select MPC-dor-year" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-month" data-msgkey="VAS_145_FilterByMonth" aria-label="' + escapeHtml(label('VAS_145_FilterByMonth', 'Filter by month')) + '"></select>' +
+                                '<select class="MPC-dor-select MPC-dor-year" data-msgkey="VAS_145_FilterByYear" aria-label="' + escapeHtml(label('VAS_145_FilterByYear', 'Filter by year')) + '"></select>' +
                             '</div>' +
                         '</div>' +
                     '</div>' +
                     /* Status legend on its own full-width row so all four
                        statuses and their colors are always visible (never
                        clipped by the title column). */
-                    '<div class="MPC-dor-legend">' +
-                        legendItemHtml(STATUS_BUCKETS[0]) +
-                        legendItemHtml(STATUS_BUCKETS[1]) +
-                        legendItemHtml(STATUS_BUCKETS[2]) +
-                        legendItemHtml(STATUS_BUCKETS[3]) +
-                    '</div>' +
+                    '<div class="MPC-dor-legend">' + legendHtml() + '</div>' +
                     '<div class="MPC-dor-body"></div>' +
                     '<div class="MPC-dor-foot">' +
                         '<span class="MPC-dor-helper"></span>' +
@@ -659,8 +657,8 @@
             $footHelper = $card.find('.MPC-dor-helper');
             $pager = $card.find('.MPC-dor-pager');
             $pageText = $card.find('.MPC-dor-pgtext');
-            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel });
-            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel });
+            $prevButton = $card.find('.MPC-dor-prev').attr({ 'aria-label': previousLabel, title: previousLabel, 'data-msgkey': 'VAS_PreviousPage' });
+            $nextButton = $card.find('.MPC-dor-next').attr({ 'aria-label': nextLabel, title: nextLabel, 'data-msgkey': 'VAS_NextPage' });
 
             modalEventNamespace += '-' + ($self.AD_UserHomeWidgetID || $self.windowNo || 'widget');
 
@@ -741,3 +739,78 @@
     };
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

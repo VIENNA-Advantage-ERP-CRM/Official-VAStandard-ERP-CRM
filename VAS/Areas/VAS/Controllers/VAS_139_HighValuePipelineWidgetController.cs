@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -62,6 +63,19 @@ namespace VAS.Controllers
     ///                          and the account id is an int the action signature already
     ///                          model-bound and validated as > 0, so none of them can
     ///                          carry SQL text.
+    ///   VAI052      2026-11-19 ORA-12704 on Oracle in GetOpportunities (the row modal showed
+    ///                          "Unable to load pipeline"): COALESCE(owner.Name, '') mixed the
+    ///                          NVARCHAR2 AD_User.Name with a plain VARCHAR2 '' literal. The
+    ///                          empty-string fallback is now N'' (QueryRules N'' rule).
+    ///   VAI052      2026-12-10 Ranked accounts are business-partner-backed only (lead-only
+    ///                          opportunities are no longer counted), same as the Customer
+    ///                          details pipeline (VAS_126) and the VAS_125 tile.
+    ///   VAI052      2026-12-10 Open rule follows the Account tab panel: terminal stages (16 Won,
+    ///                          17 Lost/Archived, legacy CO/VO/CL/RE) are excluded and
+    ///                          opportunities already linked to an order are no longer dropped.
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_139_HighValuePipelineWidgetController : Controller
     {
@@ -106,7 +120,7 @@ namespace VAS.Controllers
         /// VAS_125 KPI, so this list reconciles with that tile.
         /// </summary>
         private const string OpenStagePredicate =
-            "(o.VAS_OppStage IN ('10','11','12','13','15') OR o.VAS_OppStage IS NULL)";
+            "(o.VAS_OppStage NOT IN ('16','17','CO','VO','CL','RE') OR o.VAS_OppStage IS NULL)";
 
         /// <summary>
         /// The account an opportunity belongs to. VAS_Opportunity carries it on
@@ -180,14 +194,12 @@ namespace VAS.Controllers
                            " + ConvertedAmtExpr(conversionTypeSql) + @" AS Converted_Amt
                     FROM VAS_Opportunity o
                     INNER JOIN schema_currency sc ON (sc.AD_Client_ID=o.AD_Client_ID)
-                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y')
+                    LEFT OUTER JOIN C_BPartner bp ON (bp.C_BPartner_ID=" + CustomerIdExpr + @" AND bp.AD_Client_ID=o.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN C_Lead ld ON (ld.C_Lead_ID=o.C_Lead_ID AND ld.AD_Client_ID=o.AD_Client_ID AND ld.IsActive = 'Y')
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = " + clientIdSql + @"
                       AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL
-                      AND (bp.C_BPartner_ID IS NOT NULL OR ld.C_Lead_ID IS NOT NULL)";
+                      AND bp.C_BPartner_ID IS NOT NULL";
                 openOppSql = MRole.GetDefault(ctx).AddAccessSQL(openOppSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 string sql = @"
@@ -358,7 +370,7 @@ namespace VAS.Controllers
                     SELECT o.VAS_Opportunity_ID AS Opp_Id,
                            o.Value AS Search_Key,
                            o.Name AS Opp_Name,
-                           COALESCE(owner.Name, '') AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            o.VAS_OppStage AS Status_Code,
                            ROUND(" + ConvertedAmtExpr(conversionTypeSql) + @", sc.Std_Precision) AS Value_Conv,
                            o.VAS_DecisionDate AS Close_Date,
@@ -371,9 +383,7 @@ namespace VAS.Controllers
                     WHERE o.IsActive = 'Y'
                       AND o.AD_Client_ID = " + clientIdSql + @"
                       AND " + accountFilter + @"
-                      AND " + OpenStagePredicate + @"
-                      AND o.Ref_Order_ID IS NULL
-                      AND o.C_Order_ID IS NULL";
+                      AND " + OpenStagePredicate + @"";
                 oppRowsSql = MRole.GetDefault(ctx).AddAccessSQL(oppRowsSql, "o", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
 
                 string sql = @"

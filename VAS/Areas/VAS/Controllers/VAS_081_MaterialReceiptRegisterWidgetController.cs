@@ -5,10 +5,12 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Classes;
 using VAdvantage.DataBase;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -28,7 +30,10 @@ namespace VIS.Controllers
     ///   &lt;EmpCode&gt;   2026-06-18 Created
     ///   VAI163      2026-10-29 Receipt lines also carry the instance's Lot / Serial No. (and its
     ///               description when it has no attribute rows) for the modal's Attribute column
+    ///   VAS163      2026-12-07 Performance: read-only session, so the register no longer queues behind the user's other requests
+    ///   VAS163      2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
     /// </summary>
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_081_MaterialReceiptRegisterWidgetController : Controller
     {
         /// <summary>
@@ -86,7 +91,7 @@ namespace VIS.Controllers
                        BPartner.Name AS BPartner_Name,
                        COALESCE(Project.Name, " + NLiteral("-") + @") AS Project_Name,
                        Warehouse.Name AS Warehouse_Name,
-                       SalesRep.Name AS SalesRep_Name,
+                       " + VAS_UserNameSql.FullName("SalesRep") + @" AS SalesRep_Name,
                        InOut.MovementDate,
                        ConfirmationData.Put_Away_On,
                        InOutLine.M_InOutLine_ID,

@@ -11,6 +11,12 @@
  * of "Close". Prefixed to match every other shared label in this file (VAS_Close/VAS_Back/
  * VAS_Showing/VAS_Of).
  *
+ * VAS163 2026-12-10: the chart now always shows the range in the From / To pickers, as VAS_277
+ * does. The pickers snap onto months with PO data after the first load (e.g. Jan -> Mar 2026), but
+ * the chart stayed on the range it had loaded (Jan-Dec), so bars, pickers and the subtitle ("12
+ * months") disagreed; a snapped range is now reloaded. Bar labels carry the base currency and its
+ * precision through VIS.Util.BrowserCultureFormatter ("₹15.94K"), as VAS_277.
+ *
  * Summary Message Table
  *  #  | Current Text                           | Message Key
  * ----+----------------------------------------+-----------------------------------
@@ -95,7 +101,7 @@
         return data || {};
     }
 
-    var MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // VAS163 2026-11-12: unused English month-name array removed (month labels go through Intl).
 
     // 12-entry calendar month pastel color palette (indexed by month - 1)
     var MONTH_TINTS = [
@@ -137,7 +143,7 @@
         var fromIdx = toIdx - 11; // 12 months rolling window
 
         var trendSeries = [];
-        var currencyInfo = { symbol: '', iso: '', precision: 2 }; // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        var currencyInfo = { symbol: '', iso: '', precision: null }; // VAS163 2026-11-12: filled from the server (base currency); no fixed precision.
         // Months that actually hold PO data, as [{ y, m }] from the server.
         // Null until the first load: the pickers then fall back to the calendar range.
         var availableMonths = null;
@@ -168,11 +174,19 @@
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
-        function formatCompactMoney(val, curSym) {
-            var sym = curSym || currencyInfo.symbol || currencyInfo.iso || '';
-            var v = Number(val || 0);
-            var prec = (typeof currencyInfo.precision === 'number') ? currencyInfo.precision : undefined;
-            return sym + ' ' + (v < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(v), currencyInfo.iso || '', prec);
+        // VAS163 2026-11-12: VAS.formatAmountByBrowser (compact) with the server ISO + precision; the browser
+        // culture places the symbol. curIso / curPrec: a document currency (PO lines); omitted -> base currency.
+        function formatCompactMoney(val, curSym, curIso, curPrec) {
+            var useBase = (curIso === undefined);
+            var iso = useBase ? (currencyInfo.iso || '') : (curIso || '');
+            var prec = useBase ? currencyInfo.precision : curPrec;
+            prec = (typeof prec === 'number') ? prec : undefined;
+            return VAS.formatAmountByBrowser(Number(val || 0), iso, prec, { compact: true, symbol: curSym || currencyInfo.symbol || '' });
+        }
+
+        // VAS163 2026-11-12: full amount (rates) in the given currency with its server precision.
+        function formatFullMoney(val, curSym, curIso, curPrec) {
+            return VAS.formatAmountByBrowser(Number(val || 0), curIso || '', (typeof curPrec === 'number') ? curPrec : undefined, { symbol: curSym || '' });
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -183,11 +197,7 @@
                 .toLocaleDateString(window.navigator.language, { day: '2-digit', month: 'short', year: 'numeric' });
         }
 
-        // VAS163 2026-11-10: browser locale (6-Nov retest2).
-        function formatRate(val) {
-            var p = (typeof currencyInfo.precision === 'number') ? currencyInfo.precision : 2;
-            return Number(val || 0).toLocaleString(window.navigator.language, { minimumFractionDigits: p, maximumFractionDigits: p });
-        }
+        // VAS163 2026-11-12: formatRate (base-currency precision, default 2) replaced by formatFullMoney.
 
         function formatNumber(val) {
             var n = Number(val || 0);
@@ -201,8 +211,10 @@
 
         function showToast(msg) {
             if (!$toast) {
+                // VAS163 2026-12-10: inside the widget, over the From / To filter (top right), as VAS_277 -
+                // it was a page-wide toast at the bottom of the screen, away from the filter it explains.
                 $toast = $('<div class="vas-mpt-toast"></div>');
-                $('body').append($toast);
+                ($card || $root).append($toast);
             }
             $toast.text(msg).addClass('vas-mpt-toast-show');
             clearTimeout($toast._timer);
@@ -231,35 +243,58 @@
             return values;
         }
 
-        /* Re-fill both pickers from the months that hold PO data and keep the
-           current window sensible: a selection that fell on an empty month moves
-           to the nearest month that has one. */
+        /* Re-fill both pickers from the months that hold PO data and snap the range onto them, as
+           VAS_277 does: "to" down to the latest data month <= to, "from" up to the earliest data month
+           in [from, to] (or, when none, in the last 12 months up to "to").
+           VAS163 2026-12-10: returns true when the range moved - the chart was loaded for the old
+           range, so the caller reloads it (it used to keep showing e.g. Jan-Dec while the pickers and
+           subtitle said Mar-Dec). */
         function refreshFilterOptions() {
-            var fromValues = populateSelectOptions($fromSel, fromIdx);
-            var toValues = populateSelectOptions($toSel, toIdx);
-
-            if (fromValues.length > 0 && fromValues.indexOf(fromIdx) < 0) {
-                fromIdx = nearestValue(fromValues, fromIdx);
-                $fromSel.val(String(fromIdx));
+            var oldFrom = fromIdx, oldTo = toIdx;
+            var list = populateSelectOptions($fromSel, fromIdx);
+            if (list.length > 0) {
+                var to = null, from = null, i;
+                for (i = list.length - 1; i >= 0; i--) { if (list[i] <= toIdx) { to = list[i]; break; } }
+                if (to === null) { to = list[0]; }
+                for (i = 0; i < list.length; i++) { if (list[i] >= fromIdx && list[i] <= to) { from = list[i]; break; } }
+                if (from === null) {
+                    for (i = 0; i < list.length; i++) { if (list[i] >= to - 11 && list[i] <= to) { from = list[i]; break; } }
+                }
+                toIdx = to;
+                fromIdx = (from === null) ? to : from;
             }
-            if (toValues.length > 0 && toValues.indexOf(toIdx) < 0) {
-                toIdx = nearestValue(toValues, toIdx);
-                $toSel.val(String(toIdx));
-            }
-            if (fromIdx > toIdx) {
-                fromIdx = toIdx;
-                $fromSel.val(String(fromIdx));
-            }
+            populateSelectOptions($fromSel, fromIdx);
+            populateSelectOptions($toSel, toIdx);
+            return fromIdx !== oldFrom || toIdx !== oldTo;
         }
 
-        function nearestValue(values, target) {
-            var best = values[0];
-            for (var i = 1; i < values.length; i++) {
-                if (Math.abs(values[i] - target) < Math.abs(best - target)) {
-                    best = values[i];
-                }
+        /* VAS163 2026-12-10: bar label = compact amount WITH the base currency, as VAS_277
+           (e.g. "₹36.82K"): the common VIS.Util.BrowserCultureFormatter gives the unit and digits in the
+           browser culture, the browser culture places the currency sign; ISO code, symbol and precision
+           come from the server. Was a currency-less 1-decimal "15.9K". */
+        function formatBarAmount(value) {
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var sign = n < 0 ? '-' : '';
+            var isoCode = String(currencyInfo.iso || '').trim();
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, isoCode, currencyInfo.precision);
+            if (isoCode) {
+                try {
+                    var parts = new Intl.NumberFormat(window.navigator.language, { style: 'currency', currency: isoCode }).formatToParts(1);
+                    var ci = -1, ni = -1;
+                    parts.forEach(function (p, idx) {
+                        if (p.type === 'currency' && ci < 0) { ci = idx; }
+                        if (p.type === 'integer' && ni < 0) { ni = idx; }
+                    });
+                    if (ci >= 0 && ni >= 0) {
+                        var sym = parts[ci].value;
+                        if (ci < ni) {
+                            return sign + sym + (parts[ci + 1] && parts[ci + 1].type === 'literal' ? parts[ci + 1].value : '') + compact;
+                        }
+                        return sign + compact + (parts[ci - 1] && parts[ci - 1].type === 'literal' ? parts[ci - 1].value : '') + sym;
+                    }
+                } catch (e) { /* fall back to the server symbol in front */ }
             }
-            return best;
+            return sign + (String(currencyInfo.symbol || '').trim() || isoCode) + compact;
         }
 
         function buildWidget() {
@@ -312,6 +347,7 @@
         }
 
         function handleFilterChange(changedSource) {
+            reloadedForSnap = false;
             fromIdx = parseInt($fromSel.val(), 10);
             toIdx = parseInt($toSel.val(), 10);
             var clamped = false;
@@ -348,7 +384,14 @@
             loadTrendData();
         }
 
+        // VAS163 2026-12-10: at most one automatic reload per user action, so a range that cannot
+        // settle never loops.
+        var reloadedForSnap = false;
+
+        var pendingLoads = 0; // VAS163 2026-12-10: the busy overlay stays up through an automatic reload
+
         function loadTrendData() {
+            pendingLoads++;
             showBusy(true);
 
             var fromYM = idxToYearMonth(fromIdx);
@@ -379,7 +422,13 @@
                         // calendar range when absent).
                         if (data.availableMonths && data.availableMonths.length > 0) {
                             availableMonths = data.availableMonths;
-                            refreshFilterOptions();
+                            // VAS163 2026-12-10: the snapped range differs from the one just loaded ->
+                            // load it, so the bars match the pickers and the subtitle.
+                            if (refreshFilterOptions() && !reloadedForSnap) {
+                                reloadedForSnap = true;
+                                loadTrendData();
+                                return;
+                            }
                         }
                     } else {
                         trendSeries = [];
@@ -391,7 +440,8 @@
                     renderChart();
                 },
                 complete: function () {
-                    showBusy(false);
+                    pendingLoads = Math.max(0, pendingLoads - 1);
+                    if (pendingLoads === 0) { showBusy(false); }
                 }
             });
         }
@@ -402,7 +452,7 @@
             var curSym = currencyInfo.symbol || currencyInfo.iso || ''; // VAS163 2026-11-10: browser locale (6-Nov retest2).
             var fromLabel = idxToLabel(fromIdx);
             var toLabel = idxToLabel(toIdx);
-            var monthCount = trendSeries.length || 1;
+            var monthCount = toIdx - fromIdx + 1; // VAS163 2026-12-10: the selected range (the series now always matches it)
 
             var subTxt = fromLabel + ' – ' + toLabel + ' · ' + monthCount + ' ' + lbl("VAS_208_Months", "months") + ' · ' + lbl("VAS_208_POValueIn", "PO value in") + ' ' + curSym;
             $subLabel.text(subTxt);
@@ -434,8 +484,10 @@
                 if (item.value > 0 && heightPct < 4) { heightPct = 4; } // minimum legible height
 
                 // VAS163 2026-11-10: browser locale (6-Nov retest2). Bar value and month labels built client-side.
-                var valDisplay = item.value >= 1e3 ? VIS.Util.formatCompactAmount(item.value, currencyInfo.iso || '', 1) :
-                                 item.value > 0 ? Math.round(item.value).toLocaleString(window.navigator.language) : '0';
+                // VAS163 2026-11-12: bar label = culture compact magnitude for every value (currency is named in the
+                // subtitle); was a fixed 1e3 threshold + whole-unit rounding.
+                // VAS163 2026-12-10: with the currency and its precision, as VAS_277 ("₹36.82K").
+                var valDisplay = formatBarAmount(item.value > 0 ? item.value : 0);
                 var itemLabel = ymLabel(item.year, item.month);
                 var itemShort = ymShort(item.year, item.month);
 
@@ -513,7 +565,8 @@
             $modal.find('.vas-mpt-modal-title').text(cfg.title || '');
             $modal.find('.vas-mpt-modal-msub').text(cfg.subtitle || '');
             $modal.find('.vas-mpt-modal-body').html(cfg.body || '');
-            $modal.find('.vas-mpt-modal-foot').html(cfg.foot || '<span class="vas-mpt-foot-note"></span><button type="button" class="vas-mpt-btn vas-mpt-close-action">' + escapeHtml(lbl("VAS_Close", "Close")) + '</button>');
+            // VAS163 2026-11-13: Row 302 - no bottom Close button: the X in the header is the one close control.
+            $modal.find('.vas-mpt-modal-foot').html(cfg.foot || '<span class="vas-mpt-foot-note"></span>');
 
             $modal.find('.vas-mpt-close-action').on('click', closeModal);
 
@@ -565,7 +618,7 @@
                 };
                 $self.widgetFirevalueChanged(windowParam);
             } else {
-                VAS.ZoomUtil.zoomToRecord("C_Order_ID", orderId, poZoomWindowId, "VAS_PurchaseOrder", "")
+                VAS.ZoomUtil.zoomToRecord("C_Order_ID", orderId, poZoomWindowId, "VAS_PurchaseOrder", "Purchase Order") /* VAS163 2026-11-12: old window name passed so the util can fall back */
                     .done(function (id) {
                         if (id > 0) { poZoomWindowId = id; }
                     });
@@ -722,7 +775,8 @@
                 title: title,
                 subtitle: subtitle,
                 body: buildBodyHtml(),
-                foot: '<span class="vas-mpt-foot-note">' + records.length + ' ' + lbl("VAS_PurchaseOrders", "purchase orders") + '</span><button type="button" class="vas-mpt-btn vas-mpt-close-action">' + escapeHtml(lbl("VAS_Close", "Close")) + '</button>',
+                // VAS163 2026-11-13: Row 302 - bottom Close removed; the header X is the only close control.
+                foot: '<span class="vas-mpt-foot-note">' + records.length + ' ' + lbl("VAS_PurchaseOrders", "purchase orders") + '</span>',
                 onRender: function ($m) {
                     renderRows($m);
                 }
@@ -766,6 +820,12 @@
             var totalOrdered = 0;
             var totalPending = 0;
             var totalAmt = 0;
+            // VAS163 2026-11-12: line rate / amount are in the order's own currency (sent by GetPOLineDetails);
+            // they were shown with the base currency symbol.
+            var l0 = lines[0] || {};
+            var lnSym = l0.currencyIso ? (l0.currencySymbol || '') : curSym;
+            var lnIso = l0.currencyIso ? l0.currencyIso : (currencyInfo.iso || '');
+            var lnPrec = l0.currencyIso ? l0.currencyPrecision : currencyInfo.precision;
             for (var k = 0; k < lines.length; k++) {
                 // Qty ordered / Qty pending summary cards count Item-type products only (2026-09-30,
                 // user request; ordered brought in line with pending 2026-10-08) - a charge/non-Item
@@ -782,7 +842,7 @@
                     '<div class="vas-mpt-mstat"><div class="l">' + escapeHtml(lbl("VAS_Lines", "Lines")) + '</div><div class="v">' + lines.length + '</div></div>' +
                     '<div class="vas-mpt-mstat"><div class="l">' + escapeHtml(lbl("VAS_Ordered", "Qty ordered")) + '</div><div class="v">' + formatNumber(totalOrdered) + '</div></div>' +
                     '<div class="vas-mpt-mstat"><div class="l">' + escapeHtml(lbl("VAS_Pending", "Qty pending")) + '</div><div class="v">' + formatNumber(totalPending) + '</div></div>' +
-                    '<div class="vas-mpt-mstat"><div class="l">' + escapeHtml(lbl("VAS_POValue", "PO value")) + '</div><div class="v">' + formatCompactMoney(totalAmt, curSym) + '</div></div>' +
+                    '<div class="vas-mpt-mstat"><div class="l">' + escapeHtml(lbl("VAS_POValue", "PO value")) + '</div><div class="v">' + escapeHtml(formatCompactMoney(totalAmt, lnSym, lnIso, lnPrec)) + '</div></div>' +
                 '</div>' +
                 '<div class="vas-mpt-msec">' + escapeHtml(lbl("VAS_PurchaseOrderLines", "Purchase order lines")) + '</div>' +
                 '<div class="vas-mpt-mtwrap">' +
@@ -824,9 +884,9 @@
                                 '<span class="vas-mpt-cell right" title="' + formatNumber(l.qtyOrdered) + '">' + formatNumber(l.qtyOrdered) + '</span>' +
                                 '<span class="vas-mpt-cell right" title="' + nsDash(l, formatNumber(l.qtyDelivered)) + '">' + nsDash(l, formatNumber(l.qtyDelivered)) + '</span>' +
                                 '<span class="vas-mpt-cell right vas-mpt-c-prim" title="' + nsDash(l, formatNumber(l.qtyPending)) + '">' + nsDash(l, formatNumber(l.qtyPending)) + '</span>' +
-                                // VAS163 2026-11-10: browser locale (6-Nov retest2).
-                                '<span class="vas-mpt-cell right" title="' + formatRate(l.rate) + '">' + curSym + ' ' + formatRate(l.rate) + '</span>' +
-                                '<span class="vas-mpt-cell right vas-mpt-c-emph" title="' + formatCompactMoney(l.amount, curSym) + '">' + formatCompactMoney(l.amount, curSym) + '</span>' +
+                                // VAS163 2026-11-12: document currency via VAS.formatAmountByBrowser (was curSym + ' ' + number).
+                                '<span class="vas-mpt-cell right" title="' + escapeHtml(formatFullMoney(l.rate, lnSym, lnIso, lnPrec)) + '">' + escapeHtml(formatFullMoney(l.rate, lnSym, lnIso, lnPrec)) + '</span>' +
+                                '<span class="vas-mpt-cell right vas-mpt-c-emph" title="' + escapeHtml(formatCompactMoney(l.amount, lnSym, lnIso, lnPrec)) + '">' + escapeHtml(formatCompactMoney(l.amount, lnSym, lnIso, lnPrec)) + '</span>' +
                                 '<span class="vas-mpt-cell"><span class="vas-mpt-chip ' + l.statusChip + '" title="' + escapeHtml(nsDash(l, l.status)) + '">' + escapeHtml(nsDash(l, l.status)) + '</span></span>' +
                             '</div>';
                     }
@@ -869,9 +929,9 @@
                 title: title,
                 subtitle: sub,
                 body: buildLinesBodyHtml(),
-                foot: '<span class="vas-mpt-foot-note">' + poNo + '</span><span><button type="button" class="vas-mpt-btn vas-mpt-back-action" style="margin-right:8px;">' + escapeHtml(lbl("VAS_Back", "Back")) + '</button><button type="button" class="vas-mpt-btn vas-mpt-close-action">' + escapeHtml(lbl("VAS_Close", "Close")) + '</button></span>',
+                // VAS163 2026-11-13: Row 302 - bottom Back / Close removed; the header back arrow and X are the only controls.
+                foot: '<span class="vas-mpt-foot-note">' + poNo + '</span>',
                 onRender: function ($m) {
-                    $m.find('.vas-mpt-back-action').on('click', backModal);
                     renderLineRows($m);
                 }
             });
@@ -884,6 +944,7 @@
         };
 
         this.refreshWidget = function () {
+            reloadedForSnap = false;
             loadTrendData();
         };
 
@@ -940,3 +1001,78 @@
     }
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

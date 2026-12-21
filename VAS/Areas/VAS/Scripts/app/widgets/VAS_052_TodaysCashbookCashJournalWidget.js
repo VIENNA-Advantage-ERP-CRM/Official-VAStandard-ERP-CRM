@@ -170,6 +170,14 @@
                 return '-';
             }
 
+            /* Full amount (cell hover): browser culture places sign and currency via VAS.formatAmountByBrowser. */
+            var iso = data && (data.currencyISO || data.currencyISOCode);
+            if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(numericValue, iso, precision, { symbol: getCurrencyLabel(data) });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+
             /* Line-item amounts keep full precision (never compacted). */
             var amount =
                 Math.abs(numericValue)
@@ -252,6 +260,37 @@
                 );
 
             $target.attr('title', formatCurrencyAmount(numericValue, data));
+
+            /* Cell amount: browser culture places minus and currency (VAS.formatAmountByBrowser); the text
+               before / after the number keeps the prefix style, the number keeps its main + decimal spans. */
+            var iso = data && (data.currencyISO || data.currencyISOCode);
+            if (iso && window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    var fullText = VAS.formatAmountByBrowser(numericValue, iso, precision, { symbol: getCurrencyLabel(data) });
+                    var numberAt = fullText.indexOf(amount);
+                    if (numberAt >= 0) {
+                        var beforeText = fullText.substring(0, numberAt);
+                        var afterText = fullText.substring(numberAt + amount.length);
+                        $target.empty();
+                        if (beforeText) {
+                            $target.append($('<span>', { 'class': 'VAS-cash-amount-prefix', 'text': beforeText }));
+                        }
+                        $target
+                            .append($('<span>', {
+                                'class': 'VAS-cash-amount-main',
+                                'text': decimalMatch ? amount.substring(0, amount.length - decimalMatch[1].length) : amount
+                            }))
+                            .append($('<span>', {
+                                'class': 'VAS-cash-amount-decimal',
+                                'text': decimalMatch ? decimalMatch[1] : ''
+                            }));
+                        if (afterText) {
+                            $target.append($('<span>', { 'class': 'VAS-cash-amount-prefix', 'text': afterText }));
+                        }
+                        return;
+                    }
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
 
             $target
                 .empty()
@@ -382,6 +421,9 @@
                     'class':
                         'VAS_052_cashbook-card',
 
+                    'data-msgkey':
+                        'VAS_052_TodaysCashbook',
+
                     'aria-label':
                         lbl(
                             'VAS_052_TodaysCashbook',
@@ -435,6 +477,9 @@
                         'VAS_052_cashbook-title-' +
                         widgetId,
 
+                    'data-msgkey':
+                        'VAS_052_TodaysCashbook',
+
                     'text':
                         lbl(
                             'VAS_052_TodaysCashbook',
@@ -453,6 +498,9 @@
                     'id':
                         'VAS_052_cashbook-subtitle-' +
                         widgetId,
+
+                    'data-msgkey':
+                        'VAS_052_Subtitle',
 
                     'text':
                         lbl(
@@ -477,6 +525,9 @@
                         'VAS_052_cashbook-meta-' +
                         widgetId,
 
+                    'data-msgkey':
+                        'VAS_052_Entries',
+
                     'text':
                         '0 ' +
                         lbl(
@@ -496,43 +547,43 @@
                     '<table class="VAS_052_cashbook-table">' +
                     '<thead>' +
                     '<tr>' +
-                    '<th class="VAS_052_cashbook-col-doc-no">' +
+                    '<th class="VAS_052_cashbook-col-doc-no" data-msgkey="VAS_052_DocumentNo">' +
                     lbl(
                         'VAS_052_DocumentNo',
                         'Document No'
                     ) +
                     '</th>' +
-                    '<th class="VAS_052_cashbook-col-cashbook">' +
+                    '<th class="VAS_052_cashbook-col-cashbook" data-msgkey="VAS_052_CashBook">' +
                     lbl(
                         'VAS_052_CashBook',
                         'Cashbook'
                     ) +
                     '</th>' +
-                    '<th class="VAS_052_cashbook-col-category">' +
+                    '<th class="VAS_052_cashbook-col-category" data-msgkey="VAS_052_Charge">' +
                     lbl(
                         'VAS_052_Charge',
                         'Charge'
                     ) +
                     '</th>' +
-                    '<th class="VAS_052_cashbook-col-cash-type">' +
+                    '<th class="VAS_052_cashbook-col-cash-type" data-msgkey="VAS_052_CashType">' +
                     lbl(
                         'VAS_052_CashType',
                         'Cash Type'
                     ) +
                     '</th>' +
-                    '<th class="VAS_052_cashbook-col-amount">' +
+                    '<th class="VAS_052_cashbook-col-amount" data-msgkey="VAS_052_In">' +
                     lbl(
                         'VAS_052_In',
                         'In'
                     ) +
                     '</th>' +
-                    '<th class="VAS_052_cashbook-col-amount">' +
+                    '<th class="VAS_052_cashbook-col-amount" data-msgkey="VAS_052_Out">' +
                     lbl(
                         'VAS_052_Out',
                         'Out'
                     ) +
                     '</th>' +
-                    '<th>' +
+                    '<th data-msgkey="VAS_052_Description">' +
                     lbl(
                         'VAS_052_Description',
                         'Description'
@@ -575,6 +626,9 @@
                     'class':
                         'VAS_052_cashbook-page-btn VAS_052_cashbook-prev',
 
+                    'data-msgkey':
+                        'VAS_052_Previous',
+
                     'aria-label':
                         lbl(
                             'VAS_052_Previous',
@@ -598,6 +652,9 @@
 
                     'class':
                         'VAS_052_cashbook-page-btn VAS_052_cashbook-next',
+
+                    'data-msgkey':
+                        'VAS_052_Next',
 
                     'aria-label':
                         lbl(
@@ -709,7 +766,7 @@
             $root.append($card);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -727,6 +784,10 @@
                 )
                 .text(
                     message || ''
+                )
+                .attr(
+                    'data-msgkey',
+                    msgKey || null
                 )
                 .addClass(
                     'is-visible'
@@ -758,7 +819,8 @@
                 .removeClass(
                     'is-visible'
                 )
-                .text('');
+                .text('')
+                .attr('data-msgkey', null);
         }
 
         function updatePager() {
@@ -776,7 +838,7 @@
                             totalPages
                         )
                         : ''
-                );
+                ).attr('data-msgkey', totalPages > 1 ? 'VAS_052_Of' : null);
             }
 
             if ($pageInfo) {
@@ -811,10 +873,10 @@
                         ) +
                         ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', 'VAS_052_Showing, VAS_052_Of');
                 }
                 else {
-                    $pageInfo.text('');
+                    $pageInfo.text('').attr('data-msgkey', null);
                 }
             }
 
@@ -961,6 +1023,9 @@
                     'text':
                         documentNo,
 
+                    'data-msgkey':
+                        'VAS_052_OpenRecord',
+
                     'title':
                         lbl(
                             'VAS_052_OpenRecord',
@@ -1004,6 +1069,9 @@
                 'class':
                     'VAS_052_cashbook-category-cell ' +
                     'VAS_052_cashbook-col-category',
+
+                'data-msgkey':
+                    entry.charge ? null : 'VAS_052_Other',
 
                 'text':
                     chargeText,
@@ -1142,7 +1210,8 @@
                         'VAS_052_TodaysCashbook',
                         "Today's Cashbook"
                     )
-                );
+                )
+                .attr('data-msgkey', (data.title || data.Title) ? null : 'VAS_052_TodaysCashbook');
 
             $root
                 .find(
@@ -1156,7 +1225,8 @@
                         'VAS_052_Subtitle',
                         "Today's Cash Journals in Base Currency"
                     )
-                );
+                )
+                .attr('data-msgkey', (data.subtitle || data.Subtitle) ? null : 'VAS_052_Subtitle');
 
             $root
                 .find(
@@ -1174,7 +1244,8 @@
                             'entries'
                         )
                     )
-                );
+                )
+                .attr('data-msgkey', (data.metaText || data.MetaText) ? null : 'VAS_052_Entries');
 
             $rows.empty();
 
@@ -1197,7 +1268,7 @@
                 data.hasData === false ||
                 entries.length === 0
             ) {
-                setState(lbl('VAS_052_NoData', 'No Data'));
+                setState(lbl('VAS_052_NoData', 'No Data'), 'VAS_052_NoData');
 
                 return;
             }
@@ -1266,7 +1337,8 @@
                                     lbl(
                                         'VAS_052_LoadError',
                                         "Unable to load today's cashbook"
-                                    )
+                                    ),
+                                    'VAS_052_LoadError'
                                 );
 
                                 return;
@@ -1280,7 +1352,8 @@
                                     lbl(
                                         'VAS_052_SessionExpired',
                                         'Session Expired'
-                                    )
+                                    ),
+                                    'VAS_052_SessionExpired'
                                 );
 
                                 return;
@@ -1295,7 +1368,8 @@
                                     lbl(
                                         'VAS_052_LoadError',
                                         "Unable to load today's cashbook"
-                                    )
+                                    ),
+                                    data.error ? null : 'VAS_052_LoadError'
                                 );
 
                                 return;
@@ -1326,7 +1400,8 @@
                                         lbl(
                                             'VAS_052_LoadError',
                                             "Unable to load today's cashbook"
-                                        )
+                                        ),
+                                        (errorThrown || status) ? null : 'VAS_052_LoadError'
                                     );
                                 }
                             }

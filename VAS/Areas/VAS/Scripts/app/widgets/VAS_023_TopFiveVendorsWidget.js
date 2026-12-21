@@ -145,7 +145,7 @@
 
             var headerHtml =
                 '<div class="vas-t5vwdg-header">' +
-                    '<div class="vas-t5vwdg-title">' +
+                    '<div class="vas-t5vwdg-title"' + mk('VAS_023_Top5VendorsBySpend') + '>' +
                         '<svg class="vas-t5vwdg-title-icon" viewBox="0 0 24 24" fill="none"' +
                             ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                             '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/>' +
@@ -159,7 +159,7 @@
                list, divider and donut entirely. */
             if (!vendors.length) {
                 $container.html(headerHtml +
-                    '<div class="vas-t5vwdg-nodata">' + t5vEsc(msg('VIS_NoDataFound', 'No Data Found')) + '</div>');
+                    '<div class="vas-t5vwdg-nodata"' + mk('VIS_NoDataFound') + '>' + t5vEsc(msg('VIS_NoDataFound', 'No Data Found')) + '</div>');
                 return;
             }
 
@@ -187,7 +187,7 @@
             html +=
                 '</div>' +
                 '<div class="vas-t5vwdg-divider"></div>' +
-                '<div class="vas-t5vwdg-chart-header">' +
+                '<div class="vas-t5vwdg-chart-header"' + mk('VAS_023_VendorSpendDist') + '>' +
                     '<svg class="vas-t5vwdg-chart-icon" viewBox="0 0 24 24" fill="none"' +
                         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
                         '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' +
@@ -219,7 +219,7 @@
                     '<div class="vas-t5vwdg-lg-row">' +
                         '<span class="vas-t5vwdg-lg-dot" style="background:' + color + ';"></span>' +
                         '<span class="vas-t5vwdg-lg-name" title="' + t5vEsc(v.Name) + '">' + t5vEsc(v.Name) + '</span>' +
-                        '<span class="vas-t5vwdg-lg-val">' + t5vEsc(sym + t5vShort(v.CurrAmt) + ' · ' + pct + '%') + '</span>' +
+                        '<span class="vas-t5vwdg-lg-val">' + t5vEsc(t5vFmt(v.CurrAmt, sym, precision) + ' · ' + pct + '%') + '</span>' +
                     '</div>';
             }
             return out;
@@ -249,7 +249,7 @@
                 amounts.push(vendors[i].CurrAmt);
             }
 
-            var centerText  = sym + t5vShort(total);
+            var centerText  = t5vFmt(total, sym, data.StdPrecision);
             var totalLabel  = msg('VAS_023_Total', 'Total');
             var bgColors    = DONUT_COLORS.slice(0, n);
 
@@ -319,18 +319,17 @@
                 .replace(/"/g, '&quot;');
         }
 
-        /* Compact magnitude via the shared CurrencyFormat util (Indian vs international
-           per base-currency ISO), exactly like VAS_019/VAS_024. Returns the unsigned
-           magnitude only — callers prepend the sign/symbol. */
-        function t5vShort(val) {
-            var d = $self._kpiData || {};
-            return VIS.Util.formatCompactAmount(val, d.CurIso || '', d.StdPrecision);
-        }
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + t5vEsc(keys) + '"' : ""; }
 
+        /* Compact amount (Indian vs international per base-currency ISO) as plain text;
+           the browser culture places the currency sign and the minus
+           (VAS.formatAmountByBrowser, 20-Nov-2026). */
         function t5vFmt(amount, sym, precision) {
+            var d = $self._kpiData || {};
             amount = Number(amount || 0);
-            var sign = amount < 0 ? '-' : '';
-            return sign + sym + t5vShort(amount);
+            return VAS.formatAmountByBrowser(amount, d.CurIso || '', d.StdPrecision, { compact: true, symbol: sym });
         }
 
         /* ---- Busy indicator ---- */

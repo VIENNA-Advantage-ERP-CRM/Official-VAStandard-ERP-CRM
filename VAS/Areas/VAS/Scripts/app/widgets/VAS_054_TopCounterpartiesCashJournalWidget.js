@@ -139,17 +139,21 @@
         }
 
         /*
-         * Per-row Volume — aggregate cash volume, so a compact, locale-aware
-         * magnitude via VIS.Util.formatCompactAmount (K/L/Cr or M/B tiers by
-         * base currency) is appropriate. The formatter returns a non-negative
-         * magnitude, so we compose the final string ourselves: sign, then
-         * currency, then magnitude — a negative renders as e.g. -$200.56
-         * (leading minus, before the symbol).
+         * Per-row Volume — aggregate cash volume, so a compact amount (K/L/Cr or
+         * M/B tiers by base currency) composed by VAS.formatAmountByBrowser: the
+         * browser culture places the minus and the currency sign; falls back to
+         * sign + currency + magnitude.
          */
         function formatVolume(item) {
             var numericValue = safeNumber(item && item.displayAmount);
-            var sign = numericValue < 0 ? '-' : '';
             var currency = getCurrencyLabel(item && item.currencySymbol, item && item.currencyISO);
+
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                return VAS.formatAmountByBrowser(numericValue, item && item.currencyISO,
+                    getPrecision(item && item.stdPrecision), { compact: true, symbol: currency });
+            }
+
+            var sign = numericValue < 0 ? '-' : '';
             var magnitude = VIS.Util.formatCompactAmount(
                 numericValue,
                 item && item.currencyISO,
@@ -197,6 +201,7 @@
 
             var $card = $('<section>', {
                 'class': 'VAS_054_counterparties-card',
+                'data-msgkey': 'VAS_054_TopCounterparties',
                 'aria-label': lbl('VAS_054_TopCounterparties', 'Top Counterparties')
             });
 
@@ -235,12 +240,14 @@
             var $title = $('<span>', {
                 'class': 'VAS_054_counterparties-title',
                 'id': 'VAS_054_counterparties-title-' + widgetId,
+                'data-msgkey': 'VAS_054_TopCounterparties',
                 'text': lbl('VAS_054_TopCounterparties', 'Top Counterparties')
             });
 
             var $subtitle = $('<span>', {
                 'class': 'VAS_054_counterparties-subtitle',
                 'id': 'VAS_054_counterparties-subtitle-' + widgetId,
+                'data-msgkey': 'VAS_054_DialogSubtitle',
                 'text': lbl('VAS_054_DialogSubtitle', 'Records Created in Last 30 Days'),
                 'title': lbl('VAS_054_DialogSubtitle', 'Records Created in Last 30 Days')
             });
@@ -259,11 +266,11 @@
             var $headerRow = $('<tr>').appendTo($thead);
 
             $('<th>', { 'class': 'VAS_054_counterparties-col-avatar' }).appendTo($headerRow);
-            $('<th>', { 'class': 'VAS_054_counterparties-col-party',  'text': lbl('VAS_054_ColParty',  'Party')     }).appendTo($headerRow);
-            $('<th>', { 'class': 'VAS_054_counterparties-col-type',   'text': lbl('VAS_054_ColType',   'Type')      }).appendTo($headerRow);
-            $('<th>', { 'class': 'VAS_054_counterparties-col-txns',   'text': lbl('VAS_054_ColTxns',   'Txns')      }).appendTo($headerRow);
-            $('<th>', { 'class': 'VAS_054_counterparties-col-trend',  'text': lbl('VAS_054_ColTrend',  '30d Trend') }).appendTo($headerRow);
-            $('<th>', { 'class': 'VAS_054_counterparties-col-volume', 'text': lbl('VAS_054_ColVolume', 'Volume')    }).appendTo($headerRow);
+            $('<th>', { 'class': 'VAS_054_counterparties-col-party',  'data-msgkey': 'VAS_054_ColParty', 'text': lbl('VAS_054_ColParty',  'Party')     }).appendTo($headerRow);
+            $('<th>', { 'class': 'VAS_054_counterparties-col-type',   'data-msgkey': 'VAS_054_ColType', 'text': lbl('VAS_054_ColType',   'Type')      }).appendTo($headerRow);
+            $('<th>', { 'class': 'VAS_054_counterparties-col-txns',   'data-msgkey': 'VAS_054_ColTxns', 'text': lbl('VAS_054_ColTxns',   'Txns')      }).appendTo($headerRow);
+            $('<th>', { 'class': 'VAS_054_counterparties-col-trend',  'data-msgkey': 'VAS_054_ColTrend', 'text': lbl('VAS_054_ColTrend',  '30d Trend') }).appendTo($headerRow);
+            $('<th>', { 'class': 'VAS_054_counterparties-col-volume', 'data-msgkey': 'VAS_054_ColVolume', 'text': lbl('VAS_054_ColVolume', 'Volume')    }).appendTo($headerRow);
 
             var $list = $('<tbody>', {
                 'id': 'VAS_054_counterparties-list-' + widgetId
@@ -293,6 +300,7 @@
             $prevBtn = $('<button>', {
                 'type': 'button',
                 'class': 'VAS_054_counterparties-page-btn VAS_054_counterparties-prev',
+                'data-msgkey': 'VAS_054_Previous',
                 'aria-label': lbl('VAS_054_Previous', 'Previous'),
                 'html': chevL
             });
@@ -304,6 +312,7 @@
             $nextBtn = $('<button>', {
                 'type': 'button',
                 'class': 'VAS_054_counterparties-page-btn VAS_054_counterparties-next',
+                'data-msgkey': 'VAS_054_Next',
                 'aria-label': lbl('VAS_054_Next', 'Next'),
                 'html': chevR
             });
@@ -342,7 +351,7 @@
             $root.append($card);
         }
 
-        function setState(message) {
+        function setState(message, msgKey) {
             if (!$root) {
                 return;
             }
@@ -354,6 +363,7 @@
 
             $root.find('#VAS_054_counterparties-state-' + widgetId)
                 .text(message || '')
+                .attr('data-msgkey', msgKey || null)
                 .addClass('is-visible');
 
             $root.find('#VAS_054_counterparties-list-' + widgetId).empty();
@@ -370,12 +380,13 @@
 
             $root.find('#VAS_054_counterparties-state-' + widgetId)
                 .removeClass('is-visible')
-                .text('');
+                .text('')
+                .attr('data-msgkey', null);
         }
 
         function updatePager() {
             if ($pageText) {
-                $pageText.text(totalPages > 1 ? (pageNo + ' ' + lbl('VAS_054_Of', 'of') + ' ' + totalPages) : '');
+                $pageText.text(totalPages > 1 ? (pageNo + ' ' + lbl('VAS_054_Of', 'of') + ' ' + totalPages) : '').attr('data-msgkey', totalPages > 1 ? 'VAS_054_Of' : null);
             }
 
             if ($pageInfo) {
@@ -393,10 +404,10 @@
                         lbl('VAS_054_Of', 'of') +
                         ' ' +
                         totalRecords
-                    );
+                    ).attr('data-msgkey', 'VAS_054_Showing, VAS_054_Of');
                 }
                 else {
-                    $pageInfo.text('');
+                    $pageInfo.text('').attr('data-msgkey', null);
                 }
             }
 
@@ -498,12 +509,13 @@
             var title = data.title || lbl('VAS_054_TopCounterparties', 'Top Counterparties');
             $root.find('#VAS_054_counterparties-title-' + widgetId)
                 .text(title)
-                .attr('title', title);
+                .attr('title', title)
+                .attr('data-msgkey', data.title ? null : 'VAS_054_TopCounterparties');
 
             $list.empty();
 
             if (!items.length) {
-                setState(lbl('VAS_054_NoData', 'No counterparties found'));
+                setState(lbl('VAS_054_NoData', 'No counterparties found'), 'VAS_054_NoData');
                 return;
             }
 
@@ -612,17 +624,17 @@
                     var data = parseResponse(response);
 
                     if (!data) {
-                        setState(lbl('VAS_054_EmptyResponse', 'Empty response'));
+                        setState(lbl('VAS_054_EmptyResponse', 'Empty response'), 'VAS_054_EmptyResponse');
                         return;
                     }
 
                     if (data.error === 'VAS_054_SessionExpired') {
-                        setState(lbl('VAS_054_SessionExpired', 'Session Expired'));
+                        setState(lbl('VAS_054_SessionExpired', 'Session Expired'), 'VAS_054_SessionExpired');
                         return;
                     }
 
                     if (data.success === false || data.error) {
-                        setState(data.error || lbl('VAS_054_LoadError', 'Unable to load top counterparties'));
+                        setState(data.error || lbl('VAS_054_LoadError', 'Unable to load top counterparties'), data.error ? null : 'VAS_054_LoadError');
                         return;
                     }
 
@@ -634,6 +646,7 @@
                     }
 
                     var msg = '';
+                    var msgKey = null;
 
                     if (xhr && xhr.responseText) {
                         msg = xhr.responseText;
@@ -643,10 +656,11 @@
                     }
                     else {
                         msg = status || lbl('VAS_054_LoadError', 'Unable to load top counterparties');
+                        msgKey = status ? null : 'VAS_054_LoadError';
                     }
 
                     console.log('VAS_054 AJAX error:', status, errorThrown, xhr);
-                    setState(msg);
+                    setState(msg, msgKey);
                 },
                 complete: function () {
                     if (!isDisposed && $root) {

@@ -12,11 +12,13 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Web.Mvc;
 using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -44,6 +46,9 @@ namespace VAS.Controllers
     ///               uses different codes.
     /// Chronological development:
     ///   VAI052      2026-07-21 Created
+    ///   VAI052      2026-12-14 Owner shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_135_ActiveProjectsWidgetController : Controller
     {
@@ -134,11 +139,11 @@ namespace VAS.Controllers
                            bp.Name AS Customer_Name,
                            ca.Project_Count AS Project_Count,
                            ca.Delayed_Count AS Delayed_Count,
-                           COALESCE(owner.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(owner.Name, N'') || ' ' || COALESCE(owner.LastName, N'')) AS Owner_Name,
                            COUNT(1) OVER () AS Total_Customers,
                            SUM(CASE WHEN ca.Delayed_Count > 0 THEN 1 ELSE 0 END) OVER () AS Customers_With_Delays
                     FROM CustomerAgg ca
-                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                    INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=ca.C_BPartner_ID AND bp.AD_Client_ID = @Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                     LEFT OUTER JOIN AD_User owner ON (owner.AD_User_ID=ca.SalesRep_ID AND owner.AD_Client_ID = @Client_ID AND owner.IsActive = 'Y')
                     ORDER BY CASE WHEN ca.Delayed_Count > 0 THEN 0 ELSE 1 END,
                              ca.Delayed_Count DESC,
@@ -154,7 +159,9 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new SqlParameter[] { new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()) });
+                    // @Client_ID occurs three times: one bind per occurrence, in SQL order.
+                    SqlParameter[] listParams = BindInOrder(ref sql, new Dictionary<string, object> { { "Client_ID", ctx.GetAD_Client_ID() } });
+                    dr = DB.ExecuteReader(sql, listParams);
                     while (dr != null && dr.Read())
                     {
                         total = Util.GetValueOfInt(dr["Total_Customers"]);
@@ -235,7 +242,7 @@ namespace VAS.Controllers
                            p.DateContract AS Start_Date,
                            p.DateFinish AS Due_Date,
                            p.VAS_ProjectStatus AS Status_Code,
-                           COALESCE(u.Name, N'') AS Owner_Name,
+                           TRIM(COALESCE(u.Name, N'') || ' ' || COALESCE(u.LastName, N'')) AS Owner_Name,
                            COUNT(ps.Activity_State) AS Total_Activities,
                            SUM(CASE WHEN ps.Activity_State = 'delayed' THEN 1 ELSE 0 END) AS Delayed,
                            SUM(CASE WHEN ps.Activity_State = 'ontime' THEN 1 ELSE 0 END) AS OnTime,
@@ -251,7 +258,7 @@ namespace VAS.Controllers
                       AND p.AD_Client_ID = @Client_ID";
                 projectBodySql = MRole.GetDefault(ctx).AddAccessSQL(projectBodySql, "p", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
                 projectBodySql += @"
-                    GROUP BY p.C_Project_ID, p.Name, p.DateContract, p.DateFinish, p.VAS_ProjectStatus, u.Name";
+                    GROUP BY p.C_Project_ID, p.Name, p.DateContract, p.DateFinish, p.VAS_ProjectStatus, u.Name, u.LastName";
 
                 string sql = @"
                     WITH PhaseState AS (
@@ -282,11 +289,16 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new SqlParameter[]
+                    // The SQL asks for @BP_ID then @Client_ID in each of two blocks (PhaseState and
+                    // the project body). Oracle binds positionally, so passing (Client, BP) put the
+                    // client id into the customer slot and the query found no projects: one bind per
+                    // occurrence, in SQL order.
+                    SqlParameter[] projParams = BindInOrder(ref sql, new Dictionary<string, object>
                     {
-                        new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                        new SqlParameter("@BP_ID", C_BPartner_ID)
+                        { "Client_ID", ctx.GetAD_Client_ID() },
+                        { "BP_ID", C_BPartner_ID }
                     });
+                    dr = DB.ExecuteReader(sql, projParams);
                     while (dr != null && dr.Read())
                     {
                         int total = Util.GetValueOfInt(dr["Total_Activities"]);
@@ -415,12 +427,14 @@ namespace VAS.Controllers
                 IDataReader dr = null;
                 try
                 {
-                    dr = DB.ExecuteReader(sql, new SqlParameter[]
+                    // SQL order is @BP_ID, @Client_ID, @State - not (Client, BP, State).
+                    SqlParameter[] actParams = BindInOrder(ref sql, new Dictionary<string, object>
                     {
-                        new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                        new SqlParameter("@BP_ID", C_BPartner_ID),
-                        new SqlParameter("@State", SqlDbType.VarChar) { Value = wanted }
+                        { "Client_ID", ctx.GetAD_Client_ID() },
+                        { "BP_ID", C_BPartner_ID },
+                        { "State", wanted }
                     });
+                    dr = DB.ExecuteReader(sql, actParams);
                     while (dr != null && dr.Read())
                     {
                         items.Add(new
@@ -458,6 +472,37 @@ namespace VAS.Controllers
         private string FormatDate(DateTime? value)
         {
             return value.HasValue ? value.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "";
+        }
+
+        /// <summary>
+        /// Oracle binds positionally: every placeholder occurrence in the SQL text needs its own
+        /// bind, in order of appearance. Repeating a named placeholder, or listing the parameters
+        /// in a different order than they appear, either raises ORA-01008 or silently binds the
+        /// wrong values (e.g. the client id into a customer-id filter, giving an empty result).
+        /// Numbers each occurrence of a known placeholder (@BP_ID -> @BP_ID_1, @BP_ID_2 ...) and
+        /// returns one parameter per occurrence, in SQL order. Call AFTER MRole.AddAccessSQL.
+        /// </summary>
+        private static SqlParameter[] BindInOrder(ref string sql, Dictionary<string, object> values)
+        {
+            Dictionary<string, object> lookup = new Dictionary<string, object>(values, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<SqlParameter> list = new List<SqlParameter>();
+
+            sql = Regex.Replace(sql, @"@([A-Za-z_][A-Za-z0-9_]*)", delegate (Match m)
+            {
+                string name = m.Groups[1].Value;
+                object value;
+                if (!lookup.TryGetValue(name, out value)) { return m.Value; }
+                int n;
+                seen.TryGetValue(name, out n);
+                n++;
+                seen[name] = n;
+                string unique = "@" + name + "_" + n;
+                list.Add(new SqlParameter(unique, value));
+                return unique;
+            });
+
+            return list.ToArray();
         }
 
         private void CloseReader(IDataReader reader)

@@ -147,6 +147,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoint returns a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -176,6 +180,11 @@
         function typeLabel(code) {
             var entry = TYPE_MAP[code];
             return entry ? label(entry.key, entry.text) : label("VAS_223_Other", "Other");
+        }
+
+        function typeKey(code) {
+            var entry = TYPE_MAP[code];
+            return entry ? entry.key : "VAS_223_Other";
         }
 
         this.Initalize = function () {
@@ -294,8 +303,8 @@
                 '<div class="vas-223-head">' +
                 '<span class="vas-223-icon">' + ICON_DISTRIBUTION + '</span>' +
                 '<span class="vas-223-titles">' +
-                '<span class="vas-223-title">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-223-subtitle">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-223-title"' + mk("VAS_223_ByDocumentType") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-223-subtitle"' + mk("VAS_223_Subtitle") + '>' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-223-body"></div>' +
@@ -359,7 +368,7 @@
            state is still announced. */
         function renderLoading() {
             $bodyEl.html(
-                '<div class="vas-223-state vas-223-state-busy" role="status" aria-live="polite" ' +
+                '<div class="vas-223-state vas-223-state-busy"' + mk("VAS_223_Loading") + ' role="status" aria-live="polite" ' +
                 'aria-label="' + escapeHtml(label("VAS_223_Loading", "Loading")) + '">' +
                 '<div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div>' +
                 '</div>'
@@ -371,14 +380,14 @@
             buckets = [];
 
             var msg = label("VAS_223_CouldntLoad", "Couldn't load");
-            $bodyEl.html('<div class="vas-223-state vas-223-state-error">' + escapeHtml(msg) + '</div>');
+            $bodyEl.html('<div class="vas-223-state vas-223-state-error"' + mk("VAS_223_CouldntLoad") + '>' + escapeHtml(msg) + '</div>');
             $pagerEl.empty();
         }
 
         function renderBuckets() {
             if (buckets.length === 0) {
                 /* No setup configured is a real answer, not a load failure. */
-                $bodyEl.html('<div class="vas-223-state">' +
+                $bodyEl.html('<div class="vas-223-state"' + mk("VAS_223_NoRecordsFound") + '>' +
                     escapeHtml(label("VAS_223_NoRecordsFound", "No active setups")) + '</div>');
                 $pagerEl.empty();
                 return;
@@ -405,8 +414,8 @@
                 html +=
                     '<div class="vas-223-row">' +
                     '<span class="vas-223-left">' +
-                    '<span class="vas-223-label" title="' + escapeHtml(labelText) + '">' + escapeHtml(labelText) + '</span>' +
-                    '<span class="vas-223-meta" title="' + escapeHtml(metaText) + '">' + escapeHtml(metaText) + '</span>' +
+                    '<span class="vas-223-label"' + mk(typeKey(bucket.RecurringType)) + ' title="' + escapeHtml(labelText) + '">' + escapeHtml(labelText) + '</span>' +
+                    '<span class="vas-223-meta"' + mk("VAS_223_ShareOfSetups") + ' title="' + escapeHtml(metaText) + '">' + escapeHtml(metaText) + '</span>' +
                     '</span>' +
                     '<span class="vas-223-value" title="' + escapeHtml(countText) + '">' + escapeHtml(countText) + '</span>' +
                     '</div>';
@@ -426,12 +435,12 @@
             var pagerHtml = '';
             if (totalPages > 1) {
                 pagerHtml =
-                    '<button type="button" class="vas-223-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') +
+                    '<button type="button" class="vas-223-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') + mk("VAS_223_Previous") +
                     ' aria-label="' + escapeHtml(label("VAS_223_Previous", "Previous")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' +
                     '</button>' +
-                    '<span class="vas-223-ptxt">' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_223_Of", "of")) + ' ' + totalPages + '</span>' +
-                    '<button type="button" class="vas-223-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') +
+                    '<span class="vas-223-ptxt"' + mk("VAS_223_Of") + '>' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_223_Of", "of")) + ' ' + totalPages + '</span>' +
+                    '<button type="button" class="vas-223-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') + mk("VAS_223_Next") +
                     ' aria-label="' + escapeHtml(label("VAS_223_Next", "Next")) + '">' +
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
                     '</button>';

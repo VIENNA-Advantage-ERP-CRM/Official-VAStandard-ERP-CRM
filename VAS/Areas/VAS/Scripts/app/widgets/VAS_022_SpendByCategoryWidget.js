@@ -22,6 +22,10 @@
         return VIS.Msg.getMsg(key);
     }
 
+    /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+    function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+    function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"' : ""; }
+
     /* Keep --dash-inline-size on :root equal to the dashboard container's current
        pixel width so the em-anchor clamps resolve against the dashboard's visible
        width, not the viewport. One document-level ResizeObserver serves every widget;
@@ -142,7 +146,7 @@
             var hasData = !!(data && data.Categories && data.Categories.length);
 
             var html = '<div class="vas-sbcwdg-header">'
-                +   '<div class="vas-sbcwdg-title">'
+                +   '<div class="vas-sbcwdg-title"' + mk('VAS_022_SpendByCategoryMTD') + '>'
                 +     '<svg class="vas-sbcwdg-title-icon" viewBox="0 0 24 24" fill="none"'
                 +         ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                 +       '<rect x="2" y="3" width="4" height="18"/>'
@@ -152,10 +156,10 @@
                 +     msg('VAS_022_SpendByCategoryMTD', 'Spend by Category (MTD)')
                 +   '</div>'
                 +   '<div class="vas-sbcwdg-tabs">'
-                +     '<button class="vas-sbcwdg-tab vas-sbcwdg-tab-active" data-view="bar">'
+                +     '<button class="vas-sbcwdg-tab vas-sbcwdg-tab-active" data-view="bar"' + mk('VAS_022_Bar') + '>'
                 +       msg('VAS_022_Bar', 'Bar')
                 +     '</button>'
-                +     '<button class="vas-sbcwdg-tab" data-view="pie">'
+                +     '<button class="vas-sbcwdg-tab" data-view="pie"' + mk('VAS_022_Donut') + '>'
                 +       msg('VAS_022_Donut', 'Donut')
                 +     '</button>'
                 +   '</div>'
@@ -163,7 +167,7 @@
                 + '<div class="vas-sbcwdg-chart-wrap">'
                 +   (hasData
                         ? '<canvas class="vas-sbcwdg-canvas" id="vas_sbcwdg_cv_' + widgetID + '"></canvas>'
-                        : '<div class="vas-sbcwdg-nodata">' + msg('VIS_NoDataFound', 'No Data Found') + '</div>')
+                        : '<div class="vas-sbcwdg-nodata"' + mk('VIS_NoDataFound') + '>' + msg('VIS_NoDataFound', 'No Data Found') + '</div>')
                 + '</div>';
 
             $container.html(html);
@@ -227,7 +231,7 @@
                         tooltip: {
                             callbacks: {
                                 label: function (ctx) {
-                                    return ' ' + sym + fmtShort(ctx.raw, data.StdPrecision);
+                                    return ' ' + fmtMoney(ctx.raw, sym, data.StdPrecision);
                                 }
                             }
                         }
@@ -239,7 +243,7 @@
                                 font: { family: 'Roboto, sans-serif', size: 10 },
                                 color: '#5F7283',
                                 maxTicksLimit: 6,
-                                callback: function (v) { return sym + fmtShort(v, data.StdPrecision); }
+                                callback: function (v) { return fmtMoney(v, sym, data.StdPrecision); }
                             },
                             border: { display: false }
                         },
@@ -278,7 +282,7 @@
             var catColors  = cats.map(function (c, i) { return CAT_COLORS[i % CAT_COLORS.length]; });
 
             var totalLabel = msg('VAS_022_Total', 'Total');
-            var centerText = sym + fmtShort(total, data.StdPrecision);
+            var centerText = fmtMoney(total, sym, data.StdPrecision);
 
             // Legend font scales with the chart width so it's larger and stays responsive to
             // widget resize / zoom (redrawn via widgetSizeChange; canvas scales on browser zoom).
@@ -356,7 +360,7 @@
                                 label: function (ctx) {
                                     var i   = ctx.dataIndex;
                                     var pct = Math.round((catAmounts[i] / total) * 100);
-                                    return ' ' + sym + fmtShort(catAmounts[i], data.StdPrecision) + '  (' + pct + '%)';
+                                    return ' ' + fmtMoney(catAmounts[i], sym, data.StdPrecision) + '  (' + pct + '%)';
                                 }
                             }
                         }
@@ -367,12 +371,12 @@
         }
 
         /* ---- Compact amount formatter ----
-             Delegates the compact scaling (Indian vs international, per base-currency ISO) to
-             the shared CurrencyFormat util VIS.Util.formatCompactAmount, exactly like
-             VAS_019/VAS_023. Returns the unsigned magnitude; callers prepend the symbol. */
-        function fmtShort(val, stdPrecision) {
+             Compact scaling (Indian vs international, per base-currency ISO) with the
+             currency sign; the browser culture places the sign and the minus
+             (VAS.formatAmountByBrowser, 20-Nov-2026). Returns plain text. */
+        function fmtMoney(val, sym, stdPrecision) {
             var d = $self._kpiData || {};
-            return VIS.Util.formatCompactAmount(val, d.CurIso || '', (d.StdPrecision != null ? d.StdPrecision : stdPrecision));
+            return VAS.formatAmountByBrowser(val, d.CurIso || '', (d.StdPrecision != null ? d.StdPrecision : stdPrecision), { compact: true, symbol: sym });
         }
 
         /* ---- Busy indicator ---- */

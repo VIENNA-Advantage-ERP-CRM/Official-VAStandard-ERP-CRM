@@ -2764,3 +2764,23 @@
     opacity: 0.4;
     cursor:  not-allowed;
 }
+
+/* VAI154: a deleted quotation line (kept in the line history): view only */
+.vas_123_qrp-erow--deleted .vas_123_qrp-e-primary,
+.vas_123_qrp-erow--deleted .vas_123_qrp-e-value {
+    color:           var(--qrp-muted);
+    text-decoration: line-through;
+}
+
+.vas_123_qrp-deltag {
+    flex-shrink:   0;
+    margin-left:   0.5em;
+    padding:       0.15em 0.55em;
+    border:        0.0625em solid var(--qrp-danger-border);
+    border-radius: 999px;
+    background:    var(--qrp-danger-bg);
+    color:         var(--qrp-danger);
+    font-size:     0.6875em;
+    font-weight:   700;
+    white-space:   nowrap;
+}

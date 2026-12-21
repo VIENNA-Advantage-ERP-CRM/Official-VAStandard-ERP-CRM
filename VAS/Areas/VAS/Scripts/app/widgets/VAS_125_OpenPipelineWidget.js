@@ -40,6 +40,7 @@
  *  9 | opps                        | VAS_125_Opps
  * 10 | Lead                        | VAS_125_Lead
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -122,7 +123,7 @@
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
-            if (!v || v === key || String(v).charAt(0) === '[') { return fallback || key; }
+            if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
         }
 
@@ -154,7 +155,7 @@
         }
 
         // Compact currency amount (e.g. ₹3.42Cr / €1.25M). The magnitude comes from
-        // VIS.Util.formatCompactAmount, which scales against the base
+        // VIS.Util.BrowserCultureFormatter.formatCompactAmount, which scales against the base
         // (accounting-schema) currency's numbering system and renders at the
         // system-configured standard precision; the sign sits BEFORE the symbol.
         function formatCompactAmount(value, symbol, isoCode, precision) {
@@ -162,7 +163,7 @@
             if (!isFinite(number)) { number = 0; }
             var sign = number < 0 ? '-' : '';
             var affix = currencyAffixes(symbol, isoCode);
-            return sign + affix.before + VIS.Util.formatCompactAmount(Math.abs(number), isoCode, getPrecision(precision)) + affix.after;
+            return sign + affix.before + VIS.Util.BrowserCultureFormatter.formatCompactAmount(Math.abs(number), isoCode, getPrecision(precision)) + affix.after;
         }
 
         // Full, precise currency amount for the value tooltip.
@@ -200,12 +201,17 @@
             return n.toLocaleString(window.navigator.language) + ' ' + label('VAS_125_ClientsWithOpps', 'clients with opps');
         }
 
+        /* Message key behind clientsWithOppsText(count). */
+        function clientsWithOppsKey(count) {
+            return Number(count || 0) === 1 ? 'VAS_125_ClientWithOpps' : 'VAS_125_ClientsWithOpps';
+        }
+
         function loadKpi() {
             // Layout-stable skeleton; never flash a zero (spec §States Loading).
             $value.text('—').removeAttr('title');
-            $meta.text('…');
+            $meta.text('…').removeAttr('data-msgkey');
             $card.attr('aria-busy', 'true');
-            $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline'));
+            $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline')).attr('data-msgkey', 'VAS_125_OpenPipeline');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_125_OpenPipelineWidget/GetOpenPipeline',
@@ -231,8 +237,8 @@
             // shows that total so the headline KPI stays useful.
             if (data.data_complete === false && pipelineValue === 0 && customerCount > 0) {
                 $value.text('—').removeAttr('title');
-                $meta.text(label('VAS_125_RateUnavailable', 'Currency rate unavailable')).removeAttr('title');
-                $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + label('VAS_125_RateUnavailable', 'Currency rate unavailable'));
+                $meta.text(label('VAS_125_RateUnavailable', 'Currency rate unavailable')).attr('data-msgkey', 'VAS_125_RateUnavailable').removeAttr('title');
+                $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + label('VAS_125_RateUnavailable', 'Currency rate unavailable')).attr('data-msgkey', 'VAS_125_OpenPipeline, VAS_125_RateUnavailable');
                 return;
             }
 
@@ -240,26 +246,27 @@
             if (customerCount <= 0) {
                 var zero = formatCompactAmount(0, data.currency_symbol, data.currency_iso, data.std_precision);
                 $value.text(zero).attr('title', formatFullAmount(0, data.currency_symbol, data.currency_iso, data.std_precision));
-                $meta.text(label('VAS_125_NoOpenOpportunities', 'No open opportunities')).removeAttr('title');
-                $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + zero + '; ' + label('VAS_125_NoOpenOpportunities', 'No open opportunities'));
+                $meta.text(label('VAS_125_NoOpenOpportunities', 'No open opportunities')).attr('data-msgkey', 'VAS_125_NoOpenOpportunities').removeAttr('title');
+                $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + zero + '; ' + label('VAS_125_NoOpenOpportunities', 'No open opportunities')).attr('data-msgkey', 'VAS_125_OpenPipeline, VAS_125_NoOpenOpportunities');
                 return;
             }
 
             var compact = formatCompactAmount(data.pipeline_value, data.currency_symbol, data.currency_iso, data.std_precision);
             var full = formatFullAmount(data.pipeline_value, data.currency_symbol, data.currency_iso, data.std_precision);
             var countText = clientsWithOppsText(customerCount);
+            var countKey = clientsWithOppsKey(customerCount);
 
             $value.text(compact).attr('title', full);
-            $meta.text(countText).removeAttr('title');
-            $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + full + '; ' + countText);
+            $meta.text(countText).attr('data-msgkey', countKey).removeAttr('title');
+            $card.attr('aria-label', label('VAS_125_OpenPipeline', 'Open pipeline') + ': ' + full + '; ' + countText).attr('data-msgkey', 'VAS_125_OpenPipeline, ' + countKey);
         }
 
         // Error state - keep the tile + label, show a dash, never substitute demo
         // values (spec §States Error).
         function showError() {
             $value.text('—').removeAttr('title');
-            $meta.text(label('VAS_125_PipelineUnavailable', 'Pipeline unavailable')).removeAttr('title');
-            $card.attr('aria-label', label('VAS_125_PipelineUnavailable', 'Pipeline unavailable'));
+            $meta.text(label('VAS_125_PipelineUnavailable', 'Pipeline unavailable')).attr('data-msgkey', 'VAS_125_PipelineUnavailable').removeAttr('title');
+            $card.attr('aria-label', label('VAS_125_PipelineUnavailable', 'Pipeline unavailable')).attr('data-msgkey', 'VAS_125_PipelineUnavailable');
         }
 
         // Resolve the window hosting this widget so the framework navigates the
@@ -323,6 +330,7 @@
         function createDrill() {
             drill = VAS.KpiDrill({
                 title: label('VAS_125_DrillTitle', 'Open pipeline'),
+                titleMsgKey: 'VAS_125_DrillTitle',
                 endpoint: 'VAS_139_HighValuePipelineWidget/GetRows',
                 pageSize: 7,
                 mapData: function (data) {
@@ -347,13 +355,16 @@
                     var isLead = bpId <= 0;
                     var meta = h.formatCount(opps) + ' ' + oppWord;
                     if (isLead) { meta += ' · ' + label('VAS_125_Lead', 'Lead'); }
+                    var metaMsgKey = (opps === 1 ? 'VAS_125_Opp' : 'VAS_125_Opps') + (isLead ? ', VAS_125_Lead' : '');
                     return {
                         bpId: bpId,
                         navId: isLead ? leadId : bpId,
                         navKind: isLead ? 'LEAD' : 'BP',
                         title: item.customerName,
                         meta: meta,
-                        valueText: h.formatMoney(item.pipeline, cur)
+                        metaMsgKey: metaMsgKey,
+                        valueText: h.formatMoney(item.pipeline, cur),
+                        valueTitle: h.fullMoney(item.pipeline, cur)
                     };
                 },
                 navigate: openDrillRow
@@ -372,7 +383,7 @@
                 '</div>'
             );
 
-            $card.find('.vas125-label').text(label('VAS_125_OpenPipeline', 'Open pipeline'));
+            $card.find('.vas125-label').text(label('VAS_125_OpenPipeline', 'Open pipeline')).attr('data-msgkey', 'VAS_125_OpenPipeline');
             $value = $card.find('.vas125-value');
             $meta = $card.find('.vas125-meta');
             $root.append($card);

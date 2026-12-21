@@ -17,6 +17,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VAS.Controllers
@@ -29,7 +30,8 @@ namespace VAS.Controllers
     ///                                (C_InvoicePaySchedule, same rule as VAS_124).
     ///                 unresponded  - customers with an active, unresolved, open
     ///                                R_Request (CloseDate NULL, not resolved/processed).
-    ///                 unsegmented  - active customers with C_BP_Group_ID IS NULL.
+    ///                 unsegmented  - active customers with no active membership in any active
+    ///                                segment (target list) - same rule as VAS_141 / VAS_302.
     ///                 onbIncomplete- active customers whose profile completion &lt; 100,
     ///                                scored 20 points per profile section (same rule
     ///                                as VAS_136; the C_Project onboarding columns
@@ -39,6 +41,16 @@ namespace VAS.Controllers
     ///               main physical table.
     /// Chronological development:
     ///   VAI052      2026-07-22 Created
+    ///   VAI052      2026-11-18 Oracle fixes: profile-completion score without a nested correlated
+    ///                          inline view (ORA-00904); each bind placeholder used once (ORA-01008)
+    ///   VAI052      2026-11-26 Unsegmented = no active target-list membership (as VAS_141 / VAS_302);
+    ///                          the old C_BP_Group_ID IS NULL test always counted 0
+    ///               2026-12-08 Overdue drill-down amount excludes tax (due amount pro-rated
+    ///                          by invoice net / grand total, before conversion)
+    ///               2026-12-10 Overdue drill-down amount includes tax again (gross DueAmt)
+    ///   VAI052      2026-12-14 Representative shows the full name (Name and LastName).
+    ///   VAI052      2026-12-14 Customers only: business partners flagged as prospect are
+    ///                          excluded.
     /// </summary>
     public class VAS_137_NeedsAttentionWidgetController : Controller
     {
@@ -47,17 +59,17 @@ namespace VAS.Controllers
         private const int MaxPageSize = 7;
 
         // Profile completion % (0..100): 20 points per profile section that has data.
-        // Correlated to the outer C_BPartner alias "bp". Same expression as VAS_136.
-        private const string ProfileCompletionExpr = @"COALESCE((
-                        SELECT SUM(t.Cnt)
-                        FROM (
-                            SELECT DISTINCT 20 AS Cnt FROM C_BPartner
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM C_BPartner_Location bpl WHERE bpl.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM AD_User bpu WHERE bpu.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM C_BP_BankAccount bpb WHERE bpb.C_BPartner_ID = bp.C_BPartner_ID
-                            UNION ALL SELECT DISTINCT 20 AS Cnt FROM FRPT_BP_Customer_Acct bpc WHERE bpc.C_BPartner_ID = bp.C_BPartner_ID
-                        ) t
-                    ), 0)";
+        // Correlated to the outer C_BPartner alias "bp". Same score as VAS_136: the business
+        // partner record itself is 20, then 20 for each section that has a row (location,
+        // contact, bank account, customer accounting).
+        // Oracle: every EXISTS correlates ONE level up to "bp". The earlier form correlated
+        // from inside an inline view (SELECT SUM(t.Cnt) FROM (... WHERE x.C_BPartner_ID =
+        // bp.C_BPartner_ID) t), which Oracle rejects with ORA-00904 (invalid identifier).
+        private const string ProfileCompletionExpr = @"(20
+                    + CASE WHEN EXISTS (SELECT 1 FROM C_BPartner_Location bpl WHERE bpl.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM AD_User bpu WHERE bpu.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM C_BP_BankAccount bpb WHERE bpb.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END
+                    + CASE WHEN EXISTS (SELECT 1 FROM FRPT_BP_Customer_Acct bpc WHERE bpc.C_BPartner_ID = bp.C_BPartner_ID) THEN 20 ELSE 0 END)";
 
         /// <summary>Overdue = due strictly before today (dialect-correct truncation).</summary>
         private string OverdueDateCondition()
@@ -106,7 +118,7 @@ namespace VAS.Controllers
                 SELECT COUNT(DISTINCT i.C_BPartner_ID) AS Cnt
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE ips.IsActive = 'Y'
                   AND ips.VA009_IsPaid = 'N'" + OverdueDateCondition() + @"
                   AND i.DocStatus IN ('CO', 'CL')
@@ -121,7 +133,7 @@ namespace VAS.Controllers
             string sql = @"
                 SELECT COUNT(DISTINCT r.C_BPartner_ID) AS Cnt
                 FROM R_Request r
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID IS NOT NULL
@@ -132,28 +144,60 @@ namespace VAS.Controllers
             return ReadScalarInt(ctx, sql);
         }
 
+        /// <summary>
+        /// "Unsegmented" = no active membership in any active segment (Onfinity target list:
+        /// C_TargetList -> C_MasterTargetList) - the same population as VAS_141.GetUnsegmented and
+        /// VAS_302. (It used to test C_BP_Group_ID IS NULL; that is the mandatory business partner
+        /// group, so it was always 0.) The tenant is matched on bp.AD_Client_ID, not a second
+        /// @Client_ID bind, because this controller binds each placeholder once.
+        /// </summary>
+        private const string UnsegmentedCondition = @"
+                  AND NOT EXISTS (
+                      SELECT 1 FROM C_TargetList tl
+                      INNER JOIN C_MasterTargetList mtl ON (mtl.C_MasterTargetList_ID=tl.C_MasterTargetList_ID AND mtl.AD_Client_ID=tl.AD_Client_ID AND mtl.IsActive = 'Y')
+                      WHERE tl.C_BPartner_ID=bp.C_BPartner_ID
+                        AND tl.IsActive = 'Y'
+                        AND tl.AD_Client_ID = bp.AD_Client_ID
+                  )";
+
         private int CountUnsegmented(Ctx ctx)
         {
             string sql = @"
                 SELECT COUNT(DISTINCT bp.C_BPartner_ID) AS Cnt
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
-                  AND bp.AD_Client_ID = @Client_ID
-                  AND bp.C_BP_Group_ID IS NULL";
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
+                  AND bp.AD_Client_ID = @Client_ID" + UnsegmentedCondition;
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             return ReadScalarInt(ctx, sql);
         }
 
-        private int CountOnbIncomplete(Ctx ctx)
+        /// <summary>
+        /// Active customers in MRole scope. Kept as a plain SELECT (no sub-select in the
+        /// select list): MRole.AddAccessSQL's parser rejects a main SELECT that has a FROM
+        /// inside its select list ("More than one FROM clause" / "TableName not correctly
+        /// parsed"), so the profile score is computed OUTSIDE this query, over the CTE.
+        /// </summary>
+        private string CustomerScopeSql(Ctx ctx, string extraColumns)
         {
-            string sql = @"
-                SELECT SUM(CASE WHEN " + ProfileCompletionExpr + @" < 100 THEN 1 ELSE 0 END) AS Cnt
+            string scopeSql = @"
+                SELECT bp.C_BPartner_ID AS C_BPartner_ID" + extraColumns + @"
                 FROM C_BPartner bp
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
                   AND bp.AD_Client_ID = @Client_ID";
-            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            return MRole.GetDefault(ctx).AddAccessSQL(scopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+        }
+
+        private int CountOnbIncomplete(Ctx ctx)
+        {
+            // The outer FROM aliases the CTE as "bp" so ProfileCompletionExpr correlates to it.
+            string sql = @"
+                WITH Scope AS (
+                    " + CustomerScopeSql(ctx, "") + @"
+                )
+                SELECT SUM(CASE WHEN " + ProfileCompletionExpr + @" < 100 THEN 1 ELSE 0 END) AS Cnt
+                FROM Scope bp";
             return ReadScalarInt(ctx, sql);
         }
 
@@ -201,6 +245,9 @@ namespace VAS.Controllers
             }
         }
 
+        /// <summary>Schedule due amount including tax (alias "ips").</summary>
+        private const string DueAmtExpr = "COALESCE(ips.DueAmt, 0)";
+
         private JsonResult OverdueList(Ctx ctx, int offset, int limit)
         {
             SchemaCurrency currency = GetSchemaCurrency(ctx);
@@ -208,14 +255,12 @@ namespace VAS.Controllers
             string overdueSql = @"
                 SELECT i.C_BPartner_ID AS Bp_Id,
                        COUNT(DISTINCT i.C_Invoice_ID) AS Inv_Count,
-                       COALESCE(SUM(CASE
-                           WHEN i.IsReturnTrx = 'N' THEN CurrencyConvert(COALESCE(ips.DueAmt, 0), i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
-                           WHEN i.IsReturnTrx = 'Y' THEN -CurrencyConvert(COALESCE(ips.DueAmt, 0), i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)
-                           ELSE 0 END), 0) AS Amt,
+                       COALESCE(SUM(CASE WHEN COALESCE(i.IsReturnTrx, 'N') = 'Y' THEN -1 ELSE 1 END
+                           * CurrencyConvert(" + DueAmtExpr + @", i.C_Currency_ID, @Ccy_ID, i.DateAcct, i.C_ConversionType_ID, i.AD_Client_ID, i.AD_Org_ID)), 0) AS Amt,
                        MIN(ips.DueDate) AS Oldest_Due
                 FROM C_InvoicePaySchedule ips
                 INNER JOIN C_Invoice i ON (ips.C_Invoice_ID=i.C_Invoice_ID AND i.IsActive = 'Y')
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=i.C_BPartner_ID AND bp.AD_Client_ID=i.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE ips.IsActive = 'Y'
                   AND ips.VA009_IsPaid = 'N'" + OverdueDateCondition() + @"
                   AND i.DocStatus IN ('CO', 'CL')
@@ -236,7 +281,7 @@ namespace VAS.Controllers
                        o.Oldest_Due AS Oldest_Due,
                        COUNT(1) OVER () AS Total
                 FROM Overdue o
-                INNER JOIN C_BPartner bpn ON (bpn.C_BPartner_ID=o.Bp_Id AND bpn.AD_Client_ID = @Client_ID)
+                INNER JOIN C_BPartner bpn ON (bpn.C_BPartner_ID=o.Bp_Id)
                 ORDER BY o.Oldest_Due ASC, o.Amt DESC, bpn.Name ASC
                 OFFSET " + offset + @" ROWS FETCH NEXT " + limit + @" ROWS ONLY";
 
@@ -245,10 +290,13 @@ namespace VAS.Controllers
             IDataReader dr = null;
             try
             {
+                // Oracle binds positionally: each placeholder appears once in the SQL, and the
+                // parameters are listed in the order they appear (@Ccy_ID in the SELECT list,
+                // then @Client_ID in the WHERE).
                 dr = DB.ExecuteReader(sql, new SqlParameter[]
                 {
-                    new SqlParameter("@Client_ID", ctx.GetAD_Client_ID()),
-                    new SqlParameter("@Ccy_ID", currency.CurrencyId)
+                    new SqlParameter("@Ccy_ID", currency.CurrencyId),
+                    new SqlParameter("@Client_ID", ctx.GetAD_Client_ID())
                 });
                 while (dr != null && dr.Read())
                 {
@@ -291,7 +339,7 @@ namespace VAS.Controllers
                        COUNT(r.R_Request_ID) AS Req_Count,
                        MIN(COALESCE(r.DateLastAction, r.Created)) AS Oldest_Waiting
                 FROM R_Request r
-                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y')
+                INNER JOIN C_BPartner bp ON (bp.C_BPartner_ID=r.C_BPartner_ID AND bp.AD_Client_ID=r.AD_Client_ID AND bp.IsActive = 'Y' AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N')
                 WHERE r.IsActive = 'Y'
                   AND r.AD_Client_ID = @Client_ID
                   AND r.C_BPartner_ID IS NOT NULL
@@ -312,7 +360,7 @@ namespace VAS.Controllers
                        u.Oldest_Waiting AS Oldest_Waiting,
                        COUNT(1) OVER () AS Total
                 FROM Unresponded u
-                INNER JOIN C_BPartner bpn ON (bpn.C_BPartner_ID=u.Bp_Id AND bpn.AD_Client_ID = @Client_ID)
+                INNER JOIN C_BPartner bpn ON (bpn.C_BPartner_ID=u.Bp_Id)
                 ORDER BY u.Oldest_Waiting ASC, u.Req_Count DESC, bpn.Name ASC
                 OFFSET " + offset + @" ROWS FETCH NEXT " + limit + @" ROWS ONLY";
 
@@ -350,14 +398,13 @@ namespace VAS.Controllers
                 SELECT bp.C_BPartner_ID AS Id,
                        bp.Name AS Name,
                        bp.Value AS Code,
-                       COALESCE(rep.Name, N'') AS Rep,
+                       TRIM(COALESCE(rep.Name, N'') || ' ' || COALESCE(rep.LastName, N'')) AS Rep,
                        COUNT(1) OVER () AS Total
                 FROM C_BPartner bp
                 LEFT OUTER JOIN AD_User rep ON (rep.AD_User_ID=bp.SalesRep_ID AND rep.AD_Client_ID=bp.AD_Client_ID AND rep.IsActive = 'Y')
                 WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
-                  AND bp.AD_Client_ID = @Client_ID
-                  AND bp.C_BP_Group_ID IS NULL";
+                  AND bp.IsCustomer = 'Y' AND COALESCE(bp.IsProspect, 'N') = 'N'
+                  AND bp.AD_Client_ID = @Client_ID" + UnsegmentedCondition;
             sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             sql += @"
                 ORDER BY bp.Updated DESC, bp.Name ASC
@@ -377,7 +424,7 @@ namespace VAS.Controllers
                         id = Util.GetValueOfInt(dr["Id"]),
                         name = Util.GetValueOfString(dr["Name"]),
                         code = Util.GetValueOfString(dr["Code"]),
-                        rep = Util.GetValueOfString(dr["Rep"])
+                        rep = Util.GetValueOfString(dr["Rep"]) ?? ""
                     });
                 }
             }
@@ -391,23 +438,20 @@ namespace VAS.Controllers
 
         private JsonResult OnbIncompleteList(Ctx ctx, int offset, int limit)
         {
-            string scopeSql = @"
-                SELECT bp.C_BPartner_ID AS Id,
-                       bp.Name AS Name,
-                       bp.Updated AS Updated_At,
-                       " + ProfileCompletionExpr + @" AS Progress
-                FROM C_BPartner bp
-                WHERE bp.IsActive = 'Y'
-                  AND bp.IsCustomer = 'Y'
-                  AND bp.AD_Client_ID = @Client_ID";
-            scopeSql = MRole.GetDefault(ctx).AddAccessSQL(scopeSql, "bp", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
-
+            // Scope = MRole-filtered customers (plain SELECT); Scored adds the profile score
+            // over it (alias "bp" so ProfileCompletionExpr correlates to the CTE).
             string sql = @"
                 WITH Scope AS (
-                    " + scopeSql + @"
+                    " + CustomerScopeSql(ctx, ", bp.Name AS Name") + @"
+                ),
+                Scored AS (
+                    SELECT bp.C_BPartner_ID AS Id,
+                           bp.Name AS Name,
+                           " + ProfileCompletionExpr + @" AS Progress
+                    FROM Scope bp
                 )
                 SELECT s.Id, s.Name, s.Progress, COUNT(1) OVER () AS Total
-                FROM Scope s
+                FROM Scored s
                 WHERE s.Progress < 100
                 ORDER BY s.Progress ASC, s.Name ASC, s.Id ASC
                 OFFSET " + offset + @" ROWS FETCH NEXT " + limit + @" ROWS ONLY";

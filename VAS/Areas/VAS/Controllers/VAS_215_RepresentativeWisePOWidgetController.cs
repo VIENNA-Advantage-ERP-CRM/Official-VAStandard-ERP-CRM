@@ -12,6 +12,7 @@
  *                     now divides the representative's COMPLETED PO value by the month's COMPLETED
  *                     PO value (DocStatus CO only - Closed POs are not counted). Drafted and in-process POs no
  *                     longer inflate it. PO value / POs raised cards are unchanged.
+ *   VAS163 2026-12-14 Representative shown with first and last name (VAS_UserNameSql.FullName).
  ***********************************************************/
 
 using Newtonsoft.Json;
@@ -24,6 +25,7 @@ using VAdvantage.DataBase;
 using VAdvantage.Logging;
 using VAdvantage.Model;
 using VAdvantage.Utility;
+using VASLogic.Classes;
 using VIS.Filters;
 
 namespace VIS.Controllers
@@ -68,7 +70,7 @@ namespace VIS.Controllers
                     SELECT
                         o.C_Order_ID,
                         o.SalesRep_ID AS representative_id,
-                        rep.Name AS representative_name,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS representative_name,
                         o.DateOrdered,
                         o.DatePromised,
                         -- OrderCompletionDatetime is a POS-shift field, NULL for ordinary vendor POs, so the
@@ -92,7 +94,7 @@ namespace VIS.Controllers
                       AND o.DocStatus NOT IN ('VO', 'RE')
                       AND o.DateOrdered >= @MonthStart
                       AND o.DateOrdered < @MonthEnd
-                    ORDER BY rep.Name, o.DateOrdered, o.C_Order_ID";
+                    ORDER BY " + VAS_UserNameSql.FullName("rep") + @", o.DateOrdered, o.C_Order_ID";
 
                 SqlParameter[] parameters = new SqlParameter[]
                 {
@@ -273,7 +275,7 @@ namespace VIS.Controllers
                         o.AD_Org_ID,
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
-                        rep.Name AS SalesRepName,
+                        " + VAS_UserNameSql.FullName("rep") + @" AS SalesRepName,
                         COALESCE(o.TotalLines, 0) AS PoValueDoc, -- Sub total (excl. taxes) per specification
                         (SELECT COUNT(ol.C_OrderLine_ID) FROM C_OrderLine ol WHERE ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y') AS LineCount,
                         (SELECT SUM(COALESCE(ol.QtyOrdered, 0)) FROM C_OrderLine ol LEFT JOIN M_Product prd ON prd.M_Product_ID = ol.M_Product_ID WHERE ol.C_Order_ID = o.C_Order_ID AND ol.IsActive = 'Y' AND prd.ProductType = 'I') AS OrderedQty,
@@ -537,11 +539,15 @@ namespace VIS.Controllers
                         bp.Name AS VendorName,
                         wh.Name AS WarehouseName,
                         usr.Name AS CreatedByName,
-                        o.Created AS CreatedOn
+                        o.Created AS CreatedOn,
+                        dcur.ISO_Code AS DocCurIso,
+                        dcur.CurSymbol AS DocCurSymbol,
+                        dcur.StdPrecision AS DocCurPrecision
                     FROM C_Order o
                     INNER JOIN C_BPartner bp ON bp.C_BPartner_ID = o.C_BPartner_ID
                     LEFT JOIN M_Warehouse wh ON wh.M_Warehouse_ID = o.M_Warehouse_ID
                     LEFT JOIN AD_User usr ON usr.AD_User_ID = o.CreatedBy
+                    LEFT JOIN C_Currency dcur ON dcur.C_Currency_ID = o.C_Currency_ID
                     WHERE o.C_Order_ID = @OrderID
                       AND o.AD_Client_ID = @ClientID";
 
@@ -553,12 +559,20 @@ namespace VIS.Controllers
 
                 object orderHeader = null;
                 string parentDocStatus = "DR";
+                // VAS163 2026-11-12: line rate / amount are in the order's own currency - sent so the client
+                // formats them with that currency (they were shown with the functional currency).
+                string docCurIso = "";
+                string docCurSymbol = "";
+                int docCurPrecision = curInfo.StdPrecision;
 
                 using (IDataReader dr = DB.ExecuteReader(orderSql, orderParams, null))
                 {
                     if (dr != null && dr.Read())
                     {
                         parentDocStatus = Util.GetValueOfString(dr["DocStatus"]);
+                        docCurIso = Util.GetValueOfString(dr["DocCurIso"]);
+                        docCurSymbol = Util.GetValueOfString(dr["DocCurSymbol"]);
+                        if (dr["DocCurPrecision"] != DBNull.Value) { docCurPrecision = Util.GetValueOfInt(dr["DocCurPrecision"]); }
                         DateTime? dtOrd = Util.GetValueOfDateTime(dr["DateOrdered"]);
                         DateTime? dtProm = Util.GetValueOfDateTime(dr["DatePromised"]);
                         DateTime? dtCreated = Util.GetValueOfDateTime(dr["CreatedOn"]);
@@ -710,7 +724,10 @@ namespace VIS.Controllers
                     lines = linesList,
                     curSymbol = curInfo.CurSymbol,
                     curIso = curInfo.CurIso,
-                    stdPrecision = curInfo.StdPrecision
+                    stdPrecision = curInfo.StdPrecision,
+                    docCurIso = docCurIso,             // VAS163 2026-11-12
+                    docCurSymbol = docCurSymbol,
+                    docCurPrecision = docCurPrecision
                 }), JsonRequestBehavior.AllowGet);
             }
             catch (Exception ex)
@@ -765,9 +782,11 @@ namespace VIS.Controllers
         {
             CurrencyInfo info = new CurrencyInfo
             {
+                // VAS163 2026-11-12: no hard-coded INR/₹ fallback - without an accounting schema currency the
+                // client shows plain locale numbers instead of guessing a currency.
                 CurrencyId = 0,
-                CurSymbol = "₹",
-                CurIso = "INR",
+                CurSymbol = "",
+                CurIso = "",
                 StdPrecision = 2
             };
 

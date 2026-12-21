@@ -28,11 +28,15 @@ using System.Data;
 using System.Globalization;
 using System.Data.SqlClient;
 using System.Web.Mvc;
+using System.Web.SessionState;
 using VAdvantage.Model;
 using VAdvantage.Utility;
 
 namespace VAS.Areas.VAS.Controllers
 {
+    /* VAS163 2026-12-07: performance - read-only session, so search requests no longer queue
+       behind (or hold up) the user's other requests. */
+    [SessionState(SessionStateBehavior.ReadOnly)]
     public class VAS_091_MaterialReceiptSearchWidgetController : Controller
     {
         string strQuery = "";
@@ -154,7 +158,7 @@ namespace VAS.Areas.VAS.Controllers
                         DocumentNo = docNo,
                         Title      = title,
                         Amount     = Util.GetValueOfDecimal(row["Amount"]),
-                        DocDate    = d.HasValue ? d.Value.ToString("yyyy-MM-dd") : "",
+                        DocDate    = d.HasValue ? d.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "", // VAS163 2026-11-12: ISO in invariant culture
                         DocStatus  = Util.GetValueOfString(row["DocStatus"])
                     });
                 }

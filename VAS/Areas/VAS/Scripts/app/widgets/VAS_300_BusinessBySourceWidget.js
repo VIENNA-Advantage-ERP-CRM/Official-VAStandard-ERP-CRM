@@ -46,6 +46,7 @@
  * 16  | Close                           | VAS_300_Close
  * 17  | last {0} months                 | VAS_300_LastMonths
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -131,9 +132,17 @@
             if (translatedTexts === null) { loadMessages(); }
             var text = translatedTexts ? translatedTexts[key] : null;
             if (!text || text === key || String(text).charAt(0) === '[') {
-                return fallback != null ? fallback : key;
+                return key;   // VAI154: text only from AD_Message, no English backup
             }
             return text;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (arguments[i] && keys.indexOf(arguments[i]) < 0) { keys.push(arguments[i]); }
+            }
+            return keys.length ? ' data-msgkey="' + keys.join(', ') + '"' : '';
         }
         function escapeHtml(value) {
             if (value == null) { return ''; }
@@ -176,7 +185,7 @@
             var sign = n < 0 ? '-' : '';
             var iso = (cur && cur.iso) || '';
             var symbol = (cur && (cur.symbol || cur.iso)) || '';
-            var compact = VIS.Util.formatCompactAmount(n, iso, precisionOf(cur));
+            var compact = VIS.Util.BrowserCultureFormatter.formatCompactAmount(n, iso, precisionOf(cur));
             // Currency symbol placed per the browser locale (before / after the number).
             if (iso) {
                 try {
@@ -196,6 +205,17 @@
                 } catch (e) { /* fall back to the server symbol in front */ }
             }
             return sign + symbol + compact;
+        }
+        // 2026-11-18: hover tooltip - the FULL amount (browser culture, currency precision)
+        // behind a compact amount. fullTitleAttr() gives a ' title="..."' fragment (or '').
+        function fullTitleAttr(value, cur) {
+            if (!(window.VIS && VIS.Util && VIS.Util.BrowserCultureFormatter && typeof VIS.Util.BrowserCultureFormatter.formatFullAmount === 'function')) { return ''; }
+            var n = Number(value || 0); if (!isFinite(n)) { n = 0; }
+            var full = VIS.Util.BrowserCultureFormatter.formatFullAmount(n, (cur && cur.iso) || '', precisionOf(cur));
+            return full ? ' title="' + escapeHtml(full) + '"' : '';
+        }
+        function moneyHtml(value, cur) {
+            return '<span' + fullTitleAttr(value, cur) + '>' + escapeHtml(formatMoney(value, cur)) + '</span>';
         }
         var AVATAR_COLORS = ['#1F83FF', '#5F4AA6', '#0B6B45', '#D78B10', '#0083DA', '#A33F3F'];
         function avatarColor(text) {
@@ -228,8 +248,8 @@
         function togHtml() {
             var is3 = srcPeriod === 'biz3';
             return '<div class="vas300-tog">' +
-                '<button type="button" class="vas300-togbtn' + (is3 ? ' is-active' : '') + '" data-period="biz3">' + escapeHtml(label('VAS_300_3Mo', '3 mo')) + '</button>' +
-                '<button type="button" class="vas300-togbtn' + (!is3 ? ' is-active' : '') + '" data-period="biz6">' + escapeHtml(label('VAS_300_6Mo', '6 mo')) + '</button>' +
+                '<button type="button" class="vas300-togbtn' + (is3 ? ' is-active' : '') + '" data-period="biz3" data-msgkey="VAS_300_3Mo">' + escapeHtml(label('VAS_300_3Mo', '3 mo')) + '</button>' +
+                '<button type="button" class="vas300-togbtn' + (!is3 ? ' is-active' : '') + '" data-period="biz6" data-msgkey="VAS_300_6Mo">' + escapeHtml(label('VAS_300_6Mo', '6 mo')) + '</button>' +
             '</div>';
         }
         function setSrcPeriod(period) {
@@ -243,7 +263,7 @@
         /* ---------- Distribution ---------- */
 
         function loadDistribution() {
-            renderState(label('Loading', 'Loading…'));
+            renderState(label('Loading', 'Loading…'), 'Loading');
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_300_BusinessBySourceWidget/GetDistribution',
                 type: 'GET', cache: false,
@@ -253,17 +273,18 @@
                     if (data && data.error) { renderError(); return; }
                     widgetCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     var months = srcPeriod === 'biz6' ? 6 : 3;
-                    $sub.text(formatMoney(data.total, widgetCurrency) + ' · ' + label('VAS_300_LastMonths', 'last {0} months').replace('{0}', formatCount(months)));
+                    $sub.html(moneyHtml(data.total, widgetCurrency) + escapeHtml(' · ' + label('VAS_300_LastMonths', 'last {0} months').replace('{0}', formatCount(months))))
+                        .attr('data-msgkey', 'VAS_300_LastMonths');
                     renderSources(data.items || [], Number(data.total || 0));
                 },
                 error: renderError
             });
         }
 
-        function renderState(message) { $body.html('<div class="vas300-state">' + escapeHtml(message) + '</div>'); }
+        function renderState(message, msgKey) { $body.html('<div class="vas300-state"' + msgKeyAttr(msgKey) + '>' + escapeHtml(message) + '</div>'); }
         function renderError() {
-            $body.html('<div class="vas300-state">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) +
-                ' <button type="button" class="vas300-retry">' + escapeHtml(label('VAS_300_Retry', 'Retry')) + '</button></div>');
+            $body.html('<div class="vas300-state" data-msgkey="VAS_300_UnableToLoad">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) +
+                ' <button type="button" class="vas300-retry" data-msgkey="VAS_300_Retry">' + escapeHtml(label('VAS_300_Retry', 'Retry')) + '</button></div>');
         }
 
         function srcRowHtml(src, total) {
@@ -274,7 +295,7 @@
                         '<span class="vas300-sw" style="background:' + src.color + '"></span>' +
                         '<span class="vas300-src-name" title="' + escapeHtml(src.name) + '">' + escapeHtml(src.name) + '</span>' +
                     '</button>' +
-                    '<span class="vas300-src-v">' + escapeHtml(formatMoney(src.value, widgetCurrency)) + ' · ' + escapeHtml(formatPercent(share, 0)) + '</span>' +
+                    '<span class="vas300-src-v">' + moneyHtml(src.value, widgetCurrency) + ' · ' + escapeHtml(formatPercent(share, 0)) + '</span>' +
                 '</div>' +
                 '<div class="vas300-bar"><div style="width:' + share + '%;background:' + src.color + '"></div></div>' +
             '</div>';
@@ -285,7 +306,7 @@
             distTotal = total || 0;
             srcPage = 0;
             if (!allSources.length) {
-                renderState(label('VAS_300_NothingHere', 'Nothing here right now.'));
+                renderState(label('VAS_300_NothingHere', 'Nothing here right now.'), 'VAS_300_NothingHere');
                 return;
             }
             renderSrcPage();
@@ -307,11 +328,11 @@
                 var srcOf = label('VAS_300_Of', 'of');
                 var srcHelper = label('VAS_300_Showing', 'Showing') + ' ' + formatCount(from) + '–' + formatCount(to) + ' ' + srcOf + ' ' + formatCount(count);
                 html += '<div class="vas300-wpager">' +
-                    '<span class="vas300-wpglabel">' + escapeHtml(srcHelper) + '</span>' +
+                    '<span class="vas300-wpglabel" data-msgkey="VAS_300_Showing, VAS_300_Of">' + escapeHtml(srcHelper) + '</span>' +
                     '<span class="vas300-wpgctl">' +
-                        '<button type="button" class="vas300-wpgbtn" data-srcdir="prev" aria-label="' + escapeHtml(label('VAS_300_PrevPage', 'Previous page')) + '" ' + (srcPage <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                        '<span class="vas300-wpgtext">' + escapeHtml(formatCount(srcPage + 1) + ' ' + srcOf + ' ' + formatCount(pages)) + '</span>' +
-                        '<button type="button" class="vas300-wpgbtn" data-srcdir="next" aria-label="' + escapeHtml(label('VAS_300_NextPage', 'Next page')) + '" ' + (srcPage >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                        '<button type="button" class="vas300-wpgbtn" data-srcdir="prev" data-msgkey="VAS_300_PrevPage" aria-label="' + escapeHtml(label('VAS_300_PrevPage', 'Previous page')) + '" ' + (srcPage <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                        '<span class="vas300-wpgtext" data-msgkey="VAS_300_Of">' + escapeHtml(formatCount(srcPage + 1) + ' ' + srcOf + ' ' + formatCount(pages)) + '</span>' +
+                        '<button type="button" class="vas300-wpgbtn" data-srcdir="next" data-msgkey="VAS_300_NextPage" aria-label="' + escapeHtml(label('VAS_300_NextPage', 'Next page')) + '" ' + (srcPage >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                     '</span>' +
                 '</div>';
             }
@@ -332,7 +353,7 @@
             if (!sourceId) { return; }
             listSourceId = sourceId;
             listOffset = 0;
-            $listTitle.text(label('VAS_300_SourceTitle', 'Source') + ' · ' + (sourceName || ''));
+            $listTitle.text(label('VAS_300_SourceTitle', 'Source') + ' · ' + (sourceName || '')).attr('data-msgkey', 'VAS_300_SourceTitle');
             $list.addClass('is-open').attr('aria-hidden', 'false');
             $('body').addClass('vas300-modal-open');
             loadList();
@@ -344,7 +365,7 @@
         }
         function loadList() {
             var seq = ++listSeq;
-            $listBody.html('<div class="vas300-state">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
+            $listBody.html('<div class="vas300-state" data-msgkey="Loading">' + escapeHtml(label('Loading', 'Loading…')) + '</div>');
             $listPager.empty();
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_300_BusinessBySourceWidget/GetSourceList',
@@ -353,12 +374,12 @@
                 success: function (response) {
                     if (seq !== listSeq) { return; }
                     var data = parseResponse(response);
-                    if (data && data.error) { $listBody.html('<div class="vas300-state">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) + '</div>'); return; }
+                    if (data && data.error) { $listBody.html('<div class="vas300-state" data-msgkey="VAS_300_UnableToLoad">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) + '</div>'); return; }
                     listTotal = Number(data.total || 0);
                     listCurrency = { symbol: data.currency_symbol || '', iso: data.currency_iso || '', precision: data.std_precision };
                     renderListRows(data.items || []);
                 },
-                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas300-state">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) + '</div>'); } }
+                error: function () { if (seq === listSeq) { $listBody.html('<div class="vas300-state" data-msgkey="VAS_300_UnableToLoad">' + escapeHtml(label('VAS_300_UnableToLoad', 'Unable to load')) + '</div>'); } }
             });
         }
         function custRowHtml(item) {
@@ -368,14 +389,14 @@
                 '<span class="vas300-avatar" style="background:' + avatarColor(name) + '">' + escapeHtml(initials(name)) + '</span>' +
                 '<span class="vas300-row-main">' +
                     '<span class="vas300-row-title" title="' + escapeHtml(name) + '">' + escapeHtml(name) + '</span>' +
-                    '<span class="vas300-row-meta" title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
+                    '<span class="vas300-row-meta"' + msgKeyAttr(item.ownerName ? '' : 'VAS_300_NoOwner') + ' title="' + escapeHtml(meta) + '">' + escapeHtml(meta) + '</span>' +
                 '</span>' +
-                '<span class="vas300-row-val">' + escapeHtml(formatMoney(item.amount, listCurrency)) + '</span>' +
+                '<span class="vas300-row-val"' + fullTitleAttr(item.amount, listCurrency) + '>' + escapeHtml(formatMoney(item.amount, listCurrency)) + '</span>' +
             '</button>';
         }
         function renderListRows(items) {
             if (!items.length) {
-                $listBody.html('<div class="vas300-state">' + escapeHtml(label('VAS_300_NoCustomers', 'No customers.')) + '</div>');
+                $listBody.html('<div class="vas300-state" data-msgkey="VAS_300_NoCustomers">' + escapeHtml(label('VAS_300_NoCustomers', 'No customers.')) + '</div>');
                 $listPager.empty();
                 return;
             }
@@ -386,11 +407,11 @@
             var of = label('VAS_300_Of', 'of');
             var helper = label('VAS_300_Showing', 'Showing') + ' ' + formatCount(start) + '–' + formatCount(end) + ' ' + of + ' ' + formatCount(listTotal);
             $listPager.html(
-                '<span class="vas300-pglabel">' + escapeHtml(helper) + '</span>' +
+                '<span class="vas300-pglabel" data-msgkey="VAS_300_Showing, VAS_300_Of">' + escapeHtml(helper) + '</span>' +
                 '<span class="vas300-pgctl">' +
-                    '<button type="button" class="vas300-pgbtn" data-dir="prev" aria-label="' + escapeHtml(label('VAS_300_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
-                    '<span class="vas300-pgtext">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
-                    '<button type="button" class="vas300-pgbtn" data-dir="next" aria-label="' + escapeHtml(label('VAS_300_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
+                    '<button type="button" class="vas300-pgbtn" data-dir="prev" data-msgkey="VAS_300_PrevPage" aria-label="' + escapeHtml(label('VAS_300_PrevPage', 'Previous page')) + '" ' + (current <= 0 ? 'disabled' : '') + '>' + icon('chevL') + '</button>' +
+                    '<span class="vas300-pgtext" data-msgkey="VAS_300_Of">' + escapeHtml(formatCount(current + 1) + ' ' + of + ' ' + formatCount(pages)) + '</span>' +
+                    '<button type="button" class="vas300-pgbtn" data-dir="next" data-msgkey="VAS_300_NextPage" aria-label="' + escapeHtml(label('VAS_300_NextPage', 'Next page')) + '" ' + (current >= pages - 1 ? 'disabled' : '') + '>' + icon('chev') + '</button>' +
                 '</span>'
             );
         }
@@ -425,7 +446,7 @@
                     '<div class="vas300-scrim" data-list-close></div>' +
                     '<section class="vas300-panel">' +
                         '<header class="vas300-phead"><h2 class="vas300-ptitle"></h2>' +
-                            '<button type="button" class="vas300-close" data-list-close aria-label="' + escapeHtml(label('VAS_300_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
+                            '<button type="button" class="vas300-close" data-list-close data-msgkey="VAS_300_Close" aria-label="' + escapeHtml(label('VAS_300_Close', 'Close')) + '">' + icon('close') + '</button></header>' +
                         '<div class="vas300-pbody"></div>' +
                         '<footer class="vas300-pfoot"><div class="vas300-pager"></div></footer>' +
                     '</section>' +
@@ -448,7 +469,7 @@
                     '<div class="vas300-head">' +
                         '<div class="vas300-head-l">' +
                             '<span class="vas300-iconwell">' + icon('trend') + '</span>' +
-                            '<div class="vas300-head-txt"><div class="vas300-title">' + escapeHtml(label('VAS_300_BusinessBySource', 'Business by source')) + '</div>' +
+                            '<div class="vas300-head-txt"><div class="vas300-title" data-msgkey="VAS_300_BusinessBySource">' + escapeHtml(label('VAS_300_BusinessBySource', 'Business by source')) + '</div>' +
                                 '<div class="vas300-sub"></div></div>' +
                         '</div>' +
                         '<div class="vas300-togwrap">' + togHtml() + '</div>' +

@@ -8,7 +8,8 @@
  * total value). Clicking a method (donut segment or legend row) opens a
  * read-only drill-down modal of that method's Delivery Orders. The Delivery
  * Order amount is the backend-computed value (line MovementQty x Sales Order
- * line unit price incl. tax) - the obsolete VA077_TotalSalesAmt column is not
+ * line unit price without tax, in the base currency - VAS163 2026-11-27: Sr 65/66; drill-down rows in the
+ * sales order currency, legend and drill-down total in the base currency - VAS163 2026-12-02: Sr 108/66) - the obsolete VA077_TotalSalesAmt column is not
  * used. Never creates/updates/deletes. Plain DOM/jQuery at the framework
  * boundary only.
  * Backend - VAS_154_ShippingMethodWidget/{GetSummary, GetDrillDown}
@@ -40,6 +41,7 @@
  * 23  | January,...,December                      | VAS_154_SHM_MonthsFull
  * 24  | Filter by month                           | VAS_154_SHM_FilterByMonth
  * 25  | Filter by year                            | VAS_154_SHM_FilterByYear
+ * VAS163 2026-12-01: data-msgkey on every element showing a message (coding standard).
  */
 ; VAS = window.VAS || {};
 
@@ -79,6 +81,7 @@
         var modalRows = [];
         var modalPage = 0;
         var modalTotalAmount = 0;
+        var modalTotalCurrency = {};
         var modalPeriodLabel = '';
         var MODAL_ROWS_PER_PAGE = 5;
 
@@ -118,40 +121,42 @@
         function monthsShort() { return browserMonths('short'); }
         function monthsFull() { return browserMonths('long'); }
         function methodName(code) { for (var i = 0; i < METHODS.length; i++) { if (METHODS[i].code === code) { return lbl(METHODS[i].key, METHODS[i].fb); } } return code; }
+        // Message key shown by methodName(code) (data-msgkey; '' when the code is not a known method).
+        function methodKey(code) { for (var i = 0; i < METHODS.length; i++) { if (METHODS[i].code === code) { return METHODS[i].key; } } return ''; }
 
         var currency = {};
 
-        // Same currency-compaction rule used across the dashboard (see Top 10
-        // Highest Selling Products): Indian-numbering currencies (INR and its
-        // South-Asian neighbours) compact as Lakh/Crore; every other currency
-        // (including this system's IQD) compacts as K/M/B. Pulled from the
-        // session's system currency (currency.iso) returned by the controller -
-        // never hardcoded.
-        var INDIAN_NUMBERING_CURRENCIES = ['INR', 'PKR', 'BDT', 'NPR', 'BTN', 'LKR'];
-        function usesIndianNumbering() { return INDIAN_NUMBERING_CURRENCIES.indexOf(String(currency.iso || '').toUpperCase()) >= 0; }
-        // Strips trailing zeros from an already-toFixed string (e.g. "185.50" ->
-        // "185.5", "185.00" -> "185") - same helper as Top 10 Highest Selling.
-        function trimZeros(text) { return text.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1'); }
-
-        // Formats an amount in the system currency (session base currency, returned
-        // by the controller) instead of a hardcoded rupee. Falls back to a plain
-        // grouped number if the currency is unavailable.
-        // VAS163 2026-11-10: browser locale (6-Nov retest2).
-        function formatMoney(value) {
-            var num = Number(value || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
-            var token = currency.iso || currency.symbol || '';
-            return token ? (token + ' ' + num) : num;
+        // VAS163 2026-11-12: no Indian-numbering list, no "token + ' ' + number", no fixed
+        // 0 decimals - the server currency (iso / symbol / precision; a drill-down row
+        // carries its own order currency) goes through the shared helper and the browser
+        // culture decides symbol position, separators and the compact suffix.
+        function formatMoney(value, cur) {
+            var c = (cur && cur.iso !== undefined) ? cur : currency;
+            return VAS.formatAmountByBrowser(Number(value || 0), c.iso || '', c.precision, { symbol: c.symbol || '' });
         }
 
-        // Compact amount for the tight legend column (e.g. "IQD 1.4M", "IQD 185.5K",
-        // or "INR 12.5L" / "INR 1.2Cr" when the system currency uses Indian
-        // numbering) so the shipping-method name keeps its space.
-        // VAS163 2026-11-10: browser locale (6-Nov retest2).
+        // Compact amount for the tight legend column so the shipping-method name keeps its space.
         function formatMoneyShort(value) {
-            var n = Number(value || 0);
-            var num = (n < 0 ? '-' : '') + VIS.Util.formatCompactAmount(Math.abs(n), currency.iso || '');
-            var token = currency.iso || currency.symbol || '';
-            return token ? (token + ' ' + num) : num;
+            return VAS.formatAmountByBrowser(Number(value || 0), currency.iso || '', currency.precision,
+                { compact: true, symbol: currency.symbol || '' });
+        }
+
+        // A drill-down row's own currency (falls back to the session currency).
+        function rowCurrency(d) {
+            return (d && d.currencyIso) ? { iso: d.currencyIso, symbol: d.currencySymbol, precision: d.currencyPrecision } : currency;
+        }
+
+        // VAS163 2026-12-02: Sr 66 the per-currency totalCurrency() guess is gone: the drill-down total is the
+        // server's sum of base-currency amounts and is shown with the base currency (modalTotalCurrency).
+
+        // VAS163 2026-11-12: counts / percents in the browser culture.
+        function formatCount(value) {
+            return (Number(value) || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: 0 });
+        }
+
+        // Month + year composed by the browser culture.
+        function periodText(month, year, monthStyle) {
+            return new Date(year, month - 1, 1).toLocaleDateString(window.navigator.language, { month: monthStyle, year: 'numeric' });
         }
 
         // VAS163 2026-11-10: browser locale (6-Nov retest2).
@@ -180,14 +185,15 @@
                 '<div class="vas-shm-titles">' +
                 // VAS163 2026-11-11: Row 7 Month / Year filters inline right after the title (same line as the
                 // widget name, left-aligned, never shrinking); the subtitle sits on the line below.
+                // VAS163 2026-12-02: Sr 107 the filters are pushed to the right end of this row (CSS margin-inline-start: auto).
                 '<div class="vas-shm-titlerow">' +
-                '<div class="vas-shm-title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
+                '<div class="vas-shm-title" data-msgkey="VAS_154_SHM_Title" title="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '</div>' +
                 '<div class="vas-shm-filters">' +
-                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth', 'Filter by month')) + '"></select></span>' +
-                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear', 'Filter by year')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-month vas-shm-month-sel" data-msgkey="VAS_154_SHM_FilterByMonth" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByMonth', 'Filter by month')) + '"></select></span>' +
+                '<span class="vas-shm-sel"><select class="vas-shm-year vas-shm-year-sel" data-msgkey="VAS_154_SHM_FilterByYear" aria-label="' + escapeHtml(lbl('VAS_154_SHM_FilterByYear', 'Filter by year')) + '"></select></span>' +
                 '</div>' +
                 '</div>' +
-                '<div class="vas-shm-sub" title="' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
+                '<div class="vas-shm-sub" data-msgkey="VAS_154_SHM_Subtitle" title="' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '">' + escapeHtml(lbl('VAS_154_SHM_Subtitle', 'Delivery orders by fulfillment type')) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</div>' +
@@ -195,10 +201,7 @@
                 '<div class="vas-shm-donut"></div>' +
                 '<div class="vas-shm-legend"></div>' +
                 '</div>' +
-                '<div class="vas-shm-foot">' +
-                '<span class="vas-shm-foot-l"></span>' +
-                '<span class="vas-shm-foot-r">' + escapeHtml(lbl('VAS_154_SHM_FooterHint', 'Click a method for DO details')) + '</span>' +
-                '</div>' +
+                // VAS163 2026-11-27: Sr 46 footer line ("27 delivery orders - Nov 2026" / "Click a method for DO details") removed.
                 '</div>'
             );
         }
@@ -261,26 +264,22 @@
             $root.find('.vas-shm-donut').html('');
             $root.find('.vas-shm-legend').html(
                 '<div class="vas-shm-errbox">' +
-                '<div class="vas-shm-errmsg">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>' +
-                '<button type="button" class="vas-shm-retry">' + escapeHtml(lbl('VAS_154_SHM_Retry', 'Retry')) + '</button>' +
+                '<div class="vas-shm-errmsg" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>' +
+                '<button type="button" class="vas-shm-retry" data-msgkey="VAS_154_SHM_Retry">' + escapeHtml(lbl('VAS_154_SHM_Retry', 'Retry')) + '</button>' +
                 '</div>'
             );
-            $root.find('.vas-shm-foot-l').text('');
         }
 
         function render() {
             $root.find('.vas-shm-donut').html(donutSvg());
             $root.find('.vas-shm-legend').html(legendHtml());
-
-            var mn = monthsShort();
-            var periodLabel = (mn[selMonth - 1] || selMonth) + ' ' + selYear;
-            $root.find('.vas-shm-foot-l').text(totalCount + ' ' + lbl('VAS_154_SHM_DeliveryOrders', 'delivery orders') + ' - ' + periodLabel);
+            // VAS163 2026-11-27: Sr 46 no footer line any more.
         }
 
         function donutSvg() {
             var r = 44, cx = 60, cy = 60, sw = 14;
             var circ = 2 * Math.PI * r;
-            var svg = '<svg viewBox="0 0 120 120" class="vas-shm-svg" role="group" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">';
+            var svg = '<svg viewBox="0 0 120 120" class="vas-shm-svg" role="group" data-msgkey="VAS_154_SHM_Title" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Title', 'Shipping Method')) + '">';
             // background muted ring
             svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#EDF2F6" stroke-width="' + sw + '"></circle>';
 
@@ -296,7 +295,8 @@
                     var len = frac * circ;
                     var dash = Math.max(len - gap, 0.001);
                     svg += '<circle class="vas-shm-seg" data-method="' + m.code + '" tabindex="0" role="button" ' +
-                        'aria-label="' + escapeHtml(methodName(m.code) + ': ' + count + ' ' + lbl('VAS_154_SHM_DeliveryOrders', 'delivery orders')) + '" ' +
+                        'data-msgkey="' + m.key + ', VAS_154_SHM_DeliveryOrders" ' +
+                        'aria-label="' + escapeHtml(methodName(m.code) + ': ' + formatCount(count) + ' ' + lbl('VAS_154_SHM_DeliveryOrders', 'delivery orders')) + '" ' +
                         'cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + m.color + '" stroke-width="' + sw + '" ' +
                         'stroke-dasharray="' + dash.toFixed(2) + ' ' + (circ - dash).toFixed(2) + '" ' +
                         'stroke-dashoffset="' + (-acc).toFixed(2) + '"></circle>';
@@ -304,8 +304,8 @@
                 }
                 svg += '</g>';
             }
-            svg += '<text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="vas-shm-ctr-num">' + totalCount + '</text>';
-            svg += '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" class="vas-shm-ctr-lab">' + escapeHtml(lbl('VAS_154_SHM_DOs', 'DOs')) + '</text>';
+            svg += '<text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="vas-shm-ctr-num">' + formatCount(totalCount) + '</text>';
+            svg += '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" class="vas-shm-ctr-lab" data-msgkey="VAS_154_SHM_DOs">' + escapeHtml(lbl('VAS_154_SHM_DOs', 'DOs')) + '</text>';
             svg += '</svg>';
             return svg;
         }
@@ -315,13 +315,16 @@
             for (var i = 0; i < METHODS.length; i++) {
                 var m = METHODS[i];
                 var d = methodData(m.code);
-                var pct = totalCount > 0 ? Math.round((d.count / totalCount) * 100) : 0;
+                // VAS163 2026-11-27: Sr 67 share with 1 decimal (7.4%, 85.2%), browser culture.
+                // VAS163 2026-11-30: Sr 67 share with 2 decimals (6.45%, 83.87%), from the exact counts.
+                var pct = totalCount > 0 ? (d.count / totalCount) * 100 : 0;
+                var pctText = Number(pct).toLocaleString(window.navigator.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 html +=
-                    '<button type="button" class="vas-shm-lg" data-method="' + m.code + '" aria-label="' + escapeHtml(methodName(m.code)) + '">' +
+                    '<button type="button" class="vas-shm-lg" data-method="' + m.code + '" data-msgkey="' + m.key + '" aria-label="' + escapeHtml(methodName(m.code)) + '">' +
                     '<span class="vas-shm-sw" style="background:' + m.color + '"></span>' +
-                    '<span class="vas-shm-lg-name">' + escapeHtml(methodName(m.code)) + '</span>' +
-                    '<span class="vas-shm-lg-count">' + d.count + '</span>' +
-                    '<span class="vas-shm-lg-pct">' + pct + '%</span>' +
+                    '<span class="vas-shm-lg-name" data-msgkey="' + m.key + '">' + escapeHtml(methodName(m.code)) + '</span>' +
+                    '<span class="vas-shm-lg-count">' + formatCount(d.count) + '</span>' +
+                    '<span class="vas-shm-lg-pct" title="' + escapeHtml(pctText + '%') + '">' + escapeHtml(pctText) + '%</span>' +
                     '<span class="vas-shm-lg-amt">' + escapeHtml(formatMoneyShort(d.amount)) + '</span>' +
                     '</button>';
             }
@@ -337,7 +340,7 @@
                 '<div class="vas-shm-modal">' +
                 '<div class="vas-shm-mhead">' +
                 '<div class="vas-shm-mhead-l"><div class="vas-shm-mtitle"></div><div class="vas-shm-msub"></div></div>' +
-                '<button type="button" class="vas-shm-mclose" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Close', 'Close')) + '">' + closeIcon() + '</button>' +
+                '<button type="button" class="vas-shm-mclose" data-msgkey="VAS_154_SHM_Close" aria-label="' + escapeHtml(lbl('VAS_154_SHM_Close', 'Close')) + '">' + closeIcon() + '</button>' +
                 '</div>' +
                 '<div class="vas-shm-mbody"></div>' +
                 '<div class="vas-shm-mfoot"></div>' +
@@ -349,6 +352,11 @@
                 e.preventDefault();
                 zoomDeliveryOrder($(this).attr('data-id'));
             });
+            // VAS163 2026-11-27: Sr 63 SO Number opens the Sales Order.
+            $dialog.on('click', '.vas-shm-solink', function (e) {
+                e.preventDefault();
+                openRecordInWindow($(this).attr('data-id'));
+            });
             $('body').append($dialog);
         }
 
@@ -359,10 +367,9 @@
             $dialog.removeClass('vas-shm-hidden');
             $('body').addClass('vas-shm-body-lock');
 
-            var full = monthsFull();
-            var periodLabel = (full[selMonth - 1] || selMonth) + ' ' + selYear;
-            $dialog.find('.vas-shm-mtitle').text(methodName(code) + ' - ' + lbl('VAS_154_SHM_ModalOrders', 'Delivery Orders'));
-            $dialog.find('.vas-shm-msub').text(periodLabel);
+            var periodLabel = periodText(selMonth, selYear, 'long'); // VAS163 2026-11-12
+            $dialog.find('.vas-shm-mtitle').text(methodName(code) + ' - ' + lbl('VAS_154_SHM_ModalOrders', 'Delivery Orders')).attr('data-msgkey', methodKey(code) + ', VAS_154_SHM_ModalOrders');
+            $dialog.find('.vas-shm-msub').text(periodLabel).removeAttr('data-msgkey');
             $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-mloading">…</div>');
             $dialog.find('.vas-shm-mfoot').text('');
             $dialog.find('.vas-shm-mclose').focus();
@@ -375,12 +382,12 @@
                 success: function (res) {
                     if (myToken !== loadToken) { return; }
                     var data = parseResponse(res);
-                    if (!data || data.error) { $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>'); return; }
+                    if (!data || data.error) { $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>'); return; }
                     renderModal(code, data, periodLabel);
                 },
                 error: function () {
                     if (myToken !== loadToken) { return; }
-                    $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>');
+                    $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_DataUnavailable">' + escapeHtml(lbl('VAS_154_SHM_DataUnavailable', 'Data unavailable')) + '</div>');
                 }
             });
         }
@@ -388,6 +395,8 @@
         function renderModal(code, data, periodLabel) {
             modalRows = data.rows || [];
             modalTotalAmount = Number(data.totalAmount || 0);
+            // VAS163 2026-12-02: Sr 66 the total is the sum of the base-currency amounts (payload "currency").
+            modalTotalCurrency = (data.currency && data.currency.iso !== undefined) ? data.currency : currency;
             modalPeriodLabel = periodLabel;
             modalPage = 0;
             renderModalPage();
@@ -395,21 +404,21 @@
 
         function renderModalPage() {
             var total = modalRows.length;
-            $dialog.find('.vas-shm-msub').text(modalPeriodLabel + ' - ' + total + ' ' + lbl('VAS_154_SHM_Records', 'records'));
+            $dialog.find('.vas-shm-msub').text(modalPeriodLabel + ' - ' + formatCount(total) + ' ' + lbl('VAS_154_SHM_Records', 'records')).attr('data-msgkey', 'VAS_154_SHM_Records');
 
             if (!total) {
-                $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty">' + escapeHtml(lbl('VAS_154_SHM_NoRecords', 'No delivery orders for this method in {p}.').replace('{p}', modalPeriodLabel)) + '</div>');
+                $dialog.find('.vas-shm-mbody').html('<div class="vas-shm-empty" data-msgkey="VAS_154_SHM_NoRecords">' + escapeHtml(lbl('VAS_154_SHM_NoRecords', 'No delivery orders for this method in {p}.').replace('{p}', modalPeriodLabel)) + '</div>');
                 $dialog.find('.vas-shm-mfoot').html('');
                 return;
             }
 
             var head =
                 '<div class="vas-shm-dohead">' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_DoNumber', 'DO Number')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_SoNumber', 'SO Number')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_Customer', 'Customer')) + '</div>' +
-                '<div>' + escapeHtml(lbl('VAS_154_SHM_Date', 'Date')) + '</div>' +
-                '<div class="r">' + escapeHtml(lbl('VAS_154_SHM_Amount', 'Amount')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_DoNumber">' + escapeHtml(lbl('VAS_154_SHM_DoNumber', 'DO Number')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_SoNumber">' + escapeHtml(lbl('VAS_154_SHM_SoNumber', 'SO Number')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_Customer">' + escapeHtml(lbl('VAS_154_SHM_Customer', 'Customer')) + '</div>' +
+                '<div data-msgkey="VAS_154_SHM_Date">' + escapeHtml(lbl('VAS_154_SHM_Date', 'Date')) + '</div>' +
+                '<div class="r" data-msgkey="VAS_154_SHM_Amount">' + escapeHtml(lbl('VAS_154_SHM_Amount', 'Amount')) + '</div>' +
                 '</div>';
 
             var pageCount = Math.max(1, Math.ceil(total / MODAL_ROWS_PER_PAGE));
@@ -424,20 +433,25 @@
                 body +=
                     '<div class="vas-shm-dorow">' +
                     '<div class="vas-shm-doid"><a href="javascript:void(0)" class="vas-shm-dolink" data-id="' + Number(d.doId || 0) + '" title="' + escapeHtml(d.doNumber) + '">' + escapeHtml(d.doNumber) + '</a></div>' +
-                    '<div class="vas-shm-docell">' + escapeHtml(d.soNumber || '-') + '</div>' +
+                    // VAS163 2026-11-27: Sr 63 SO Number as a link to the Sales Order (plain text when the DO has no SO).
+                    (Number(d.soId || 0) > 0
+                        ? '<div class="vas-shm-doid"><a href="javascript:void(0)" class="vas-shm-solink" data-id="' + Number(d.soId) + '" title="' + escapeHtml(d.soNumber) + '">' + escapeHtml(d.soNumber || '-') + '</a></div>'
+                        : '<div class="vas-shm-docell">' + escapeHtml(d.soNumber || '-') + '</div>') +
                     '<div class="vas-shm-docell" title="' + escapeHtml(d.customerName) + '">' + escapeHtml(d.customerName || '-') + '</div>' +
                     '<div class="vas-shm-docell">' + escapeHtml(formatDate(d.doDate)) + '</div>' +
-                    '<div class="vas-shm-doamount">' + escapeHtml(formatMoney(d.doAmount)) + '</div>' +
+                    // VAS163 2026-12-02: Sr 108 row amount in the DO's sales order (price list) currency.
+                    '<div class="vas-shm-doamount" title="' + escapeHtml(formatMoney(d.doAmount, rowCurrency(d))) + '">' + escapeHtml(formatMoney(d.doAmount, rowCurrency(d))) + '</div>' +
                     '</div>';
             }
 
             $dialog.find('.vas-shm-mbody').html(head + '<div class="vas-shm-dolist">' + body + '</div>');
 
             var footHtml =
-                '<span class="vas-shm-mtot">' + escapeHtml(formatMoney(modalTotalAmount)) + '</span>' +
+                // VAS163 2026-12-02: Sr 66 footer total always in the base currency with its symbol (rows may differ).
+                '<span class="vas-shm-mtot" title="' + escapeHtml(formatMoney(modalTotalAmount, modalTotalCurrency)) + '">' + escapeHtml(formatMoney(modalTotalAmount, modalTotalCurrency)) + '</span>' +
                 '<span class="vas-shm-pager">' +
                 '<button type="button" class="vas-shm-pgbtn vas-shm-mprev"' + (modalPage <= 0 ? ' disabled' : '') + '>' + chevL() + '</button>' +
-                '<span class="vas-shm-pgtext">' + (modalPage + 1) + ' ' + lbl('VAS_154_SHM_Of', 'of') + ' ' + pageCount + '</span>' +
+                '<span class="vas-shm-pgtext" data-msgkey="VAS_154_SHM_Of">' + formatCount(modalPage + 1) + ' ' + lbl('VAS_154_SHM_Of', 'of') + ' ' + formatCount(pageCount) + '</span>' +
                 '<button type="button" class="vas-shm-pgbtn vas-shm-mnext"' + (modalPage >= pageCount - 1 ? ' disabled' : '') + '>' + chevR() + '</button>' +
                 '</span>';
             $dialog.find('.vas-shm-mfoot').html(footHtml);
@@ -473,6 +487,22 @@
                     .done(function (id) {
                         if (id > 0) { doWindowId = id; closeModal(); }
                     });
+            } catch (e) { /* best-effort */ }
+        }
+
+        /* VAS163 2026-11-27: Sr 63 open the Sales Order of a drill-down row (as VAS_288 openRecordInWindow). The
+           widget's host window is the Delivery Order window (M_InOut), so a C_Order TabWhereClause cannot be applied
+           there: the Sales Order always opens in its own window through VAS.ZoomUtil (VAS_SalesOrder, else
+           Sales Order). The resolved window id is cached. */
+        var SO_ZOOM_WINDOW_NAME = 'VAS_SalesOrder';
+        var soWindowId = 0;
+        function openRecordInWindow(orderId) {
+            var recordId = Number(orderId || 0);
+            if (recordId <= 0) { return; }
+            if (!window.VAS || !VAS.ZoomUtil || typeof VAS.ZoomUtil.zoomToRecord !== 'function') { return; }
+            try {
+                VAS.ZoomUtil.zoomToRecord('C_Order_ID', recordId, soWindowId, SO_ZOOM_WINDOW_NAME, 'Sales Order')
+                    .done(function (id) { if (id > 0) { soWindowId = id; closeModal(); } });
             } catch (e) { /* best-effort */ }
         }
 
@@ -531,3 +561,78 @@
     };
 
 })(VAS, jQuery);
+/* VAS163 2026-11-12: VAS.formatAmountByBrowser(value, isoCode, precision, { compact, symbol })
+   Amount in the BROWSER culture (window.navigator.language) with the currency the SERVER sent
+   (ISO code + precision; the server symbol only as a fallback). Defined in each widget / panel
+   that uses it - guarded, so the first file loaded defines it - so the shared util/CurrencyFormat.js
+   stays as shipped. Compact amounts keep that file's default scale (VIS.Util.formatCompactAmount:
+   L / Cr for Indian-numbering currencies, K / M / B otherwise, digits in the browser culture);
+   separators, decimals and the position of the currency sign come from the browser culture. */
+; (function () {
+    var V = window.VAS = window.VAS || {};
+    if (typeof V.formatAmountByBrowser === 'function') return;
+    function browserLocale() { try { return window.navigator.language || undefined; } catch (e) { return undefined; } }
+    function resolvePrecision(p) {
+        var n = Number(p);
+        if (p === null || p === undefined || p === '' || isNaN(n) || n < 0) {
+            try { n = VIS.Env.getCtx().getStdPrecision(); } catch (e) { n = 2; }
+        }
+        n = Math.round(Number(n));
+        return (isNaN(n) || n < 0) ? 2 : Math.min(n, 10);
+    }
+    function validIso(c) { c = String(c || '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(c) ? c : ''; }
+    function numberFormat(o) {
+        try { return new Intl.NumberFormat(browserLocale(), o); } catch (e) { }
+        if (o.currencyDisplay === 'narrowSymbol') {
+            o.currencyDisplay = 'symbol';
+            try { return new Intl.NumberFormat(browserLocale(), o); } catch (e2) { }
+        }
+        return null;
+    }
+    /* Currency sign and where the browser culture puts it for this ISO code. */
+    var layoutCache = {};
+    function currencyLayout(iso) {
+        var key = browserLocale() + '|' + iso;
+        if (layoutCache[key]) return layoutCache[key];
+        var out = { sign: '', before: true, gap: '' };
+        var f = iso ? numberFormat({ style: 'currency', currency: iso, currencyDisplay: 'narrowSymbol' }) : null;
+        if (f && typeof f.formatToParts === 'function') {
+            try {
+                var parts = f.formatToParts(1234.5), ci = -1, ni = -1;
+                for (var i = 0; i < parts.length; i++) {
+                    if (parts[i].type === 'currency' && ci < 0) ci = i;
+                    if (parts[i].type === 'integer' && ni < 0) ni = i;
+                }
+                if (ci >= 0) {
+                    out.sign = parts[ci].value;
+                    if (ni >= 0) {
+                        out.before = ci < ni;
+                        var near = out.before ? parts[ci + 1] : parts[ci - 1];
+                        out.gap = (near && near.type === 'literal') ? near.value : '';
+                    }
+                }
+            } catch (e) { }
+        }
+        layoutCache[key] = out;
+        return out;
+    }
+    V.formatAmountByBrowser = function (value, isoCode, precision, options) {
+        options = options || {};
+        var num = Number(value) || 0;
+        var p = resolvePrecision(precision);
+        var iso = validIso(isoCode);
+        var body;
+        if (options.compact && window.VIS && VIS.Util && typeof VIS.Util.formatCompactAmount === 'function') {
+            body = VIS.Util.formatCompactAmount(Math.abs(num), iso, p);
+        } else {
+            var f = numberFormat({ minimumFractionDigits: p, maximumFractionDigits: p });
+            try { body = f ? f.format(Math.abs(num)) : Math.abs(num).toFixed(p); } catch (e) { body = String(Math.abs(num)); }
+        }
+        var minus = (num < 0 && /[1-9]/.test(body)) ? '-' : '';
+        var lay = currencyLayout(iso);
+        var sign = lay.sign || options.symbol || iso;
+        if (!sign) return minus + body;
+        if (!lay.sign) return minus + sign + ' ' + body;
+        return lay.before ? (minus + sign + lay.gap + body) : (minus + body + lay.gap + sign);
+    };
+})();

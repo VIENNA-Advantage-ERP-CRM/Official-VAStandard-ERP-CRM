@@ -32,6 +32,7 @@
  *  5 | Unable to load delayed payments.    | VAS_124_UnableToLoad
  *  6 | {0}d overdue                        | VAS_124_DaysOverdue
  * ──────────────────────────────────────────────────────────────────────────
+ * VAI052 16-Dec-2026: data-msgkey added on elements that show AD_Message text.
  */
 ; VAS = window.VAS || {};
 
@@ -103,7 +104,7 @@
         function label(key, fallback) {
             if (translatedTexts === null) { loadMessages(); }
             var v = translatedTexts ? translatedTexts[key] : null;
-            if (!v || v === key || String(v).charAt(0) === '[') { return fallback || key; }
+            if (!v || v === key || String(v).charAt(0) === '[') { return key; }   // VAI154: text only from AD_Message, no English backup
             return v;
         }
 
@@ -135,7 +136,7 @@
         }
 
         // Compact currency amount (e.g. ₹3.42Cr / $34.2M / -$5.3T). The magnitude comes
-        // from VIS.Util.formatCompactAmount, which scales against the base
+        // from VIS.Util.BrowserCultureFormatter.formatCompactAmount, which scales against the base
         // (accounting-schema) currency's numbering system and renders at the
         // system-configured standard precision; the sign sits BEFORE the symbol.
         function formatCompactAmount(value, symbol, isoCode, precision) {
@@ -143,7 +144,7 @@
             if (!isFinite(number)) { number = 0; }
             var sign = number < 0 ? '-' : '';
             var affix = currencyAffixes(symbol, isoCode);
-            return sign + affix.before + VIS.Util.formatCompactAmount(Math.abs(number), isoCode, getPrecision(precision)) + affix.after;
+            return sign + affix.before + VIS.Util.BrowserCultureFormatter.formatCompactAmount(Math.abs(number), isoCode, getPrecision(precision)) + affix.after;
         }
 
         // Full, precise currency amount for the value tooltip.
@@ -182,11 +183,18 @@
             return n.toLocaleString(window.navigator.language) + ' ' + label('VAS_124_ClientsOverdue', 'clients overdue');
         }
 
+        /* Message key behind overdueCountText(count). */
+        function overdueCountKey(count) {
+            var n = Number(count || 0);
+            if (!isFinite(n) || n <= 0) { return 'VAS_124_NoClientsOverdue'; }
+            return n === 1 ? 'VAS_124_ClientOverdue' : 'VAS_124_ClientsOverdue';
+        }
+
         function loadKpi() {
             // Layout-stable skeleton; never flash a zero (spec §7 Loading).
             $value.text('—').removeAttr('title');
-            $meta.text('…');
-            $card.attr('aria-label', label('VAS_124_DelayedPayments', 'Delayed payments'));
+            $meta.text('…').removeAttr('data-msgkey');
+            $card.attr('aria-label', label('VAS_124_DelayedPayments', 'Delayed payments')).attr('data-msgkey', 'VAS_124_DelayedPayments');
 
             $.ajax({
                 url: VIS.Application.contextUrl + 'VAS_124_DelayedPaymentsWidget/GetDelayedPayments',
@@ -205,20 +213,21 @@
             var compact = formatCompactAmount(data.overdue_amount, data.currency_symbol, data.currency_iso, data.std_precision);
             var full = formatFullAmount(data.overdue_amount, data.currency_symbol, data.currency_iso, data.std_precision);
             var countText = overdueCountText(data.overdue_customer_count);
+            var countKey = overdueCountKey(data.overdue_customer_count);
 
             $value.text(compact).attr('title', full);
-            $meta.text(countText).removeAttr('title');
+            $meta.text(countText).attr('data-msgkey', countKey).removeAttr('title');
 
             // Accessible summary: amount + who is overdue (spec §10). Not red alone.
-            $card.attr('aria-label', label('VAS_124_DelayedPayments', 'Delayed payments') + ': ' + full + '; ' + countText);
+            $card.attr('aria-label', label('VAS_124_DelayedPayments', 'Delayed payments') + ': ' + full + '; ' + countText).attr('data-msgkey', 'VAS_124_DelayedPayments, ' + countKey);
         }
 
         // Error state - keep the tile + label, show a dash, never substitute demo
         // values (spec §7 Error).
         function showError() {
             $value.text('—').removeAttr('title');
-            $meta.text(label('VAS_124_UnableToLoad', 'Unable to load delayed payments.')).removeAttr('title');
-            $card.attr('aria-label', label('VAS_124_UnableToLoad', 'Unable to load delayed payments.'));
+            $meta.text(label('VAS_124_UnableToLoad', 'Unable to load delayed payments.')).attr('data-msgkey', 'VAS_124_UnableToLoad').removeAttr('title');
+            $card.attr('aria-label', label('VAS_124_UnableToLoad', 'Unable to load delayed payments.')).attr('data-msgkey', 'VAS_124_UnableToLoad');
         }
 
         // Resolve the window hosting this widget so the framework navigates the
@@ -262,6 +271,7 @@
         function createDrill() {
             drill = VAS.KpiDrill({
                 title: label('VAS_124_DrillTitle', 'Overdue receivables'),
+                titleMsgKey: 'VAS_124_DrillTitle',
                 endpoint: 'VAS_138_DelayedPaymentsListWidget/GetRows',
                 pageSize: 7,
                 mapData: function (data) {
@@ -281,7 +291,8 @@
                         invoices > 0 ? h.formatCount(invoices) + ' ' + invoiceWord : '',
                         label('VAS_124_DaysOverdue', '{0}d overdue').replace('{0}', h.formatCount(days))
                     ].filter(function (p) { return p; }).join(' · ');
-                    return { bpId: item.customerId, title: item.customerName, meta: meta, valueText: h.formatMoney(item.overdueAmt, cur), valueTone: 'danger' };
+                    var metaMsgKey = (invoices > 0 ? (invoices === 1 ? 'VAS_124_Invoice, ' : 'VAS_124_Invoices, ') : '') + 'VAS_124_DaysOverdue';
+                    return { bpId: item.customerId, title: item.customerName, meta: meta, metaMsgKey: metaMsgKey, valueText: h.formatMoney(item.overdueAmt, cur), valueTitle: h.fullMoney(item.overdueAmt, cur), valueTone: 'danger' };
                 },
                 navigate: zoomToCustomer
             });
@@ -299,7 +310,7 @@
                 '</div>'
             );
 
-            $card.find('.vas124-label').text(label('VAS_124_DelayedPayments', 'Delayed payments'));
+            $card.find('.vas124-label').text(label('VAS_124_DelayedPayments', 'Delayed payments')).attr('data-msgkey', 'VAS_124_DelayedPayments');
             $value = $card.find('.vas124-value');
             $meta = $card.find('.vas124-meta');
             $root.append($card);

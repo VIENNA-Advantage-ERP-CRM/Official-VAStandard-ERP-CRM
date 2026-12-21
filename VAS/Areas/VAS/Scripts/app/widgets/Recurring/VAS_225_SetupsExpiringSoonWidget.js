@@ -157,6 +157,10 @@
                 .replace(/'/g, "&#039;");
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + escapeHtml(keys) + '"' : ""; }
+
         /* The endpoint returns a JSON string inside a JSON response, so the payload
            can arrive double-encoded depending on the host serializer. */
         function parseResponse(res) {
@@ -195,6 +199,15 @@
         function typeLabel(code) {
             var entry = TYPE_MAP[code];
             return entry ? label(entry.key, entry.text) : label("VAS_225_Other", "Other");
+        }
+
+        function typeKey(code) {
+            var entry = TYPE_MAP[code];
+            return entry ? entry.key : "VAS_225_Other";
+        }
+
+        function runsLeftKey(runsRemaining) {
+            return Number(runsRemaining) === 1 ? "VAS_225_OneRunLeft" : "VAS_225_RunsLeft";
         }
 
         /* Singular and plural are separate messages rather than a suffixed "s" -
@@ -317,8 +330,8 @@
                 '<div class="vas-225-head">' +
                 '<span class="vas-225-icon">' + ICON_EXPIRING + '</span>' +
                 '<span class="vas-225-titles">' +
-                '<span class="vas-225-title">' + escapeHtml(title) + '</span>' +
-                '<span class="vas-225-subtitle">' + escapeHtml(subtitle) + '</span>' +
+                '<span class="vas-225-title"' + mk("VAS_225_SetupsExpiringSoon") + '>' + escapeHtml(title) + '</span>' +
+                '<span class="vas-225-subtitle"' + mk("VAS_225_Subtitle") + '>' + escapeHtml(subtitle) + '</span>' +
                 '</span>' +
                 '</div>' +
                 '<div class="vas-225-body"></div>' +
@@ -384,7 +397,7 @@
            starts another fetch. The pager is disabled in place instead of removed. */
         function renderLoading() {
             $bodyEl.html(
-                '<div class="vas-225-state vas-225-state-busy" role="status" aria-live="polite" ' +
+                '<div class="vas-225-state vas-225-state-busy"' + mk("VAS_225_Loading") + ' role="status" aria-live="polite" ' +
                 'aria-label="' + escapeHtml(label("VAS_225_Loading", "Loading")) + '">' +
                 '<div class="vis-busyindicatorinnerwrap"><i class="vis_widgetloader"></i></div>' +
                 '</div>'
@@ -396,8 +409,8 @@
             rows = [];
 
             var msg = label("VAS_225_CouldntLoad", "Couldn't load");
-            $bodyEl.html('<div class="vas-225-state vas-225-state-error">' + escapeHtml(msg) + '</div>');
-            $footNoteEl.text(msg).attr('title', msg);
+            $bodyEl.html('<div class="vas-225-state vas-225-state-error"' + mk("VAS_225_CouldntLoad") + '>' + escapeHtml(msg) + '</div>');
+            $footNoteEl.text(msg).attr('title', msg).attr('data-msgkey', "VAS_225_CouldntLoad");
             $pagerEl.empty();
         }
 
@@ -426,6 +439,7 @@
                     + ' ' + label("VAS_225_Of", "of") + ' ' + formatCount(totalRows);
             }
             $footNoteEl.text(note).attr('title', note);
+            if (note) { $footNoteEl.attr('data-msgkey', msgKeys("VAS_225_Showing", "VAS_225_Of")); } else { $footNoteEl.removeAttr('data-msgkey'); }
 
             renderPager();
         }
@@ -433,7 +447,7 @@
         function renderRows() {
             if (rows.length === 0) {
                 /* Nothing near its end is a real answer, not a load failure. */
-                $bodyEl.html('<div class="vas-225-state">' +
+                $bodyEl.html('<div class="vas-225-state"' + mk("VAS_225_NoRecordsFound") + '>' +
                     escapeHtml(label("VAS_225_NoRecordsFound", "No setups expiring soon")) + '</div>');
                 return;
             }
@@ -452,6 +466,9 @@
                 var metaText = endText
                     ? format(label("VAS_225_TypeAndEnd", "{0} · ends {1}"), [typeText, endText])
                     : typeText;
+                var metaKeys = endText
+                    ? msgKeys(typeKey(row.RecurringType), "VAS_225_TypeAndEnd")
+                    : typeKey(row.RecurringType);
 
                 var runsText = runsLeftLabel(row.RunsRemaining);
 
@@ -463,10 +480,10 @@
                     '<div class="vas-225-row">' +
                     '<span class="vas-225-left">' +
                     '<span class="vas-225-label" title="' + escapeHtml(nameText) + '">' + escapeHtml(nameText) + '</span>' +
-                    '<span class="vas-225-meta" title="' + escapeHtml(metaText) + '">' + escapeHtml(metaText) + '</span>' +
+                    '<span class="vas-225-meta"' + mk(metaKeys) + ' title="' + escapeHtml(metaText) + '">' + escapeHtml(metaText) + '</span>' +
                     '</span>' +
                     '<span class="vas-225-chipwrap">' +
-                    '<span class="vas-225-chip vas-225-chip-' + tone + '" title="' + escapeHtml(runsText) + '">' +
+                    '<span class="vas-225-chip vas-225-chip-' + tone + '"' + mk(runsLeftKey(row.RunsRemaining)) + ' title="' + escapeHtml(runsText) + '">' +
                     escapeHtml(runsText) + '</span>' +
                     '</span>' +
                     '</div>';
@@ -486,12 +503,12 @@
            arrives with neither of them live. */
         function renderPager() {
             var pagerHtml =
-                '<button type="button" class="vas-225-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') +
+                '<button type="button" class="vas-225-pbtn" data-page="prev"' + (currentPage === 0 ? ' disabled' : '') + mk("VAS_225_Previous") +
                 ' aria-label="' + escapeHtml(label("VAS_225_Previous", "Previous")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' +
                 '</button>' +
-                '<span class="vas-225-ptxt">' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_225_Of", "of")) + ' ' + Math.max(1, totalPages) + '</span>' +
-                '<button type="button" class="vas-225-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') +
+                '<span class="vas-225-ptxt"' + mk("VAS_225_Of") + '>' + (currentPage + 1) + ' ' + escapeHtml(label("VAS_225_Of", "of")) + ' ' + Math.max(1, totalPages) + '</span>' +
+                '<button type="button" class="vas-225-pbtn" data-page="next"' + (currentPage >= totalPages - 1 ? ' disabled' : '') + mk("VAS_225_Next") +
                 ' aria-label="' + escapeHtml(label("VAS_225_Next", "Next")) + '">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
                 '</button>';

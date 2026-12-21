@@ -4,6 +4,7 @@
  * Class Used     : VAS_CommonMethod
  * Chronological Development
  * VAI050    24-03-2025
+ * VAI052    14-12-2026  Copied history (mails, appointments, notes, calls) keeps the original times
  ******************************************************/
 using CoreLibrary.Classes;
 using System;
@@ -33,6 +34,33 @@ namespace ModelLibrary.Classes
     {
         private static VLogger log = VLogger.GetVLogger("VAS_CommonMethod");
         private static CCache<int, List<string>> s_cache_AmtDim = new CCache<int, List<string>>("AmtDim", 40);
+
+        /// <summary>
+        /// Gives a copied record the same date-times as the original, including Created.
+        /// A date-time read from the database holds UTC with no kind set. Saving treats such a value as
+        /// server local time and converts it again, which moves the copy by the server's UTC offset.
+        /// Marking it as UTC saves it unchanged.
+        /// Chronological development:
+        ///   VAI052      2026-12-14  Created.
+        /// </summary>
+        /// <param name="from">original record</param>
+        /// <param name="to">copy, after CopyTo and before Save</param>
+        private static void KeepStoredTimes(PO from, PO to)
+        {
+            for (int i = 0; i < from.Get_ColumnCount(); i++)
+            {
+                string column = from.Get_ColumnName(i);
+                object value = from.Get_Value(i);
+                // Updated belongs to the copy itself
+                if (!(value is DateTime) || column == "Updated" || to.Get_ColumnIndex(column) < 0)
+                    continue;
+
+                DateTime time = (DateTime)value;
+                if (time.Kind == DateTimeKind.Unspecified)
+                    time = DateTime.SpecifyKind(time, DateTimeKind.Utc);
+                to.Set_ValueNoCheck(column, time);
+            }
+        }
 
         /// <summary>
         /// VAI050-This method used to copy history record data
@@ -92,7 +120,9 @@ namespace ModelLibrary.Classes
                         oldAttachment = new MMailAttachment1(ctx, mailAttachmentIDs[i], trx);
                         newAttachment = new MMailAttachment1(ctx, 0, trx);
                         oldAttachment.CopyTo(newAttachment);
-                        newAttachment.Set_ValueNoCheck("Created", oldAttachment.GetCreated());
+                        // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                        newAttachment.SetClientOrg(oldAttachment);
+                        KeepStoredTimes(oldAttachment, newAttachment);
                         if (ToRecordID != 0)
                             newAttachment.SetRecord_ID(ToRecordID);
                         if (ToTableID > 0)
@@ -117,12 +147,9 @@ namespace ModelLibrary.Classes
                         oldAppointment = new MAppointmentsInfo(ctx, historyRecordIDs[i], trx);
                         newAppointment = new MAppointmentsInfo(ctx, 0, trx);
                         oldAppointment.CopyTo(newAppointment);
-                        //VAI052-Start/End date may be empty; .Value would throw and stop the whole copy
-                        if (oldAppointment.GetStartDate().HasValue)
-                            newAppointment.SetStartDate(oldAppointment.GetStartDate().Value.ToLocalTime());
-                        if (oldAppointment.GetEndDate().HasValue)
-                            newAppointment.SetEndDate(oldAppointment.GetEndDate().Value.ToLocalTime());
-                        newAppointment.Set_ValueNoCheck("Created", oldAppointment.GetCreated());
+                        // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                        newAppointment.SetClientOrg(oldAppointment);
+                        KeepStoredTimes(oldAppointment, newAppointment);
 
                         if (ToRecordID != 0)
                             newAppointment.SetRecord_ID(ToRecordID);
@@ -155,7 +182,8 @@ namespace ModelLibrary.Classes
                                 PO fromTranscript = tbl.GetPO(ctx, AppointmentTranscriptIDs[j], trx);
                                 PO toTranscript = tbl.GetPO(ctx, 0, trx);
                                 fromTranscript.CopyTo(toTranscript);
-                                toTranscript.Set_ValueNoCheck("Created", fromTranscript.GetCreated());
+                                toTranscript.SetClientOrg(fromTranscript);
+                                KeepStoredTimes(fromTranscript, toTranscript);
                                 toTranscript.Set_ValueNoCheck("AppointmentsInfo_ID", newAppointment.GetAppointmentsInfo_ID());
                                 if (!toTranscript.Save())
                                 {
@@ -191,7 +219,9 @@ namespace ModelLibrary.Classes
                     MChat oldChat = new MChat(ctx, chatIDs[0], trx);
                     MChat newChat = new MChat(ctx, 0, trx);
                     oldChat.CopyTo(newChat);
-                    newChat.Set_ValueNoCheck("Created", oldChat.GetCreated());
+                    // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                    newChat.SetClientOrg(oldChat);
+                    KeepStoredTimes(oldChat, newChat);
                     if (ToRecordID != 0)
                         newChat.SetRecord_ID(ToRecordID);
                     if (ToTableID > 0)
@@ -210,9 +240,10 @@ namespace ModelLibrary.Classes
                                 oldChatEntry = new MChatEntry(ctx, chatEntryID, trx);
                                 newChatEntry = new MChatEntry(ctx, 0, trx);
                                 oldChatEntry.CopyTo(newChatEntry);
+                                newChatEntry.SetClientOrg(oldChatEntry);
                                 newChatEntry.SetCM_Chat_ID(newChat.GetCM_Chat_ID());
                                 newChatEntry.SetCharacterData(oldChatEntry.GetCharacterData());
-                                newChatEntry.Set_ValueNoCheck("Created", oldChatEntry.GetCreated());
+                                KeepStoredTimes(oldChatEntry, newChatEntry);
 
                                 if (!newChatEntry.Save())
                                 {
@@ -242,7 +273,9 @@ namespace ModelLibrary.Classes
                             PO FromRecord = tbl.GetPO(ctx, Util.GetValueOfInt(dsChat.Tables[0].Rows[i]["VA048_CallDetails_ID"]), trx);
                             PO ToRecord = tbl.GetPO(ctx, 0, trx);
                             FromRecord.CopyTo(ToRecord);
-                            ToRecord.Set_ValueNoCheck("Created", FromRecord.GetCreated());
+                            // CopyTo sets tenant and organization to * (0); the copy keeps those of the original
+                            ToRecord.SetClientOrg(FromRecord);
+                            KeepStoredTimes(FromRecord, ToRecord);
                             if (ToRecordID != 0)
                                 ToRecord.Set_Value("Record_ID", ToRecordID);
                             if (ToTableID > 0)

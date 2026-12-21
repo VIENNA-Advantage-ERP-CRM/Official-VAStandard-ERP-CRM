@@ -80,6 +80,10 @@
             return VIS.Msg.getMsg(key);
         }
 
+        /* data-msgkey: every element that shows a message carries the key(s) it shows (comma-separated). */
+        function msgKeys() { var keys = []; for (var i = 0; i < arguments.length; i++) { var k = arguments[i]; if (k && keys.indexOf(k) < 0) keys.push(k); } return keys.join(", "); }
+        function mk() { var keys = msgKeys.apply(null, arguments); return keys ? ' data-msgkey="' + String(keys).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '"' : ""; }
+
         /* Toggle the busy/loading overlay. */
         function showBusy(show) {
             if (!$busy || !$busy[0]) { return; }
@@ -109,27 +113,36 @@
             });
         }
 
-        /* Build amount markup with the base-currency symbol placed *before* the amount;
-           the minus sign (if any) precedes the symbol (e.g. -$1.2M). The compact
-           magnitude (Indian vs international numbering by base currency, kept to the
-           currency precision) comes from VIS.Util.formatCompactAmount. */
+        /* Build compact amount markup with the currency sign in a styled span; the
+           browser culture places the sign and the minus (VAS.formatAmountByBrowser,
+           20-Nov-2026), e.g. en-US -$1.2M, de-DE -1,2M $. */
         function formatMetric(value, symbol) {
             value = Number(value || 0);
-            var sign = value < 0 ? '-' : '';
-            var absStr = VIS.Util.formatCompactAmount(value, currencyIso, currencyPrecision);
-            var symHtml = symbol ? '<span class="vas-ar-cur">' + symbol + '</span>' : '';
-            return sign + symHtml + absStr;
+            /* Guarded call; the sign is HTML-escaped; fallback: minus + symbol span + compact digits. */
+            if (window.VAS && typeof VAS.formatAmountByBrowser === 'function') {
+                try {
+                    return VAS.formatAmountByBrowser(value, currencyIso, currencyPrecision, {
+                        compact: true,
+                        symbol: symbol,
+                        symbolWrap: function (s) { return '<span class="vas-ar-cur">' + $('<div>').text(s).html() + '</span>'; }
+                    });
+                } catch (e) { if (window.console) { console.log(e); } }
+            }
+            var digits = (VIS.Util && typeof VIS.Util.formatCompactAmount === 'function')
+                ? VIS.Util.formatCompactAmount(value, currencyIso, currencyPrecision)
+                : Math.abs(value).toLocaleString(window.navigator.language);
+            return (value < 0 ? '-' : '') + '<span class="vas-ar-cur">' + $('<div>').text(symbol || '').html() + '</span>' + digits;
         }
 
         /* ── One bucket row: label, amount, and a proportional track bar ── */
-        function buildBucket(label, val, color, maxVal) {
+        function buildBucket(label, val, color, maxVal, labelKey) {
             var width = (val / maxVal * 100);
             if (width > 100) width = 100;
             if (width < 0) width = 0;
 
             return '<div class="vas-ar-bucket">' +
                 '<div class="vas-ar-bucket-label-wrap">' +
-                '<span>' + label + '</span>' +
+                '<span' + mk(labelKey) + '>' + label + '</span>' +
                 '<span class="vas-ar-bucket-val">' + formatMetric(val, currencySymbol) + '</span>' +
                 '</div>' +
                 '<div class="vas-ar-bucket-track">' +
@@ -144,7 +157,7 @@
             $contentArea.empty();
 
             if (!data || (Array.isArray(data) && data.length === 0) || Object.keys(data).length === 0) {
-                $contentArea.append('<div class="vas-ar-nodata">' + lbl("VAS_060_NoData", 'No data') + '</div>');
+                $contentArea.append('<div class="vas-ar-nodata"' + mk("VAS_060_NoData") + '>' + lbl("VAS_060_NoData", 'No data') + '</div>');
                 if ($whyBlock) { $whyBlock.empty().css('display', 'none'); }
                 return;
             }
@@ -165,17 +178,17 @@
             if (maxVal <= 0) maxVal = 1;
 
             var html = '';
-            html += buildBucket(lbl("VAS_060_NotYetDue", 'Not yet due'), notDue, BUCKET_COLORS.notDue, maxVal);
-            html += buildBucket(lbl("VAS_060_Days1_30", '1–30 days late'), days1_30, BUCKET_COLORS.days1_30, maxVal);
-            html += buildBucket(lbl("VAS_060_Days31_60", '31–60 days'), days31_60, BUCKET_COLORS.days31_60, maxVal);
-            html += buildBucket(lbl("VAS_060_Days61_90", '61–90 days'), days61_90, BUCKET_COLORS.days61_90, maxVal);
-            html += buildBucket(lbl("VAS_060_Days90Plus", '90+ days'), days90Plus, BUCKET_COLORS.days90Plus, maxVal);
+            html += buildBucket(lbl("VAS_060_NotYetDue", 'Not yet due'), notDue, BUCKET_COLORS.notDue, maxVal, "VAS_060_NotYetDue");
+            html += buildBucket(lbl("VAS_060_Days1_30", '1–30 days late'), days1_30, BUCKET_COLORS.days1_30, maxVal, "VAS_060_Days1_30");
+            html += buildBucket(lbl("VAS_060_Days31_60", '31–60 days'), days31_60, BUCKET_COLORS.days31_60, maxVal, "VAS_060_Days31_60");
+            html += buildBucket(lbl("VAS_060_Days61_90", '61–90 days'), days61_90, BUCKET_COLORS.days61_90, maxVal, "VAS_060_Days61_90");
+            html += buildBucket(lbl("VAS_060_Days90Plus", '90+ days'), days90Plus, BUCKET_COLORS.days90Plus, maxVal, "VAS_060_Days90Plus");
 
             $contentArea.append(html);
 
             /* WHY caption lives OUTSIDE the content area (as its sibling). */
             if ($whyBlock) {
-                $whyBlock.text(lbl("VAS_060_AgingWhyText", "Older invoices are harder to collect. Focus on the 61+ buckets."));
+                $whyBlock.text(lbl("VAS_060_AgingWhyText", "Older invoices are harder to collect. Focus on the 61+ buckets.")).attr("data-msgkey", "VAS_060_AgingWhyText");
                 $whyBlock.css('display', '');
             }
         }
@@ -198,8 +211,8 @@
                 '</svg>' +
                 '</div>' +
                 '<div>' +
-                '<div class="vas-ar-title">' + lbl("VAS_060_AgingReceivables", 'Aging Receivables') + '</div>' +
-                '<div class="vas-ar-subtitle">' + lbl("VAS_060_WhoOwesHowOld", 'Who owes, how old') + '</div>' +
+                '<div class="vas-ar-title"' + mk("VAS_060_AgingReceivables") + '>' + lbl("VAS_060_AgingReceivables", 'Aging Receivables') + '</div>' +
+                '<div class="vas-ar-subtitle"' + mk("VAS_060_WhoOwesHowOld") + '>' + lbl("VAS_060_WhoOwesHowOld", 'Who owes, how old') + '</div>' +
                 '</div>' +
                 '</div>'
             );

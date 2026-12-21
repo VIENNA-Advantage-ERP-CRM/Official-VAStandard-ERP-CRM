@@ -324,6 +324,7 @@
     <Compile Include="Model\MBOM.cs" />
     <Compile Include="Model\MBOMAlternative.cs" />
     <Compile Include="Model\MBOMProduct.cs" />
+    <Compile Include="Model\VAS_MfgBOMHook.cs" />
     <Compile Include="Model\MBPartner.cs" />
     <Compile Include="Model\MBPartnerLocation.cs" />
     <Compile Include="Model\MBPBankAccount.cs" />
@@ -479,6 +480,7 @@
     <Compile Include="Model\MProductAttributeImage.cs" />
     <Compile Include="Model\MProductAttributes.cs" />
     <Compile Include="Model\MProductBOM.cs" />
+    <Compile Include="Model\MRelatedProduct.cs" />
     <Compile Include="Model\MProductCategory.cs" />
     <Compile Include="Model\MProductCategoryAcct.cs" />
     <Compile Include="Model\MProductContainer.cs" />
@@ -540,6 +542,7 @@
     <Compile Include="Model\MRfQTopicSubscriberOnly.cs" />
     <Compile Include="Model\MSalesOffice.cs" />
     <Compile Include="Model\MSerNoCtl.cs" />
+    <Compile Include="Model\MSerNoUniqueRule.cs" />
     <Compile Include="Model\MSharedUser.cs" />
     <Compile Include="Model\MShipper.cs" />
     <Compile Include="Model\MSource.cs" />
@@ -602,6 +605,7 @@
     <Compile Include="Process\RenewalContract.cs" />
     <Compile Include="Process\VAS_ArchiveOpportunity.cs" />
     <Compile Include="Process\VAS_GenerateQuotation.cs" />
+    <Compile Include="Process\VAS_CheckSerialNumbers.cs" />
     <Compile Include="Process\VAS_GenerateOrder.cs" />
     <Compile Include="Process\YearCreatePeriods.cs" />
     <Compile Include="Process\AcctSchemaCopyAcct.cs" />
