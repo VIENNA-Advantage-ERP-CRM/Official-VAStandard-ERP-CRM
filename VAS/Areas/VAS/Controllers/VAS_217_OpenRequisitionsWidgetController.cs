@@ -1118,12 +1118,14 @@ namespace VIS.Controllers
                 trx = Trx.Get("VAS_217_PO_" + DateTime.Now.Ticks);
 
                 // 1. Validate source requisition exists, is active, completed, and extract AD_Org_ID
+                string reqOrgTrxExpr = HasColumn("M_Requisition", "AD_OrgTrx_ID") ? "AD_OrgTrx_ID" : "0";
                 string reqCheckSql = @"
-                    SELECT AD_Org_ID, M_Warehouse_ID, M_PriceList_ID, DocStatus
+                    SELECT AD_Org_ID, " + reqOrgTrxExpr + @" AS req_orgtrx_id, M_Warehouse_ID, M_PriceList_ID, DocStatus
                     FROM M_Requisition
                     WHERE M_Requisition_ID = @M_Requisition_ID AND IsActive = 'Y'";
 
                 int reqOrgId = 0;
+                int reqOrgTrxId = 0;
                 int reqWhId = 0;
                 int reqPlId = 0;
                 string reqDocStatus = "";
@@ -1133,6 +1135,7 @@ namespace VIS.Controllers
                     if (drReq != null && drReq.Read())
                     {
                         reqOrgId = Util.GetValueOfInt(drReq["AD_Org_ID"]);
+                        reqOrgTrxId = Util.GetValueOfInt(drReq["req_orgtrx_id"]);
                         reqWhId = Util.GetValueOfInt(drReq["M_Warehouse_ID"]);
                         reqPlId = Util.GetValueOfInt(drReq["M_PriceList_ID"]);
                         reqDocStatus = Util.GetValueOfString(drReq["DocStatus"]);
@@ -1236,6 +1239,11 @@ namespace VIS.Controllers
                 MOrder order = new MOrder(ctx, 0, trx);
                 order.SetAD_Client_ID(ctx.GetAD_Client_ID());
                 order.SetAD_Org_ID(reqOrgId); // STRICT RULE: Must equal selected M_Requisition.AD_Org_ID
+                if (reqOrgTrxId > 0)
+                {
+                    // Organization Unit follows the requisition
+                    order.SetAD_OrgTrx_ID(reqOrgTrxId);
+                }
                 order.SetIsSOTrx(false);
                 order.SetIsReturnTrx(false);
                 order.SetC_BPartner_ID(vendorId);
@@ -1358,6 +1366,7 @@ namespace VIS.Controllers
                         : 0;
                     decimal itemEnteredQty = 0m;
                     decimal itemBaseQtyOnLine = 0m;
+                    int itemOrgTrxId = 0;
                     decimal itemUomRatio = ResolveUomRatio(ctx, item.ProductId, item.UomId, itemProductUomId, 0m, 0m);
                     decimal orderBaseQty = Math.Round(item.Qty * itemUomRatio, 12, MidpointRounding.AwayFromZero);
 
@@ -1365,8 +1374,9 @@ namespace VIS.Controllers
                     if (item.RequisitionLineId > 0)
                     {
                         string checkEnteredExpr = HasColumn("M_RequisitionLine", "QtyEntered") ? "COALESCE(QtyEntered, 0)" : "0";
+                        string lineOrgTrxExpr = HasColumn("M_RequisitionLine", "AD_OrgTrx_ID") ? "AD_OrgTrx_ID" : "0";
                         string checkLineQtySql = @"
-                            SELECT COALESCE(Qty, 0) AS ReqQty, COALESCE(QtyOrdered, 0) AS QtyOrdered, " + checkEnteredExpr + @" AS EnteredQty
+                            SELECT COALESCE(Qty, 0) AS ReqQty, COALESCE(QtyOrdered, 0) AS QtyOrdered, " + checkEnteredExpr + @" AS EnteredQty, " + lineOrgTrxExpr + @" AS line_orgtrx_id
                             FROM M_RequisitionLine
                             WHERE M_RequisitionLine_ID = @M_RequisitionLine_ID AND M_Requisition_ID = @M_Requisition_ID AND IsActive = 'Y'";
 
@@ -1384,6 +1394,7 @@ namespace VIS.Controllers
                                 curOrderedQty = Util.GetValueOfDecimal(drLine["QtyOrdered"]);
                                 itemEnteredQty = Util.GetValueOfDecimal(drLine["EnteredQty"]);
                                 itemBaseQtyOnLine = curReqQty;
+                                itemOrgTrxId = Util.GetValueOfInt(drLine["line_orgtrx_id"]);
                             }
                         }
 
@@ -1410,6 +1421,13 @@ namespace VIS.Controllers
                     MOrderLine ol = new MOrderLine(order);
                     ol.SetLine(lineSeq);
                     lineSeq += 10;
+
+                    // Organization Unit of the requisition line, if empty of the requisition
+                    if (itemOrgTrxId <= 0) { itemOrgTrxId = reqOrgTrxId; }
+                    if (itemOrgTrxId > 0)
+                    {
+                        ol.SetAD_OrgTrx_ID(itemOrgTrxId);
+                    }
 
                     if (item.ProductId > 0)
                     {
