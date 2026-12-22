@@ -882,6 +882,7 @@
     <Content Include="Areas\VAS\Scripts\app\util\VAS_TabNavUtil.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_OverlayWatch.js" />
     <Content Include="Areas\VAS\Scripts\app\util\VAS_ContractProcessRunner.js" />
+    <Content Include="Areas\VAS\Scripts\app\util\VAS_DocActionConfirm.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AgingReceivablesWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\AvgDaysToPayWidget.js" />
     <Content Include="Areas\VAS\Scripts\app\widgets\InvoicesWidget.js" />

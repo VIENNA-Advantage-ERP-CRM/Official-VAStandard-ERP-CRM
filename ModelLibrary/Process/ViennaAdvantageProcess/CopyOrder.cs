@@ -109,6 +109,13 @@ namespace ViennaAdvantage.Process
                 throw new Exception("Order Closed");
             }
 
+            //No order from a quotation after its Valid Till date
+            string expiredError = from.GetQuotationExpiredError(dt);
+            if (expiredError != null)
+            {
+                throw new Exception(expiredError);
+            }
+
             //Develop by Deekshant For check VA077 Module For spilt the Sales Order
             docNo.Clear();
             if (VAdvantage.Utility.Env.IsModuleInstalled("VA077_"))

@@ -141,6 +141,14 @@ namespace VAdvantage.Process
             }
             //
             VAdvantage.Model.MOrder from = new VAdvantage.Model.MOrder(GetCtx(), _C_Order_ID, Get_Trx());
+
+            //No order from a quotation after its Valid Till date
+            string expiredError = from.GetQuotationExpiredError(dt);
+            if (expiredError != null)
+            {
+                throw new Exception(expiredError);
+            }
+
             MOrder newOrder = MOrder.CopyFrom(from, _DateDoc,
                 dt.GetC_DocType_ID(), false, true, null, true);//Pass optional parameter as True that we are going to create Order from Create Sales Order Process on Sales Quotation window---Neha
             newOrder.SetC_DocTypeTarget_ID(_C_DocType_ID);

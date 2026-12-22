@@ -85,6 +85,79 @@ namespace VAdvantage.Model
 
         #endregion
 
+        /// <summary>
+        /// Is this order a sales quotation. IsSalesQuotation is not set on every quotation,
+        /// so the target document type (binding / non binding offer) counts as well.
+        /// </summary>
+        /// <returns>true if sales quotation</returns>
+        public bool IsQuotationDocument()
+        {
+            if (!IsSOTrx() || IsReturnTrx())
+            {
+                return false;
+            }
+            return IsSalesQuotation() || IsQuotationDocType(MDocType.Get(GetCtx(), GetC_DocTypeTarget_ID()));
+        }
+
+        /// <summary>
+        /// Is the document type a binding / non binding offer
+        /// </summary>
+        /// <param name="docType">document type</param>
+        /// <returns>true if quotation document type</returns>
+        private static bool IsQuotationDocType(MDocType docType)
+        {
+            string subType = docType == null ? "" : Util.GetValueOfString(docType.GetDocSubTypeSO());
+            return docType != null && "SOO".Equals(docType.GetDocBaseType()) && ("ON".Equals(subType) || "OB".Equals(subType));
+        }
+
+        /// <summary>
+        /// Get the Valid Till date of a sales quotation whose validity has passed.
+        /// The quotation is still valid on the Valid Till date itself.
+        /// </summary>
+        /// <returns>date, null when the order is no quotation, has no Valid Till date or is still valid</returns>
+        public DateTime? GetExpiredValidTill()
+        {
+            if (Get_ColumnIndex("ValidTillDate") < 0 || !IsQuotationDocument())
+            {
+                return null;
+            }
+            DateTime? validTill = Util.GetValueOfDateTime(Get_Value("ValidTillDate"));
+            return validTill != null && validTill.Value.Date < DateTime.Now.Date ? validTill.Value.Date : (DateTime?)null;
+        }
+
+        /// <summary>
+        /// Check if an order can be created from this quotation: not after its Valid Till date.
+        /// Copying it to another quotation stays possible.
+        /// </summary>
+        /// <param name="newDocType">document type of the new order</param>
+        /// <returns>error message, null when the order can be created</returns>
+        public string GetQuotationExpiredError(MDocType newDocType)
+        {
+            DateTime? validTill = GetExpiredValidTill();
+            if (validTill == null || IsQuotationDocType(newDocType))
+            {
+                return null;
+            }
+
+            string key = "VAS_QuotationExpiredNoOrder";
+            string msg = Msg.GetMsg(GetCtx(), key);
+            if (string.IsNullOrWhiteSpace(msg) || msg == key || msg == "[" + key + "]")
+            {
+                msg = "Order cannot be created. This quotation was valid till {0}.";
+            }
+
+            string date = validTill.Value.ToString("yyyy-MM-dd");
+            try
+            {
+                date = validTill.Value.ToString("d", System.Globalization.CultureInfo.GetCultureInfo(GetCtx().GetAD_Language().Replace("_", "-")));
+            }
+            catch (System.Globalization.CultureNotFoundException)
+            {
+                //keep the neutral format for a language that is no culture name
+            }
+            return msg.Replace("{0}", date);
+        }
+
         /* 	Create new Order by copying
          * 	@param from order
          * 	@param dateDoc date of the document date
