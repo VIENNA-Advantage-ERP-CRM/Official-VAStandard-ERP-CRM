@@ -364,6 +364,17 @@ namespace VAdvantage.Process
                             listConsolidatePO.Add(consolidatePO);
                         }
                     }
+                    else if (_IsConsolidatedPO && po.GetAD_OrgTrx_ID() > 0 && po.GetAD_OrgTrx_ID() != so.GetAD_OrgTrx_ID())
+                    {
+                        // 22-Dec-2026: sales orders with different Organization Units on one PO: none on the header, the
+                        // lines keep theirs. A PO line without a value reads the header's, so an empty one differs too.
+                        po.Set_Value("AD_OrgTrx_ID", null);
+                        if (!po.Save())
+                        {
+                            ValueNamePair pp = VLogger.RetrieveError();
+                            log.Severe("CreatePOfromSO : Organization Unit not cleared on " + po.GetDocumentNo() + ". " + (pp != null ? pp.GetName() : ""));
+                        }
+                    }
 
                     _Dropship = Utility.Util.GetValueOfString(dr["ISDROPSHIP"]);
                     // int M_Product_ID = Utility.Util.GetValueOfInt(dr["M_PRODUCT_ID"]);
@@ -402,6 +413,11 @@ namespace VAdvantage.Process
                                 // Set date promised current date by Rakesh Kumar on 19/Mar/2021 suggested by Mandeep Singh
                                 poLine.SetDatePromised(Convert.ToDateTime(DateTime.Now));
                                 poLine.SetIsDropShip(soLines[i].IsDropShip());
+                                // 22-Dec-2026: Organization Unit from the sales order line, if empty from the sales order
+                                if (soLines[i].GetAD_OrgTrx_ID() > 0)
+                                {
+                                    poLine.SetAD_OrgTrx_ID(soLines[i].GetAD_OrgTrx_ID());
+                                }
                                 poLine.SetPrice();
 
                                 // Set value in Property From Process to check on Before Save.
@@ -618,12 +634,13 @@ namespace VAdvantage.Process
                 {
                     po.SetVA077_IsLegalEntity(true);
                 }
+            }
 
-                /** Updating trx org from so ** Dt:15/04/2021 ** Modified By: Kumar **/
-                if (so.GetAD_OrgTrx_ID() > 0)
-                {
-                    po.SetAD_OrgTrx_ID(so.GetAD_OrgTrx_ID());
-                }
+            /** Updating trx org from so ** Dt:15/04/2021 ** Modified By: Kumar **/
+            // 22-Dec-2026: always, not only with VA077
+            if (so.GetAD_OrgTrx_ID() > 0)
+            {
+                po.SetAD_OrgTrx_ID(so.GetAD_OrgTrx_ID());
             }
 
             // Set Conditional Flag to skip repeated logic on lines save.

@@ -527,10 +527,19 @@ namespace VIS.Controllers
 
                 // Fetch requisition organization if source requisition provided
                 int reqOrgId = ctx.GetAD_Org_ID();
+                int reqOrgTrxId = 0;
+                string reqOrgTrxExpr = new MRequisition(ctx, 0, trx).Get_ColumnIndex("AD_OrgTrx_ID") >= 0 ? "r.AD_OrgTrx_ID" : "0";
+                string lineOrgTrxExpr = new MRequisitionLine(ctx, 0, trx).Get_ColumnIndex("AD_OrgTrx_ID") >= 0 ? "rl.AD_OrgTrx_ID" : "0";
                 if (requisitionId > 0)
                 {
-                    string orgSql = "SELECT AD_Org_ID FROM M_Requisition WHERE M_Requisition_ID = @M_Requisition_ID";
-                    reqOrgId = Util.GetValueOfInt(DB.ExecuteScalar(orgSql, new SqlParameter[] { new SqlParameter("@M_Requisition_ID", requisitionId) }, trx));
+                    string orgSql = "SELECT r.AD_Org_ID, " + reqOrgTrxExpr + " AS req_orgtrx_id FROM M_Requisition r WHERE r.M_Requisition_ID = @M_Requisition_ID";
+                    DataSet dsReq = DB.ExecuteDataset(orgSql, new SqlParameter[] { new SqlParameter("@M_Requisition_ID", requisitionId) }, trx);
+                    reqOrgId = 0;
+                    if (dsReq != null && dsReq.Tables.Count > 0 && dsReq.Tables[0].Rows.Count > 0)
+                    {
+                        reqOrgId = Util.GetValueOfInt(dsReq.Tables[0].Rows[0]["AD_Org_ID"]);
+                        reqOrgTrxId = Util.GetValueOfInt(dsReq.Tables[0].Rows[0]["req_orgtrx_id"]);
+                    }
                     if (reqOrgId <= 0) { reqOrgId = ctx.GetAD_Org_ID(); }
                 }
 
@@ -576,6 +585,11 @@ namespace VIS.Controllers
                 MOrder order = new MOrder(ctx, 0, trx);
                 order.SetAD_Client_ID(ctx.GetAD_Client_ID());
                 order.SetAD_Org_ID(reqOrgId);
+                if (reqOrgTrxId > 0)
+                {
+                    // Organization Unit follows the requisition
+                    order.SetAD_OrgTrx_ID(reqOrgTrxId);
+                }
                 order.SetIsSOTrx(false);
                 order.SetIsReturnTrx(false);
                 order.SetC_BPartner_ID(vendorId);
@@ -612,6 +626,7 @@ namespace VIS.Controllers
                 }
 
                 // Create Order Lines
+                Dictionary<int, int> lineOrgTrx = GetRequisitionLineOrgTrx(lineInputs, lineOrgTrxExpr, reqOrgTrxExpr, trx);
                 int lineSeq = 10;
                 foreach (POLineInput item in lineInputs)
                 {
@@ -620,6 +635,12 @@ namespace VIS.Controllers
                     MOrderLine ol = new MOrderLine(order);
                     ol.SetLine(lineSeq);
                     lineSeq += 10;
+
+                    int itemOrgTrxId;
+                    if (lineOrgTrx.TryGetValue(item.RequisitionLineId, out itemOrgTrxId) && itemOrgTrxId > 0)
+                    {
+                        ol.SetAD_OrgTrx_ID(itemOrgTrxId);
+                    }
 
                     if (item.ProductId > 0)
                     {
@@ -702,6 +723,46 @@ namespace VIS.Controllers
                     trx.Close();
                 }
             }
+        }
+
+        /// <summary>
+        /// Organization Unit per requisition line: the line's own value, if empty the one of its requisition.
+        /// </summary>
+        /// <param name="lineInputs">selected lines</param>
+        /// <param name="lineOrgTrxExpr">rl.AD_OrgTrx_ID, or 0 when the column does not exist</param>
+        /// <param name="reqOrgTrxExpr">r.AD_OrgTrx_ID, or 0 when the column does not exist</param>
+        /// <param name="trx">transaction</param>
+        /// <returns>M_RequisitionLine_ID with AD_OrgTrx_ID (0 = none)</returns>
+        private Dictionary<int, int> GetRequisitionLineOrgTrx(List<POLineInput> lineInputs, string lineOrgTrxExpr, string reqOrgTrxExpr, Trx trx)
+        {
+            Dictionary<int, int> result = new Dictionary<int, int>();
+            List<int> lineIds = new List<int>();
+            foreach (POLineInput item in lineInputs)
+            {
+                if (item != null && item.RequisitionLineId > 0 && !lineIds.Contains(item.RequisitionLineId))
+                {
+                    lineIds.Add(item.RequisitionLineId);
+                }
+            }
+            if (lineIds.Count == 0) { return result; }
+
+            // The ids are integers, so they can be listed directly
+            string sql = @"
+                SELECT rl.M_RequisitionLine_ID, " + lineOrgTrxExpr + @" AS line_orgtrx_id, " + reqOrgTrxExpr + @" AS req_orgtrx_id
+                FROM M_RequisitionLine rl
+                INNER JOIN M_Requisition r ON (r.M_Requisition_ID = rl.M_Requisition_ID)
+                WHERE rl.M_RequisitionLine_ID IN (" + string.Join(",", lineIds) + ")";
+            DataSet ds = DB.ExecuteDataset(sql, null, trx);
+            if (ds != null && ds.Tables.Count > 0)
+            {
+                foreach (DataRow row in ds.Tables[0].Rows)
+                {
+                    int orgTrxId = Util.GetValueOfInt(row["line_orgtrx_id"]);
+                    result[Util.GetValueOfInt(row["M_RequisitionLine_ID"])] =
+                        orgTrxId > 0 ? orgTrxId : Util.GetValueOfInt(row["req_orgtrx_id"]);
+                }
+            }
+            return result;
         }
 
         private int GetWindowIdByName(Ctx ctx, string windowName)
