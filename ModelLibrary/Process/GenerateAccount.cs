@@ -17,6 +17,13 @@ using ModelLibrary.Classes;
 
 namespace ViennaAdvantageServer.Process
 {
+    /// <summary>
+    /// Generate Customer button of the Prospect window (C_BPartner.GenerateAccount): marks the prospect as a customer.
+    /// 22-Dec-2026: result messages. Success names the prospect (VAS_ProspectConverted, before: AccountGenerated).
+    /// When no record was updated, or the update failed, the process ends as an error with VAS_ProspectNotConverted
+    /// (before: "Customer Created Successfully" when no record was updated; AccountNotGenerated, shown as a normal
+    /// result, when the update failed).
+    /// </summary>
     public class GenerateAccount : SvrProcess
     {
         private int C_Bpartner_ID = 0;
@@ -42,9 +49,11 @@ namespace ViennaAdvantageServer.Process
                     (Env.IsModuleInstalled("VA114_") && bpAgent_ID > 0 ? ", VA114_BPAgent_ID = " + bpAgent_ID : "") +
                     " WHERE C_BPartner_ID=" + C_Bpartner_ID;
             value = DB.ExecuteQuery(sqlbp, null, Get_TrxName());
-            if (value == -1)
+            // 22-Dec-2026: 0 = no record updated, -1 = database error. Thrown, so it is shown as an error and rolled back
+            if (value <= 0)
             {
-                return Msg.GetMsg(GetCtx(), "AccountNotGenerated");
+                log.Severe("GenerateAccount: C_BPartner_ID=" + C_Bpartner_ID + " not converted, result " + value);
+                throw new ArgumentException(GetText("VAS_ProspectNotConverted", "The prospect could not be converted into a customer."));
             }
             //VAI050-to create entry on AI Assistant window
             if (Env.IsModuleInstalled("VAI01_"))
@@ -54,7 +63,20 @@ namespace ViennaAdvantageServer.Process
             //bp.SetIsCustomer(true);
             //bp.SetIsProspect(false);
 
-            return Msg.GetMsg(GetCtx(), "AccountGenerated");
+            string name = Util.GetValueOfString(DB.ExecuteScalar("SELECT Name FROM C_BPartner WHERE C_BPartner_ID=" + C_Bpartner_ID, null, Get_TrxName()));
+            return GetText("VAS_ProspectConverted", "Prospect {0} is now a customer.").Replace("{0}", name);
+        }
+
+        /// <summary>
+        /// AD_Message text, or the English text while the message is not in the dictionary
+        /// </summary>
+        /// <param name="key">AD_Message value</param>
+        /// <param name="english">English text</param>
+        /// <returns>Message text</returns>
+        private string GetText(string key, string english)
+        {
+            string msg = Msg.GetMsg(GetCtx(), key);
+            return (string.IsNullOrWhiteSpace(msg) || msg == key || msg == "[" + key + "]") ? english : msg;
         }
     }
 }
