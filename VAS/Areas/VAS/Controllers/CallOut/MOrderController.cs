@@ -128,5 +128,22 @@ namespace VIS.Controllers
             return Json(retJSON, JsonRequestBehavior.AllowGet);
         }
 
+        /// <summary>
+        /// Get the Valid Till date of a sales quotation whose validity has passed
+        /// </summary>
+        /// <param name="fields">C_Order_ID</param>
+        /// <returns>date as yyyy-MM-dd, empty when the order is no quotation or is still valid</returns>
+        public JsonResult GetExpiredQuotationDate(string fields)
+        {
+            string retJSON = "";
+            if (Session["ctx"] != null)
+            {
+                VAdvantage.Utility.Ctx ctx = Session["ctx"] as Ctx;
+                MOrderModel objOrder = new MOrderModel();
+                retJSON = JsonConvert.SerializeObject(objOrder.GetExpiredQuotationDate(ctx, fields));
+            }
+            return Json(retJSON, JsonRequestBehavior.AllowGet);
+        }
+
     }
 }

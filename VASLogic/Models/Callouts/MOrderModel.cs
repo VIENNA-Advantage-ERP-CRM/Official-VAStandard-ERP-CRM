@@ -341,5 +341,30 @@ namespace VIS.Models
             var stdPrecision = Util.GetValueOfInt(DB.ExecuteScalar(sql, null,null));
             return stdPrecision;
         }
+
+        /// <summary>
+        /// Get the Valid Till date of a sales quotation whose validity has passed.
+        /// The quotation is still valid on the Valid Till date itself.
+        /// </summary>
+        /// <param name="ctx">context</param>
+        /// <param name="fields">C_Order_ID</param>
+        /// <returns>date as yyyy-MM-dd, empty when the order is no quotation, has no Valid Till date or is still valid</returns>
+        public string GetExpiredQuotationDate(Ctx ctx, string fields)
+        {
+            int C_Order_ID = Util.GetValueOfInt(fields);
+            if (C_Order_ID <= 0)
+            {
+                return "";
+            }
+
+            MOrder order = new MOrder(ctx, C_Order_ID, null);
+            if (order.Get_ID() <= 0 || order.GetAD_Client_ID() != ctx.GetAD_Client_ID())
+            {
+                return "";
+            }
+
+            DateTime? validTill = order.GetExpiredValidTill();
+            return validTill == null ? "" : validTill.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 }
