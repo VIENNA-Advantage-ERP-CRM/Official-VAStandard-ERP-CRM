@@ -87,6 +87,10 @@
  *                        vas-mtl-root--new and keeps it until a saved movement is loaded;
  *                        the CSS keeps the panel's white height and paints the framework
  *                        title strip white, so no blue on Add Record.
+ *   VAS163   2026-12-24  A line whose From Locator holds no stock of the product
+ *                        (attribute instance) warns that material is being moved with
+ *                        no quantity - a toast and a note on the row; saving is not
+ *                        blocked here. Message: VAS_247_NoStockInLocator.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -129,6 +133,9 @@
            destination columns carry their own AD_Val_Rule - sharing one list would filter
            the destination bin by the source column's rule. */
         var uomList = [], locatorList = [], locatorToList = [];
+        /* VAS163 2026-12-24: on-hand answers per "locator_product_instance": true = no
+           stock, false = stock, null = asked and not answered. Dropped on every load. */
+        var noStock = {};
         /* AD_Column metadata cache (callout code + validation), keyed by column */
         var columnMeta = {};
         /* lower-cased ColumnName -> canonical (dictionary-cased) ColumnName. Used to
@@ -394,6 +401,11 @@
                     installedModulePrefixes = {};
                     var cols = (parent && parent.Columns) || [];
                     for (var c = 0; c < cols.length; c++) {
+                        // VAS163 2026-12-24: the panel paints its own no-stock warning, so
+                        // the window's NoStock callout is not run here (it would pop up too).
+                        if (cols[c].Callout) cols[c].Callout = String(cols[c].Callout).split(";").filter(function (t) {
+                            return !/CalloutMovement\.NoStock\s*$/i.test(t);
+                        }).join(";");
                         columnMeta[cols[c].ColumnName] = cols[c];
                         columnNameByLc[String(cols[c].ColumnName).toLowerCase()] = cols[c].ColumnName;
                         // Detect non-system module prefixes from the column list. The server
@@ -410,6 +422,7 @@
                     // new movement so its val rule re-resolves against the new header context
                     // instead of serving the prior document's list.
                     _mlookupCache = {};
+                    noStock = {};   // VAS163 2026-12-24: stock is re-read with the record
                     lines = [];
                     // VAS163 2026-11-12: keep panel lines on header-save reload
                     if (parent && parent.Lines) for (var j = 0; j < parent.Lines.length; j++) lines.push(fromServerRow(parent.Lines[j]));
@@ -792,6 +805,83 @@
             }
             renderHeaderButtons();
             renderPager();
+            checkStock();
+        }
+
+        /* ---------- VAS163 2026-12-24: "moving material with no quantity" warning ----------
+           A warning only: the save stays with the server, which refuses it itself where the
+           warehouse disallows negative inventory. */
+        function stockKey(line) {
+            var loc = +line.values.M_Locator_ID || 0, prd = +line.values.M_Product_ID || 0;
+            if (!(loc > 0 && prd > 0)) return "";
+            return loc + "_" + prd + "_" + (+line.values.M_AttributeSetInstance_ID || 0);
+        }
+
+        /* Ask, in one call, for every combination on the grid that has no answer yet, then
+           paint what is known. Called by render(), so every route that puts a product or a
+           From Locator on a line is covered. */
+        function checkStock() {
+            if (!parent || !parent.M_Movement_ID || !panelEditable()) return;
+            var cache = noStock, items = [], keys = [];
+            lines.forEach(function (l) {
+                var key = stockKey(l);
+                if (!key || cache[key] !== undefined) return;
+                cache[key] = null;
+                keys.push(key);
+                items.push({
+                    M_Locator_ID: +l.values.M_Locator_ID, M_Product_ID: +l.values.M_Product_ID,
+                    M_AttributeSetInstance_ID: +l.values.M_AttributeSetInstance_ID || 0
+                });
+            });
+            paintStockWarnings();
+            if (!items.length) return;
+            // A failed or empty answer is forgotten, so the next paint asks again.
+            var forget = function () { keys.forEach(function (k) { if (cache[k] === null) delete cache[k]; }); };
+            $.ajax({
+                url: VIS.Application.contextUrl + "VAS_247_MaterialTransferBottomPanel/GetStockOnHand",
+                type: "POST", dataType: "json",
+                data: { payload: JSON.stringify({ M_Movement_ID: parent.M_Movement_ID, Items: items }) },
+                success: function (raw) {
+                    if (cache !== noStock) return;   // another load since the call
+                    var rows = (typeof raw === "string" && raw) ? jQuery.parseJSON(raw) : raw;
+                    (rows || []).forEach(function (r) {
+                        cache[r.M_Locator_ID + "_" + r.M_Product_ID + "_" + r.M_AttributeSetInstance_ID] = !(+r.QtyOnHand > 0);
+                    });
+                    forget();
+                    // Painted into the rows as they stand: a re-render here would throw away
+                    // the cell editor the user has moved on to.
+                    paintStockWarnings();
+                },
+                error: function (err) { console.log(err); forget(); }
+            });
+        }
+
+        /* "No stock available for <product> in Locator <From Locator>". Filled by split/join,
+           so a "$" in a product or locator name is shown as typed. */
+        function noStockText(line) {
+            return String(lbl("VAS_247_NoStockInLocator", "No stock available for {0} in Locator {1}"))
+                .split("{0}").join(line.display.productName || "")
+                .split("{1}").join(locatorLabel(line, "M_Locator_ID", "locatorName"));
+        }
+
+        /* The note under each affected row, and a toast the first time an unsaved line
+           lands on a locator without stock. */
+        function paintStockWarnings() {
+            if (!$linesBody || !panelEditable()) return;
+            var toasts = [];
+            lines.forEach(function (l) {
+                var key = stockKey(l);
+                var $row = $linesBody.find('[data-rowid="' + l.rowId + '"]');
+                $row.find(".vas-mtl-row-warning").remove();
+                if (!key || noStock[key] !== true) { if (!key || noStock[key] === false) l._stockWarned = ""; return; }
+                var text = noStockText(l);
+                $row.append($('<div class="vas-mtl-row-warning" role="alert" data-msgkey="VAS_247_NoStockInLocator"></div>').text(text));
+                if ((l.status === "new" || l.dirty) && l._stockWarned !== key) {
+                    l._stockWarned = key;
+                    if (toasts.indexOf(text) < 0) toasts.push(text);
+                }
+            });
+            toasts.forEach(showToast);
         }
 
         /* Server-side line pager: "Showing X-Y of N" on the left, "‹ P of Q ›" on the
