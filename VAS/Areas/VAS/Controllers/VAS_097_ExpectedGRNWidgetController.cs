@@ -246,10 +246,10 @@ namespace VIS.Controllers
 
             Ctx ctx = Session["ctx"] as Ctx;
 
-            // Correction 2026-07-18: the line's open quantity is
-            // QtyOrdered - QtyDelivered, matching the list and the create-time
-            // validation (GetOpenLineInfo). Draft GRN quantities are not
-            // netted off - the line stays receivable until actually delivered.
+            // The line's pending quantity is QtyOrdered - QtyDelivered - the quantity
+            // already on GRNs that are not completed yet (GetUncompletedReceiptQty),
+            // matching the create-time validation (GetOpenLineInfo). The list keeps
+            // the PO until it is actually delivered (correction 2026-07-18).
             bool allowNonItem = Util.GetValueOfString(ctx.GetContext("$AllowNonItem")).Equals("Y");
 
             // QA sheet GRN #23 (2026-09-15): quantities are shown in the PO line's own UOM (the UOM label
@@ -300,17 +300,24 @@ namespace VIS.Controllers
 
             try
             {
+                Dictionary<int, decimal> uncompletedQty = GetUncompletedReceiptQty(ctx, poId);
                 dr = DB.ExecuteReader(sql, parameters.ToArray());
 
                 while (dr != null && dr.Read())
                 {
+                    int poLineId = Util.GetValueOfInt(dr["PO_Line_ID"]);
                     decimal poQty = Util.GetValueOfDecimal(dr["PO_Qty"]);
                     decimal alreadyReceivedQty = Util.GetValueOfDecimal(dr["Already_Received_Qty"]);
                     decimal defaultReceivedQty = Util.GetValueOfDecimal(dr["Default_Received_Qty"]);
+                    decimal onOpenReceipts;
+                    if (uncompletedQty.TryGetValue(poLineId, out onOpenReceipts))
+                    {
+                        defaultReceivedQty = Math.Max(0, defaultReceivedQty - onOpenReceipts);
+                    }
 
                     rows.Add(new
                     {
-                        poLineId = Util.GetValueOfInt(dr["PO_Line_ID"]),
+                        poLineId = poLineId,
                         itemName = Util.GetValueOfString(dr["Item_Name"]),
                         attributeName = Util.GetValueOfString(dr["Attribute_Name"]),
                         poQty = poQty,
@@ -623,15 +630,23 @@ namespace VIS.Controllers
             IDataReader dr = null;
             try
             {
+                Dictionary<int, decimal> uncompletedQty = GetUncompletedReceiptQty(ctx, poId);
                 dr = DB.ExecuteReader(sql, parameters.ToArray());
                 while (dr != null && dr.Read())
                 {
                     int lineId = Util.GetValueOfInt(dr["PO_Line_ID"]);
+                    decimal openQty = Util.GetValueOfDecimal(dr["Open_Qty"]);
+                    decimal onOpenReceipts;
+                    if (uncompletedQty.TryGetValue(lineId, out onOpenReceipts))
+                    {
+                        openQty = Math.Max(0, openQty - onOpenReceipts);
+                    }
+
                     lines[lineId] = new ExpectedGRNLineInfo
                     {
                         PoLineId = lineId,
                         WarehouseId = Util.GetValueOfInt(dr["Warehouse_ID"]),
-                        OpenQty = Util.GetValueOfDecimal(dr["Open_Qty"])
+                        OpenQty = openQty
                     };
                 }
             }
@@ -645,6 +660,67 @@ namespace VIS.Controllers
             }
 
             return lines;
+        }
+
+        /// <summary>
+        /// Quantity per PO line that sits on material receipts which are not completed
+        /// yet (drafted, in progress, awaiting confirmation). QtyDelivered does not
+        /// include it, so it is subtracted to get the quantity still pending.
+        /// </summary>
+        /// <param name="ctx">Session context.</param>
+        /// <param name="poId">C_Order_ID of the purchase order.</param>
+        /// <returns>Map of C_OrderLine_ID to quantity in the PO line's own UOM.</returns>
+        private Dictionary<int, decimal> GetUncompletedReceiptQty(Ctx ctx, int poId)
+        {
+            Dictionary<int, decimal> quantities = new Dictionary<int, decimal>();
+
+            string sql = @"
+                SELECT iol.C_OrderLine_ID AS PO_Line_ID,
+                       ROUND(SUM(iol.MovementQty) * MAX(COALESCE(ol.QtyEntered, ol.QtyOrdered)) / MAX(ol.QtyOrdered), 12) AS Uncompleted_Qty
+                FROM M_InOut io
+                INNER JOIN M_InOutLine iol ON (iol.M_InOut_ID=io.M_InOut_ID)
+                INNER JOIN C_OrderLine ol ON (ol.C_OrderLine_ID=iol.C_OrderLine_ID)
+                WHERE io.IsActive='Y'
+                  AND iol.IsActive='Y'
+                  AND io.IsSOTrx='N'
+                  AND io.IsReturnTrx='N'
+                  AND io.DocStatus NOT IN ('CO','CL','VO','RE')
+                  AND COALESCE(ol.QtyOrdered, 0) <> 0
+                  AND io.AD_Client_ID=@AD_Client_ID
+                  AND ol.C_Order_ID=@PO_ID";
+
+            sql = MRole.GetDefault(ctx).AddAccessSQL(
+                sql,
+                "io",
+                MRole.SQL_FULLYQUALIFIED,
+                MRole.SQL_RO
+            ) + " GROUP BY iol.C_OrderLine_ID";
+
+            SqlParameter[] parameters =
+            {
+                new SqlParameter("@AD_Client_ID", ctx.GetAD_Client_ID()),
+                new SqlParameter("@PO_ID", poId)
+            };
+
+            IDataReader dr = null;
+            try
+            {
+                dr = DB.ExecuteReader(sql, parameters);
+                while (dr != null && dr.Read())
+                {
+                    quantities[Util.GetValueOfInt(dr["PO_Line_ID"])] = Util.GetValueOfDecimal(dr["Uncompleted_Qty"]);
+                }
+            }
+            finally
+            {
+                if (dr != null)
+                {
+                    dr.Close();
+                    dr.Dispose();
+                }
+            }
+
+            return quantities;
         }
 
         /// <summary>
