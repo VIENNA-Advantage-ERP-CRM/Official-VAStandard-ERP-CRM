@@ -1737,7 +1737,10 @@ namespace VIS.Models
             sbparams.Append(Util.GetValueOfInt(_m_PriceList_ID));
             sbparams.Append(",").Append(Util.GetValueOfInt(_C_Order_Id));
             sbparams.Append(",").Append(Util.GetValueOfInt(_m_Product_Id));
-            sbparams.Append(",").Append(Util.GetValueOfInt(_c_Uom_Id));
+            // VAS163 2026-12-28: look the version up by the purchasing unit. By the base unit no version
+            // was found when the price list holds the product's price in the purchasing unit only, and
+            // the price stayed 0. GetM_PriceList_Version_ID falls back to the base unit by itself.
+            sbparams.Append(",").Append(purchasingUom > 0 ? purchasingUom : _c_Uom_Id);
             //sbparams.Append(",").Append(Util.GetValueOfInt("0"));
 
             MPriceListVersionModel objPLV = new MPriceListVersionModel();
