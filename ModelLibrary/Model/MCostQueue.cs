@@ -839,7 +839,6 @@ namespace VAdvantage.Model
                      MInvoiceLine invoiceline, PO po, Decimal Price, Decimal Qty, Trx trxName, CostingCheck costingCheck, out string conversionNotFound,
                      string optionalstr)
         {
-            Thread.Sleep(20);
             MAcctSchema acctSchema = null;
             dynamic pca = null;
             string costingMethodMatchPO = null;

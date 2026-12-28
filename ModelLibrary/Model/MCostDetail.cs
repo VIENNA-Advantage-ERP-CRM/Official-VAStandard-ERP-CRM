@@ -4584,7 +4584,7 @@ namespace VAdvantage.Model
             }
 
             // Freight Distribution
-            if (!FreightDistribution(windowName, cd, acctSchema, AD_Org_ID, product, M_ASI_ID, M_Warehouse_ID))
+            if (!FreightDistribution(windowName, cd, acctSchema, AD_Org_ID, product, M_ASI_ID, M_Warehouse_ID, costingCheck))
             {
                 return false;
             }
@@ -4793,12 +4793,28 @@ namespace VAdvantage.Model
         /// <returns>true when success</returns>
         public bool FreightDistribution(String windowName, MCostDetail cd, MAcctSchema acctSchema, int AD_Org_ID, MProduct product, int M_ASI_ID, int M_Warehouse_ID)
         {
+            return FreightDistribution(windowName, cd, acctSchema, AD_Org_ID, product, M_ASI_ID, M_Warehouse_ID, null);
+        }
+
+        /// <summary>
+        /// This funcion is used to distribute freight into current quantity
+        /// </summary>
+        /// <param name="windowName">window Name</param>
+        /// <param name="cd">cost detail object</param>
+        /// <param name="acctSchema">accounting schema object</param>
+        /// <param name="AD_Org_ID">organization</param>
+        /// <param name="product">product object</param>
+        /// <param name="M_ASI_ID">Attribute set instance</param>
+        /// <param name="M_Warehouse_ID">warehouse reference</param>
+        /// <param name="costingCheck">Costing Check - keeps the landed cost elements for all lines of the document (optional)</param>
+        /// <returns>true when success</returns>
+        public bool FreightDistribution(String windowName, MCostDetail cd, MAcctSchema acctSchema, int AD_Org_ID, MProduct product, int M_ASI_ID, int M_Warehouse_ID,
+            CostingCheck costingCheck)
+        {
             // Get Element which belongs to Landed Cost
             // (read first: when the client has no landed cost element there is nothing to distribute and every path below returns true,
             //  so the expensive current qty lookup is skipped)
-            String sql = "SELECT M_CostElement_ID , Name FROM M_CostElement WHERE CostElementType = '" + MCostElement.COSTELEMENTTYPE_Material +
-                        @"' AND CostingMethod IS NULL AND IsActive = 'Y' AND AD_Client_ID = " + cd.GetAD_Client_ID();
-            DataSet ds = DB.ExecuteDataset(sql, null, cd.Get_Trx());
+            DataSet ds = costingCheck != null ? costingCheck.GetLandedCostElements(cd) : LoadLandedCostElements(cd.GetAD_Client_ID(), cd.Get_Trx());
             if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
             {
                 return true;
@@ -4832,12 +4848,8 @@ namespace VAdvantage.Model
 
             if (ds != null && ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
             {
-                MCost cost = null;
-                Decimal currentCost = 0.0M;
-                for (int i = 0; i < ds.Tables[0].Rows.Count; i++)
-                {
-                    cost = MCost.Get(product, M_ASI_ID, acctSchema, AD_Org_ID, Convert.ToInt32(ds.Tables[0].Rows[i]["M_CostElement_ID"]), M_Warehouse_ID);
-                    if ((cd.GetQty() < 0 ||
+                // same for every landed cost element of this cost detail
+                bool isQtyUpdateOnly = (cd.GetQty() < 0 ||
                         windowName.Equals("Internal Use Inventory") ||
                         windowName.Equals("AssetDisposal") ||
                         // windowName.Equals("Physical Inventory") ||
@@ -4853,7 +4865,22 @@ namespace VAdvantage.Model
                              (VAS_IsAdjustLandedCostOnPhyInv && windowName.Equals("Physical Inventory")) ||
                              windowName.Equals("Invoice(Vendor)") ||
                              (windowName.Equals("Inventory Move") && ((cd.GetQty() > 0 && !isReversed) || (cd.GetQty() < 0 && isReversed)))
-                             ))
+                             );
+
+                // Performance: when only the current qty changes (e.g. Shipment), update all landed cost elements with one statement
+                // instead of one read and one save per element. Physical Inventory can also reset the cost, so it stays in the loop.
+                if (isQtyUpdateOnly && !windowName.Equals("Physical Inventory")
+                    && UpdateLandedCostQty(cd, acctSchema, AD_Org_ID, product, M_ASI_ID, M_Warehouse_ID, ds.Tables[0], Qty))
+                {
+                    return true;
+                }
+
+                MCost cost = null;
+                Decimal currentCost = 0.0M;
+                for (int i = 0; i < ds.Tables[0].Rows.Count; i++)
+                {
+                    cost = MCost.Get(product, M_ASI_ID, acctSchema, AD_Org_ID, Convert.ToInt32(ds.Tables[0].Rows[i]["M_CostElement_ID"]), M_Warehouse_ID);
+                    if (isQtyUpdateOnly)
                     {
                         // not to distribute cost in this case, but when qty become ZERO, than set current cost as ZERO
                         if (windowName.Equals("Physical Inventory") && cost.GetCurrentQty().Equals(0))
@@ -4883,6 +4910,60 @@ namespace VAdvantage.Model
                 }
             }
             return true;
+        }
+
+        /// <summary>
+        /// Load the active landed cost elements of the client (material type without costing method)
+        /// </summary>
+        /// <param name="AD_Client_ID">Client</param>
+        /// <param name="trx">transaction</param>
+        /// <returns>M_CostElement_ID and Name</returns>
+        internal static DataSet LoadLandedCostElements(int AD_Client_ID, Trx trx)
+        {
+            String sql = "SELECT M_CostElement_ID , Name FROM M_CostElement WHERE CostElementType = '" + MCostElement.COSTELEMENTTYPE_Material +
+                        @"' AND CostingMethod IS NULL AND IsActive = 'Y' AND AD_Client_ID = " + AD_Client_ID;
+            return DB.ExecuteDataset(sql, null, trx);
+        }
+
+        /// <summary>
+        /// Set the current qty of all landed cost elements of the product with one update.
+        /// Same row filter as MCost.Get. Direct update is equal to MCost.Save here: M_Cost has no single key column (so no change log)
+        /// and MCost.BeforeSave only resets the percent, those rows are left to the caller.
+        /// </summary>
+        /// <param name="cd">cost detail object</param>
+        /// <param name="acctSchema">accounting schema object</param>
+        /// <param name="AD_Org_ID">organization</param>
+        /// <param name="product">product object</param>
+        /// <param name="M_ASI_ID">Attribute set instance</param>
+        /// <param name="M_Warehouse_ID">warehouse reference</param>
+        /// <param name="dtElement">landed cost elements</param>
+        /// <param name="qty">current qty to be set</param>
+        /// <returns>true, when exactly one row per element is updated. Otherwise (e.g. product cost not created yet) the caller has to
+        /// save the elements one by one</returns>
+        private bool UpdateLandedCostQty(MCostDetail cd, MAcctSchema acctSchema, int AD_Org_ID, MProduct product, int M_ASI_ID, int M_Warehouse_ID,
+            DataTable dtElement, Decimal qty)
+        {
+            StringBuilder elementIds = new StringBuilder();
+            for (int i = 0; i < dtElement.Rows.Count; i++)
+            {
+                if (i > 0)
+                {
+                    elementIds.Append(",");
+                }
+                elementIds.Append(Util.GetValueOfInt(dtElement.Rows[i]["M_CostElement_ID"]));
+            }
+
+            String sql = "UPDATE M_Cost SET CurrentQty = " + qty.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " , Updated = " + GlobalVariable.TO_DATE(DateTime.Now, false)
+                + " , UpdatedBy = " + cd.GetCtx().GetAD_User_ID()
+                + " WHERE AD_Client_ID = " + product.GetAD_Client_ID() + " AND AD_Org_ID = " + AD_Org_ID
+                + " AND M_Product_ID = " + product.GetM_Product_ID()
+                + " AND M_AttributeSetInstance_ID = " + M_ASI_ID
+                + " AND M_CostType_ID = " + acctSchema.GetM_CostType_ID() + " AND C_AcctSchema_ID = " + acctSchema.GetC_AcctSchema_ID()
+                + " AND M_CostElement_ID IN (" + elementIds + ") AND IsAssetCost = 'N'"
+                + " AND NVL(M_Warehouse_ID, 0) = " + M_Warehouse_ID
+                + " AND NVL(PercentCost, 0) = 0";
+            return DB.ExecuteQuery(sql, null, cd.Get_Trx()) == dtElement.Rows.Count;
         }
 
         /// <summary>

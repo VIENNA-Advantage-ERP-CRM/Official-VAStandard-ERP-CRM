@@ -99,6 +99,9 @@ namespace ModelLibrary.Classes
         /* Active material cost elements per client (see GetMaterialCostElements) - queried on every cost element pass otherwise */
         private Dictionary<int, MCostElement[]> _materialCostElementCache = new Dictionary<int, MCostElement[]>();
 
+        /* Active landed cost elements per client (see GetLandedCostElements) - queried per line x schema otherwise */
+        private Dictionary<int, DataSet> _landedCostElementCache = new Dictionary<int, DataSet>();
+
         /// <summary>
         /// Constructor
         /// </summary>
@@ -259,6 +262,7 @@ namespace ModelLibrary.Classes
             _acctSchemaCache = source._acctSchemaCache;
             _materialCombinationCache = source._materialCombinationCache;
             _materialCostElementCache = source._materialCostElementCache;
+            _landedCostElementCache = source._landedCostElementCache;
             if (dsAccountingSchema == null)
             {
                 dsAccountingSchema = source.dsAccountingSchema;
@@ -310,6 +314,27 @@ namespace ModelLibrary.Classes
                 _materialCostElementCache[po.GetAD_Client_ID()] = ces;
             }
             return ces;
+        }
+
+        /// <summary>
+        /// Get active Landed Cost Elements of the client (material type without costing method) - loaded once per CostingCheck
+        /// (and the CostingChecks sharing its cache) instead of on every cost detail
+        /// </summary>
+        /// <param name="po">cost detail (client and transaction)</param>
+        /// <returns>landed cost elements (M_CostElement_ID, Name) - read only, shared by all lines</returns>
+        public DataSet GetLandedCostElements(PO po)
+        {
+            DataSet dsElement = null;
+            if (!_landedCostElementCache.TryGetValue(po.GetAD_Client_ID(), out dsElement))
+            {
+                dsElement = MCostDetail.LoadLandedCostElements(po.GetAD_Client_ID(), po.Get_Trx());
+                if (dsElement != null && dsElement.Tables.Count > 0)
+                {
+                    // keep only a successful read
+                    _landedCostElementCache[po.GetAD_Client_ID()] = dsElement;
+                }
+            }
+            return dsElement;
         }
 
         /// <summary>
