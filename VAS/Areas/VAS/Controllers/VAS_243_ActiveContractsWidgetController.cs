@@ -50,6 +50,8 @@ namespace VAS.Controllers
     ///   VAI052      2026-12-14 Active is every processed contract not cancelled,
     ///                          voided, closed or expired; those expiring within
     ///                          90 days are no longer left out.
+    ///   VAI154      2026-12-28 DocStatus filter no longer compares with N'' -
+    ///                          Oracle raised ORA-12704 (character set mismatch).
     /// </summary>
     public class VAS_243_ActiveContractsWidgetController : Controller
     {
@@ -142,7 +144,7 @@ namespace VAS.Controllers
                    AND co.IsActive = 'Y'
                    AND co.Processed = 'Y'
                    AND co.IsCancel = 'N'
-                   AND COALESCE(co.DocStatus, N'') NOT IN ( @DocStatus_Voided, @DocStatus_Closed )
+                   AND (co.DocStatus IS NULL OR co.DocStatus NOT IN ( @DocStatus_Voided, @DocStatus_Closed ))
                    AND co.EndDate >= CURRENT_DATE";
 
             sql = VAS_ContractSqlCompat.AddAccessSQL(ctx, sql, "co");
