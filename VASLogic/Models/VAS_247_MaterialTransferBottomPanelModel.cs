@@ -96,6 +96,9 @@ namespace VASLogic.Models
         /// <summary>AD_Message key prefix for this panel.</summary>
         private const string MSG = "VAS_247_";
 
+        /// <summary>VAS163 2026-12-24: most stock combinations answered in one call.</summary>
+        private const int MAX_STOCK_CHECKS = 200;
+
         #region Panel (read) data
 
         /// <summary>
@@ -1511,6 +1514,79 @@ namespace VASLogic.Models
         }
 
         /// <summary>
+        /// VAS163 2026-12-24: on-hand quantity for each product / attribute instance /
+        /// source locator the panel's lines name, so the panel can warn that material is
+        /// being moved with no quantity. Matched the way MMovementLine.BeforeSave reads
+        /// stock: the exact attribute instance (0 = none). One query for the whole page;
+        /// a combination with no M_Storage row is returned with 0.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="req">movement and the combinations to check</param>
+        /// <returns>the combinations, each with its on-hand quantity</returns>
+        public List<MovementStockItem> GetStockOnHand(Ctx ctx, MovementStockRequest req)
+        {
+            List<MovementStockItem> result = new List<MovementStockItem>();
+            if (req == null || req.M_Movement_ID <= 0 || req.Items == null || req.Items.Count == 0) return result;
+
+            // Same access guard as every other call: the movement must be readable.
+            MovementPanelData head = new MovementPanelData();
+            LoadParentContext(ctx, req.M_Movement_ID, head);
+            if (head.M_Movement_ID <= 0) return result;
+
+            List<SqlParameter> param = new List<SqlParameter>();
+            List<string> locators = new List<string>();
+            List<string> products = new List<string>();
+            HashSet<int> seenLocators = new HashSet<int>();
+            HashSet<int> seenProducts = new HashSet<int>();
+            foreach (MovementStockItem item in req.Items)
+            {
+                if (item == null || item.M_Product_ID <= 0 || item.M_Locator_ID <= 0) continue;
+                if (result.Count >= MAX_STOCK_CHECKS) break;
+                item.QtyOnHand = 0;
+                result.Add(item);
+                if (seenLocators.Add(item.M_Locator_ID))
+                {
+                    locators.Add("@loc" + locators.Count);
+                    param.Add(new SqlParameter(locators[locators.Count - 1], item.M_Locator_ID));
+                }
+                if (seenProducts.Add(item.M_Product_ID))
+                {
+                    products.Add("@prd" + products.Count);
+                    param.Add(new SqlParameter(products[products.Count - 1], item.M_Product_ID));
+                }
+            }
+            if (result.Count == 0) return result;
+
+            string sql = @"SELECT s.M_Locator_ID, s.M_Product_ID,
+                             COALESCE(s.M_AttributeSetInstance_ID, 0) AS M_AttributeSetInstance_ID,
+                             COALESCE(s.QtyOnHand, 0) AS QtyOnHand
+                           FROM M_Storage s
+                           WHERE s.IsActive = 'Y'
+                             AND s.M_Locator_ID IN (" + string.Join(",", locators) + @")
+                             AND s.M_Product_ID IN (" + string.Join(",", products) + ")";
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "s", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+
+            DataSet ds = DB.ExecuteDataset(sql, param.ToArray(), null);
+            if (ds == null || ds.Tables.Count == 0) return new List<MovementStockItem>();   // unknown - never warn on a failed read
+
+            // Summed here: one combination can hold several rows (one per product container).
+            foreach (DataRow row in ds.Tables[0].Rows)
+            {
+                int locatorId = Util.GetValueOfInt(row["M_Locator_ID"]);
+                int productId = Util.GetValueOfInt(row["M_Product_ID"]);
+                int asiId = Util.GetValueOfInt(row["M_AttributeSetInstance_ID"]);
+                decimal qty = Util.GetValueOfDecimal(row["QtyOnHand"]);
+                foreach (MovementStockItem item in result)
+                {
+                    if (item.M_Locator_ID == locatorId && item.M_Product_ID == productId
+                        && item.M_AttributeSetInstance_ID == asiId)
+                        item.QtyOnHand += qty;
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
         /// Converts a quantity keyed in the line's SELECTED unit into the product's BASE
         /// unit — the pair MMovementLine.BeforeSave maintains. A product with no
         /// conversion defined for that unit returns null from the framework, in which case
@@ -2512,6 +2588,20 @@ namespace VASLogic.Models
     }
 
     /// <summary>POST body for the SaveLines action.</summary>
+    public class MovementStockItem
+    {
+        public int M_Product_ID { get; set; }
+        public int M_AttributeSetInstance_ID { get; set; }
+        public int M_Locator_ID { get; set; }
+        public decimal QtyOnHand { get; set; }
+    }
+
+    public class MovementStockRequest
+    {
+        public int M_Movement_ID { get; set; }
+        public List<MovementStockItem> Items { get; set; }
+    }
+
     public class MovementSaveLinesRequest
     {
         public int M_Movement_ID { get; set; }

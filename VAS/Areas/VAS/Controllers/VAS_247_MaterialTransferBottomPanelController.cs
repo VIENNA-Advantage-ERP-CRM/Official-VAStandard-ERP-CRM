@@ -235,6 +235,26 @@ namespace VAS.Controllers
             return Json(retJSON, JsonRequestBehavior.AllowGet);
         }
 
+        /// <summary>VAS163 2026-12-24: on-hand quantity of the lines' source locators, for
+        /// the panel's "no quantity" warning.</summary>
+        /// <param name="payload">serialized MovementStockRequest</param>
+        /// <returns>serialized combinations with their on-hand quantity</returns>
+        [HttpPost]
+        [AjaxAuthorizeAttribute]
+        [AjaxSessionFilterAttribute]
+        public JsonResult GetStockOnHand(string payload)
+        {
+            string retJSON = "";
+            if (Session["ctx"] != null && !string.IsNullOrEmpty(payload))
+            {
+                Ctx ctx = Session["ctx"] as Ctx;
+                MovementStockRequest req = JsonConvert.DeserializeObject<MovementStockRequest>(payload);
+                VAS_247_MaterialTransferBottomPanelModel model = new VAS_247_MaterialTransferBottomPanelModel();
+                retJSON = JsonConvert.SerializeObject(model.GetStockOnHand(ctx, req));
+            }
+            return Json(retJSON, JsonRequestBehavior.AllowGet);
+        }
+
         /// <summary>Inserts / updates the supplied movement lines through MMovementLine.</summary>
         /// <param name="payload">serialized MovementSaveLinesRequest</param>
         /// <returns>serialized save result (refreshed page or error key)</returns>

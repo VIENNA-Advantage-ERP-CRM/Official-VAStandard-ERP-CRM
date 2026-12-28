@@ -517,6 +517,16 @@
     color: var(--mtl-danger);
 }
 
+/* VAS163 2026-12-24: "moving material with no quantity" - a warning, not an error. */
+.vas-mtl-row--line .vas-mtl-row-warning {
+    grid-column: 1 / -1;
+    margin: 0.125em 0 0 2.5em;
+    font-size: 0.75em;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--mtl-warning);
+}
+
 .vas-mtl-emptyrow {
     padding: 1.5em;
     text-align: center;

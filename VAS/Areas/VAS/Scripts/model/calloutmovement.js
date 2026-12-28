@@ -104,6 +104,57 @@
 
     };
 
+    /// <summary>
+    /// VAS163 2026-12-24: warns "No stock available for {product} in Locator {locator}"
+    /// when the From Locator holds none of the line's product (attribute instance).
+    /// A warning only - the save is left to the server.
+    /// Set on M_MovementLine: M_Product_ID (after Product), M_Locator_ID and
+    /// M_AttributeSetInstance_ID. Message: VAS_247_NoStockInLocator.
+    /// </summary>
+    /// <param name="ctx">context</param>
+    /// <param name="windowNo">current window no</param>
+    /// <param name="mTab">model tab</param>
+    /// <param name="mField">model field</param>
+    /// <param name="value">new value</param>
+    /// <returns>""</returns>
+    CalloutMovement.prototype.NoStock = function (ctx, windowNo, mTab, mField, value, oldValue) {
+        var M_Product_ID = Util.getValueOfInt(mTab.getValue("M_Product_ID"));
+        var M_Locator_ID = Util.getValueOfInt(mTab.getValue("M_Locator_ID"));
+        if (M_Product_ID <= 0 || M_Locator_ID <= 0) {
+            return "";
+        }
+        var M_AttributeSetInstance_ID = Util.getValueOfInt(mTab.getValue("M_AttributeSetInstance_ID"));
+
+        try {
+            var stock = VIS.dataContext.getJSONRecord("MStorage/GetLocatorStock",
+                M_Product_ID.toString().concat(",", M_AttributeSetInstance_ID.toString(), ",", M_Locator_ID.toString()));
+            if (stock == null || Util.getValueOfDecimal(stock.QtyOnHand) > 0) {
+                return "";
+            }
+
+            var text = VIS.Msg.getMsg("VAS_247_NoStockInLocator");
+            // A message not yet in AD_Message comes back as its key in brackets.
+            if (!text || text.indexOf("{0}") < 0) {
+                text = "No stock available for {0} in Locator {1}";
+            }
+            text = text.split("{0}").join(stock.ProductName).split("{1}").join(stock.LocatorName);
+
+            // A product change also resets the attribute instance, which runs this twice
+            // for the same line: say it once.
+            var now = new Date().getTime();
+            if (text !== lastNoStockText || now - lastNoStockAt > 1000) {
+                lastNoStockText = text;
+                lastNoStockAt = now;
+                VIS.ADialog.info("", "", text);
+            }
+        }
+        catch (err) {
+            this.log.log(Level.severe, "NoStock", err);
+        }
+        return "";
+    };
+    var lastNoStockText = "", lastNoStockAt = 0;
+
     VIS.Model.CalloutMovement = CalloutMovement;
 
 
