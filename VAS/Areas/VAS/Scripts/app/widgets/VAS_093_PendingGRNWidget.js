@@ -17,6 +17,10 @@
  *                  the available space and page instead), tightened line
  *                  grid, no navigation to the created GRN, and the modal
  *                  document field is labelled "Purchase Order".
+ * VAS163         : 2026-12-28 - a line whose product has an attribute set offers
+ *                  a "Select attribute" button in the modal, as Receive Against
+ *                  PO (VAS_090) does; the picked instance is saved on the GRN
+ *                  line (VAS_GRNLineAttribute.js).
  *
  * Labels / Message Keys
  *  #  | Current Text                                     | Message Key
@@ -86,6 +90,7 @@
         var linePageSize = LINE_PAGE_MAX;
         var linePageNo = 1;
         var lineQtyById = {};
+        var lineAttrById = {}; // poLineId -> { id, name }: attribute picked in the modal
         // Review #25 (follow-up): the drill-down opens the same modal shell the
         // Expected GRN widget uses instead of the old inline panel.
         var $dialog, $dialogBody, $dialogTitle, $dialogBadge, $dialogBusy;
@@ -384,6 +389,14 @@
                 if (orderLineId > 0) { lineQtyById[orderLineId] = clean; }
                 updateGenerateState();
             });
+            $dialogBody.on('click', '[data-attr-lineid]', function () {
+                var line = childLineById(Number($(this).data('attr-lineid')));
+                if (!line) { return; }
+                VAS.GRNLineAttribute.open(line, lineAttrById[line.poLineId], function (picked) {
+                    lineAttrById[line.poLineId] = picked;
+                    renderOrderLines();
+                });
+            });
             $dialogBody.on('click', '.vas-egrn-create-btn', function () {
                 if (currentOrder) { generateGRN(currentOrder.poId); }
             });
@@ -470,7 +483,18 @@
             return qty;
         }
 
-        /* True while the error line shows a quantity message (not a server error). */
+        /* Message of the first ticked line whose product needs an attribute that is not picked yet. */
+        function missingAttributeError() {
+            for (var i = 0; i < selectedOrderLineIDs.length; i++) {
+                var line = childLineById(selectedOrderLineIDs[i]);
+                if (line && VAS.GRNLineAttribute.isMissing(line, lineAttrById[line.poLineId])) {
+                    return VAS.GRNLineAttribute.missingMessage(line);
+                }
+            }
+            return '';
+        }
+
+        /* True while the error line shows a quantity / attribute message (not a server error). */
         var qtyErrorShown = false;
 
         function updateGenerateState() {
@@ -478,7 +502,8 @@
             for (var i = 0; i < selectedOrderLineIDs.length && valid; i++) {
                 if (selectedLineQty(selectedOrderLineIDs[i]) == null) { valid = false; }
             }
-            $dialogBody.find('.vas-egrn-create-btn').prop('disabled', !valid);
+            var attributeError = missingAttributeError();
+            $dialogBody.find('.vas-egrn-create-btn').prop('disabled', !valid || !!attributeError);
 
             /* Quantities are validated as they are typed: every offending input on the visible page is
                flagged and the first message of any line (all pages) is shown. */
@@ -486,6 +511,7 @@
             for (var c = 0; c < currentChildRecords.length && !firstError; c++) {
                 firstError = lineQtyError(currentChildRecords[c].poLineId);
             }
+            firstError = firstError || attributeError;
             $dialogBody.find('.vas-pgrn-qty').each(function () {
                 var $input = $(this);
                 $input.toggleClass('vas-pgrn-qty-invalid', !!lineQtyError(Number($input.data('orderlineid') || 0)));
@@ -505,17 +531,6 @@
                 '<div class="vas-egrn-field-lbl">' + escapeHtml(label) + '</div>' +
                 '<div class="vas-egrn-field-val' + (strong ? ' strong' : '') + '" title="' + escapeHtml(shown) + '">' + escapeHtml(shown) + '</div>' +
                 '</div>';
-        }
-
-        /* Empty attribute-set instances carry dash-only descriptions ("-",
-           "---"): those render as a plain dash; real values render as a chip
-           sitting right next to the item name, per the reference design. */
-        function attrCellHtml(attributeName) {
-            var text = (attributeName && !/^-+$/.test(String(attributeName).trim())) ? String(attributeName) : '';
-            if (!text) {
-                return '<div class="vas-egrn-rcv-attr">-</div>';
-            }
-            return '<div class="vas-egrn-rcv-attr" title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</div>';
         }
 
         /* Footer pager matching the widget's own pagination design: "Showing
@@ -545,6 +560,7 @@
             linePageNo = 1;
             linePageSize = LINE_PAGE_MAX;
             lineQtyById = {};
+            lineAttrById = {};
             currentChildRecords = [];
 
             $dialogTitle.text(order.poNo || '');
@@ -608,15 +624,9 @@
 
             /* QA sheet Pending GRN #54 (2026-09-15): the Attribute column is shown only when at least one
                line of the PO has a real attribute; empty, whitespace and dash-only ("---") instance
-               descriptions do not count. */
-            function hasAttributeText(attributeName) {
-                var text = String(attributeName == null ? '' : attributeName).trim();
-                return text !== '' && !/^-+$/.test(text);
-            }
-            var showAttr = false;
-            for (var a = 0; a < childRecords.length; a++) {
-                if (hasAttributeText(childRecords[a].attributeName)) { showAttr = true; break; }
-            }
+               descriptions do not count.
+               VAS163 2026-12-28: also when a line's product has an attribute set, so one can be picked. */
+            var showAttr = VAS.GRNLineAttribute.needsColumn(childRecords);
             var lineCls = 'vas-egrn-rcv-line vas-pgrn-line' + (showAttr ? '' : ' vas-pgrn-noattr');
 
             var rows = '';
@@ -630,7 +640,7 @@
                     '<input type="checkbox" class="vas-pgrn-check" data-orderlineid="' + escapeHtml(line.poLineId) + '"' + checked + '/>' +
                     '<span>' + escapeHtml(line.itemName) + '</span>' +
                     '</label>' +
-                    (showAttr ? attrCellHtml(line.attributeName) : '') +
+                    (showAttr ? VAS.GRNLineAttribute.cellHtml(line, lineAttrById[line.poLineId]) : '') +
                     /* Editable received quantity, defaulting to the remaining qty. Text input restricted to the
                        UOM's standard precision while typing (QA sheet Pending GRN #61). */
                     '<input class="vas-egrn-rcv-in vas-pgrn-qty" type="text" inputmode="decimal" autocomplete="off" value="' + escapeHtml(qtyValue) + '" data-orderlineid="' + escapeHtml(line.poLineId) + '" aria-label="' + escapeHtml(lbl("VAS_093_RemainingQuantity", "Remaining Quantity")) + '"/>' +
@@ -714,7 +724,12 @@
                     setDialogError(lbl("VAS_093_ReceivedQtyInvalid", "Received quantity must be between 0 and the remaining quantity."));
                     return;
                 }
-                lines.push({ poLineId: selectedOrderLineIDs[i], receivedQty: qty });
+                var line = childLineById(selectedOrderLineIDs[i]);
+                lines.push({
+                    poLineId: selectedOrderLineIDs[i],
+                    receivedQty: qty,
+                    attributeSetInstanceId: VAS.GRNLineAttribute.chosenId(line, lineAttrById[line.poLineId])
+                });
             }
 
             showDialogBusy(true);

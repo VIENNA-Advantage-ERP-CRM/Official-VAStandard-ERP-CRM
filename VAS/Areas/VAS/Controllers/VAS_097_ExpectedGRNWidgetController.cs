@@ -42,6 +42,10 @@ namespace VIS.Controllers
     ///                       QtyOrdered - QtyDelivered so a purchase order stays
     ///                       listed until every line is fully received or the PO
     ///                       is closed (draft GRN quantities no longer hide it).
+    ///   VAS163   2026-12-28 The attribute set instance of a line can be picked in the
+    ///                       receive pop-up (Expected GRN and Pending GRN), as in
+    ///                       Receive Against PO (VAS_090): GetPurchaseOrderLines returns
+    ///                       what the picker needs, CreateGRN saves the picked instance.
     /// </summary>
     public class VAS_097_ExpectedGRNWidgetController : Controller
     {
@@ -260,6 +264,14 @@ namespace VIS.Controllers
                 SELECT ol.C_OrderLine_ID AS PO_Line_ID,
                        p.Name AS Item_Name,
                        asi.Description AS Attribute_Name,
+                       ol.M_Product_ID AS Product_ID,
+                       o.C_BPartner_ID AS Vendor_ID,
+                       COALESCE(ol.M_AttributeSetInstance_ID, 0) AS Attribute_Set_Instance_ID,
+                       COALESCE(ats.IsInstanceAttribute, 'N') AS Is_Instance_Attribute,
+                       COALESCE(ats.MandatoryType, 'N') AS Attribute_Mandatory_Type,
+                       COALESCE(ats.IsLotMandatory, 'N') AS Is_Lot_Mandatory,
+                       COALESCE(ats.IsSerNoMandatory, 'N') AS Is_SerNo_Mandatory,
+                       COALESCE(ats.IsGuaranteeDateMandatory, 'N') AS Is_Guarantee_Mandatory,
                        COALESCE(ol.QtyEntered, ol.QtyOrdered, 0) AS PO_Qty,
                        /* ROUND: a non-terminating ratio (e.g. 1/3) yields a 40-digit Oracle NUMBER that does not fit .NET decimal. */
                        CASE WHEN COALESCE(ol.QtyOrdered, 0) <> 0
@@ -274,6 +286,7 @@ namespace VIS.Controllers
                 INNER JOIN C_OrderLine ol ON (ol.C_Order_ID=o.C_Order_ID)
                 INNER JOIN M_Product p ON (p.M_Product_ID=ol.M_Product_ID" + (!allowNonItem ? " AND p.ProductType='I'" : "") + @")
                 LEFT OUTER JOIN M_AttributeSetInstance asi ON (asi.M_AttributeSetInstance_ID=ol.M_AttributeSetInstance_ID)
+                LEFT OUTER JOIN M_AttributeSet ats ON (ats.M_AttributeSet_ID=p.M_AttributeSet_ID AND ats.IsActive='Y')
                 LEFT OUTER JOIN C_UOM u ON (u.C_UOM_ID=ol.C_UOM_ID)
                 WHERE o.IsSOTrx='N'
                   AND o.DocStatus='CO'
@@ -315,9 +328,25 @@ namespace VIS.Controllers
                         defaultReceivedQty = Math.Max(0, defaultReceivedQty - onOpenReceipts);
                     }
 
+                    // A set yields an instance per receipt only when IsInstanceAttribute = 'Y'
+                    // ('N' too when the product has no active attribute set). Mandatory type
+                    // 'Y' = always, 'S' = when shipping / receiving. Same rules as VAS_090.
+                    bool hasAttributeSet = Util.GetValueOfString(dr["Is_Instance_Attribute"]) == "Y";
+                    string mandatoryType = Util.GetValueOfString(dr["Attribute_Mandatory_Type"]);
+                    bool attributeMandatory = hasAttributeSet
+                        && (mandatoryType == "Y" || mandatoryType == "S"
+                            || Util.GetValueOfString(dr["Is_Lot_Mandatory"]) == "Y"
+                            || Util.GetValueOfString(dr["Is_SerNo_Mandatory"]) == "Y"
+                            || Util.GetValueOfString(dr["Is_Guarantee_Mandatory"]) == "Y");
+
                     rows.Add(new
                     {
                         poLineId = poLineId,
+                        productId = Util.GetValueOfInt(dr["Product_ID"]),
+                        bpartnerId = Util.GetValueOfInt(dr["Vendor_ID"]),
+                        attributeSetInstanceId = Util.GetValueOfInt(dr["Attribute_Set_Instance_ID"]),
+                        hasAttributeSet = hasAttributeSet,
+                        attributeMandatory = attributeMandatory,
                         itemName = Util.GetValueOfString(dr["Item_Name"]),
                         attributeName = Util.GetValueOfString(dr["Attribute_Name"]),
                         poQty = poQty,
@@ -353,7 +382,7 @@ namespace VIS.Controllers
         /// failure).
         /// </summary>
         /// <param name="poId">C_Order_ID of the purchase order being received.</param>
-        /// <param name="linesJson">JSON array of { poLineId, receivedQty } inputs.</param>
+        /// <param name="linesJson">JSON array of { poLineId, receivedQty, attributeSetInstanceId } inputs.</param>
         /// <returns>JSON { success, grnId, grnNo, message } or { success:false, error }.</returns>
         [HttpPost]
         [AjaxAuthorizeAttribute]
@@ -380,12 +409,19 @@ namespace VIS.Controllers
                 inputs = new List<ExpectedGRNLineInput>();
             }
             Dictionary<int, decimal> qtyByLine = new Dictionary<int, decimal>();
+            // Attribute set instance per line, picked in the pop-up or carried by the PO line.
+            Dictionary<int, int> attributeByLine = new Dictionary<int, int>();
 
             foreach (ExpectedGRNLineInput input in inputs)
             {
                 if (input == null || input.PoLineId <= 0) { continue; }
                 if (input.ReceivedQty < 0) { return Fail("Received quantity cannot be negative."); }
                 if (input.ReceivedQty == 0) { continue; }
+
+                if (input.AttributeSetInstanceId > 0)
+                {
+                    attributeByLine[input.PoLineId] = input.AttributeSetInstanceId;
+                }
 
                 if (qtyByLine.ContainsKey(input.PoLineId))
                 {
@@ -504,6 +540,14 @@ namespace VIS.Controllers
                     receiptLine.SetOrderLine(orderLine, locatorId, receivedQty);
                     receiptLine.SetQty(receivedQty);
                     receiptLine.SetQtyEntered(enteredQty);
+
+                    // After SetOrderLine, which copies the PO line's own instance. Without a
+                    // picked attribute the line keeps what the PO line carried.
+                    int attributeSetInstanceId;
+                    if (attributeByLine.TryGetValue(selectedLine.Key, out attributeSetInstanceId))
+                    {
+                        receiptLine.SetM_AttributeSetInstance_ID(attributeSetInstanceId);
+                    }
 
                     if (receiptLine.Get_ColumnIndex("PrintDescription") >= 0)
                     {
@@ -876,6 +920,10 @@ namespace VIS.Controllers
 
             [JsonProperty("receivedQty")]
             public decimal ReceivedQty { get; set; }
+
+            /// <summary>Picked attribute set instance (0 = keep the PO line's).</summary>
+            [JsonProperty("attributeSetInstanceId")]
+            public int AttributeSetInstanceId { get; set; }
         }
 
         private sealed class ExpectedGRNLineInfo

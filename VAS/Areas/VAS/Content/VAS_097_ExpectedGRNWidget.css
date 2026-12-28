@@ -613,6 +613,76 @@
     vertical-align: middle;
 }
 
+/* Attribute picker of a line (VAS163 2026-12-28), shared with Pending GRN; same look as
+   Receive Against PO (.vas-ra-attr-btn). */
+.vas-egrn-rcv-attrcell {
+    min-width: 0;
+    display: flex;
+}
+
+.vas-egrn-attr-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    min-width: 0;
+    max-width: 100%;
+    font-family: inherit;
+    font-size: .81em;
+    line-height: 1.3;
+    color: #0083DA;
+    background: #fff;
+    border: 1px dashed #9ED1FF;
+    border-radius: 0.4em;
+    padding: 0.2em 0.5em;
+    cursor: pointer;
+}
+
+    .vas-egrn-attr-btn:hover {
+        background: #EEF8FF;
+        border-color: #0083DA;
+    }
+
+    .vas-egrn-attr-btn:focus-visible {
+        outline: 2px solid #1F83FF;
+        outline-offset: -2px;
+    }
+
+    /* An instance is set: reads as data, not as an action. */
+    .vas-egrn-attr-btn.vas-egrn-attr-set {
+        border-style: solid;
+        border-color: #D9E2EB;
+        color: #102C3F;
+    }
+
+    /* Mandatory attribute still missing. */
+    .vas-egrn-attr-btn.vas-egrn-attr-missing {
+        border-style: solid;
+        border-color: #A33F3F;
+        background: #FCEFEF;
+        color: #A33F3F;
+        font-weight: 500;
+    }
+
+.vas-egrn-attr-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vas-egrn-attr-flag {
+    flex: 0 0 auto;
+    width: 1.1em;
+    height: 1.1em;
+    border-radius: 50%;
+    background: #A33F3F;
+    color: #fff;
+    font-size: 0.75em;
+    font-weight: 700;
+    line-height: 1.1em;
+    text-align: center;
+}
+
 .vas-egrn-rcv-po,
 .vas-egrn-rcv-uom {
     font-size: .9em;

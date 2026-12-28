@@ -40,6 +40,10 @@
  * page instead), the line grid is tightened (attribute chip next to the item,
  * managed column gaps, reduced row height) and the modal document field is
  * labelled "Purchase Order".
+ *
+ * VAS163 2026-12-28: a line whose product has an attribute set offers a "Select
+ * attribute" button in the modal, as Receive Against PO (VAS_090) does; the picked
+ * instance is saved on the GRN line (VAS_GRNLineAttribute.js).
  */
 ; VAS = window.VAS || {};
 
@@ -84,6 +88,7 @@
         var rcvPageSize = RCV_PAGE_MAX;
         var rcvPageNo = 1;
         var lineEntry = {};
+        var lineAttr = {}; /* poLineId -> { id, name }: attribute picked in the modal */
         var selectedLines = {}; /* poLineId -> true: lines ticked for the GRN (QA sheet GRN #101) */
         var pageNo = 1;
         /* Lines shown on the card before paging. */
@@ -466,6 +471,14 @@
                 if ($(this).is(':checked')) { selectedLines[lineId] = true; } else { delete selectedLines[lineId]; }
                 validateLines();
             });
+            $dialogBody.on('click', '[data-attr-lineid]', function () {
+                var line = lineById(Number($(this).data('attr-lineid')));
+                if (!line) { return; }
+                VAS.GRNLineAttribute.open(line, lineAttr[line.poLineId], function (picked) {
+                    lineAttr[line.poLineId] = picked;
+                    renderLineEntry();
+                });
+            });
             $dialogBody.on('click', '.vas-egrn-create-btn', createGRN);
             $dialogBody.on('click', '.vas-egrn-rcv-prev', function () { if (rcvPageNo > 1) { rcvPageNo--; renderLineEntry(); } });
             $dialogBody.on('click', '.vas-egrn-rcv-next', function () { rcvPageNo++; renderLineEntry(); });
@@ -515,6 +528,7 @@
                     rcvPageNo = 1;
                     rcvPageSize = RCV_PAGE_MAX;
                     lineEntry = {};
+                    lineAttr = {};
                     for (var li = 0; li < currentLines.length; li++) {
                         lineEntry[currentLines[li].poLineId] = toInputValue(currentLines[li].defaultReceivedQty);
                     }
@@ -554,24 +568,6 @@
                 '</div>';
         }
 
-        /* Empty attribute-set instances carry dash-only descriptions ("-",
-           "---"): those render as a plain dash; real values render as a chip
-           sitting right next to the item name, per the reference design. */
-        function attrCellHtml(attributeName) {
-            var text = (attributeName && !/^-+$/.test(String(attributeName).trim())) ? String(attributeName) : '';
-            if (!text) {
-                return '<div class="vas-egrn-rcv-attr">-</div>';
-            }
-            return '<div class="vas-egrn-rcv-attr" title="' + escapeHtml(text) + '">' + escapeHtml(text) + '</div>';
-        }
-
-        /* A line has an attribute only when its instance description is real text - empty,
-           whitespace and dash-only descriptions ("---") do not count. */
-        function hasAttributeText(attributeName) {
-            var text = String(attributeName == null ? '' : attributeName).trim();
-            return text !== '' && !/^-+$/.test(text);
-        }
-
         function renderLineEntry() {
             if (!currentPO) { return; }
 
@@ -605,11 +601,9 @@
                Expected-GRN-only - Pending GRN shares the base .vas-egrn-rcv-line grid. */
             /* 29-Oct 4.12 (replaces QA sheet GRN #21's "hide when any line has none"): with several
                product lines the column is shown when ANY line has an attribute value, and every line
-               shows its own product's values (a line without one shows "-"). */
-            var showAttr = false;
-            for (var a = 0; a < currentLines.length; a++) {
-                if (hasAttributeText(currentLines[a].attributeName)) { showAttr = true; break; }
-            }
+               shows its own product's values (a line without one shows "-").
+               VAS163 2026-12-28: also when a line's product has an attribute set, so one can be picked. */
+            var showAttr = VAS.GRNLineAttribute.needsColumn(currentLines);
             var layoutCls = ' vas-egrn-qtyfirst' + (showAttr ? '' : ' vas-egrn-noattr');
 
             var rows = '';
@@ -621,7 +615,7 @@
                     '<label class="vas-egrn-rcv-name vas-egrn-rcv-sel" title="' + escapeHtml(line.itemName) + '">' +
                     '<input type="checkbox" class="vas-egrn-rcv-chk"' + (selectedLines[line.poLineId] ? ' checked' : '') + '/>' +
                     '<span>' + escapeHtml(line.itemName) + '</span></label>' +
-                    (showAttr ? attrCellHtml(line.attributeName) : '') +
+                    (showAttr ? VAS.GRNLineAttribute.cellHtml(line, lineAttr[line.poLineId]) : '') +
                     '<div class="vas-egrn-rcv-po">' + escapeHtml(Number(line.poQty || 0).toLocaleString(window.navigator.language, { maximumFractionDigits: Math.max(0, Number(line.uomPrecision || 0)) })) + '</div>' +
                     '<input class="vas-egrn-rcv-in" type="text" inputmode="decimal" autocomplete="off" data-precision="' + escapeHtml(line.uomPrecision) + '" value="' + escapeHtml(qtyValue) + '" aria-label="' + escapeHtml(lbl("VAS_Received", "Received")) + '"/>' +
                     '<div class="vas-egrn-rcv-uom" title="' + escapeHtml(line.uom) + '">' + escapeHtml(line.uom) + '</div>' +
@@ -715,7 +709,16 @@
                     break;
                 }
                 if (qty > 0) {
-                    lines.push({ poLineId: lineId, receivedQty: qty });
+                    if (VAS.GRNLineAttribute.isMissing(line, lineAttr[lineId])) {
+                        invalid = true;
+                        message = VAS.GRNLineAttribute.missingMessage(line);
+                        break;
+                    }
+                    lines.push({
+                        poLineId: lineId,
+                        receivedQty: qty,
+                        attributeSetInstanceId: VAS.GRNLineAttribute.chosenId(line, lineAttr[lineId])
+                    });
                 }
             }
 

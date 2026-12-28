@@ -24,6 +24,9 @@
  *   VAS163         09-Dec-2026 Order-line lookups (Blanket Order Line) list each line as the
  *                  window's dropdown does: "<order no> - <date ordered>_<product>_<line no>"
  *                  (same as VAS_304).
+ *   VAS163         28-Dec-2026 A product priced only in its purchasing unit gets that price on
+ *                  the product pick (price list version now looked up by that unit in
+ *                  MOrderLineModel.GetPricesOnProductChange); it stayed 0 until saved.
  ******************************************************/
 
 using System;
