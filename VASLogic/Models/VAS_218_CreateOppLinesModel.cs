@@ -1231,24 +1231,31 @@ namespace VASLogic.Models
                     // An attribute instance was picked: price the line by that instance (a price
                     // defined for the attribute on the price list wins over the product's plain
                     // price), exactly as the Create Order panel does via MProductPricing.
+                    // VAI154: when the price depends on the attribute (one is chosen, or was just
+                    // changed / cleared) the price list's answer is final: no price there means 0 on
+                    // every price field, never the previous price or the product's plain price.
+                    bool priceByAttribute = req.M_AttributeSetInstance_ID > 0 || column == "M_AttributeSetInstance_ID";
                     if (req.M_AttributeSetInstance_ID > 0)
                     {
                         OppProductPrices attrPrices = GetAttributePricesFromList(ctx, req.VAS_Opportunity_ID,
                             req.M_Product_ID, M_PriceList_Version_ID, req.M_AttributeSetInstance_ID, uomId, req.PlannedQty);
-                        if (attrPrices != null && (attrPrices.PriceStd > 0 || attrPrices.PriceList > 0 || attrPrices.PriceLimit > 0))
+                        // null = the pricing engine failed (logged); zeros = no price for the attribute
+                        if (attrPrices != null)
                             prices = attrPrices;
                     }
-                    if (!req.PriceOverride && prices.PriceStd > 0)
+                    if (!req.PriceOverride && (priceByAttribute || prices.PriceStd > 0))
                         plannedPrice = prices.PriceStd;
 
                     // Always populate price reference fields regardless of PriceOverride so the
                     // line record always carries current catalogue prices from the price list.
-                    if (prices.PriceList > 0)
+                    if (priceByAttribute || prices.PriceList > 0)
                         res.Values["PriceList"] = prices.PriceList;
-                    if (prices.PriceLimit > 0)
+                    if (priceByAttribute || prices.PriceLimit > 0)
                         res.Values["PriceLimit"] = prices.PriceLimit;
                     // MarginPrice = PriceList - PriceLimit (gross margin above the floor price).
-                    if (prices.PriceList > 0 && prices.PriceLimit >= 0)
+                    if (priceByAttribute && prices.PriceList <= 0)
+                        res.Values["MarginPrice"] = 0m;
+                    else if (prices.PriceList > 0 && prices.PriceLimit >= 0)
                         res.Values["MarginPrice"] = prices.PriceList - prices.PriceLimit;
                 }
             }

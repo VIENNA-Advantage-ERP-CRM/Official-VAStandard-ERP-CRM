@@ -87,6 +87,17 @@
 
         var paramString = OpportunityID.toString() + "," + productID.toString() + "," + attributeID.toString() + "," + uomID.toString();
         var dr = VIS.dataContext.getJSONRecord("MProject/GetVASProjectDetail", paramString);
+
+        // VAI154: set the default UOM if not selected - also when the price list has no price for the
+        // product (dr is null, or its prices are 0 and the callout returns "PriceNotDefined" below)
+        if (Util.getValueOfInt(mTab.getValue("C_UOM_ID")) == 0) {
+            var defaultUOM = dr != null ? Util.getValueOfInt(dr["C_UOM_ID"])
+                : Util.getValueOfInt(VIS.dataContext.getJSONRecord("MProject/GetVASDefaultUOM", productID.toString()));
+            if (defaultUOM > 0) {
+                mTab.setValue("C_UOM_ID", defaultUOM);
+            }
+        }
+
         if (dr != null) {
             var PriceList = Util.getValueOfDecimal(dr["PriceList"]);
             mTab.setValue("PriceList", PriceList);
@@ -130,16 +141,13 @@
 
             mTab.setValue("PlannedMarginAmt", ((PriceStd - PriceLimit) * 1).toFixed(StdPrecision));
             // oppLine.SetPlannedMarginAmt( Decimal.Subtract(PriceStd, PriceLimit));
-
-            //set base UOM if not selected
-            if (Util.getValueOfInt(mTab.getValue("C_UOM_ID")) == 0) {
-                mTab.setValue("C_UOM_ID", dr["C_UOM_ID"]);
-            }
         }
         else {
             //if no data found then set prices as 0
             mTab.setValue("PriceList", 0);
             mTab.setValue("PlannedPrice", 0);
+            // VAI154: the Limit Price of the previous product / attribute must not stay on the line
+            mTab.setValue("PriceLimit", 0);
             mTab.setValue("Discount", 0)
             mTab.setValue("PlannedMarginAmt", 0);
             mTab.setValue("PlannedAmt", 0);

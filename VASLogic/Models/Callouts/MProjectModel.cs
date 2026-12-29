@@ -222,6 +222,22 @@ WHERE
             return type;
         }
 
+        /// <summary>
+        /// Default unit of measure of a product: its Sales UOM, otherwise its base UOM.
+        /// Used by the Opportunity Line callout when the price list has no price for the product.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="fields">M_Product_ID</param>
+        /// <returns>C_UOM_ID, or 0 when the product is not found</returns>
+        public int GetVASDefaultUOM(Ctx ctx, string fields)
+        {
+            string sql = "SELECT COALESCE(NULLIF(p.VAS_SalesUOM_ID, 0), p.C_UOM_ID) AS C_UOM_ID FROM M_Product p WHERE p.M_Product_ID = "
+                + Util.GetValueOfInt(fields);
+            sql = MRole.GetDefault(ctx).AddAccessSQL(sql, "p", MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
+            return Util.GetValueOfInt(DB.ExecuteScalar(sql, null, null));
+        }
+
         // Added by Bharat on 23 May 2017
         public Decimal GetProjectPriceLimit(Ctx ctx, string fields)
         {
