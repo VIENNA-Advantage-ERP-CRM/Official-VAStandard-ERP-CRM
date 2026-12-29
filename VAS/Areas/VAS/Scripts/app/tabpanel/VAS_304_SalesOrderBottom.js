@@ -121,6 +121,11 @@
  *   VAS163   2026-12-15  Line-number column removed from the lines grid (Sales Order and Sales
  *                        Quotation). A voided document shows Sub Total, Tax and Grand Total as 0
  *                        (its C_OrderTax rows keep the old tax after the void).
+ *   VAS163   2026-12-29  Contract lines: Billing Frequency and Start Date are mandatory while
+ *                        Contract is ticked, as on the Lines tab. The Contract box can be ticked
+ *                        on a service product before the line is saved, whatever the site's
+ *                        ReadOnlyLogic reads. Changing the product to a non-service one clears
+ *                        the contract values.
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -2830,6 +2835,7 @@
                 d.hasAttributeSet = !!item.HasAttributeSet; v.M_AttributeSetInstance_ID = 0; d.attrName = "";
             }
             line._productType = (item.Kind === "C") ? "" : (item.ProductType || "");
+            if (!isServiceLine(line)) clearContractValues(line);
             line._priceOverride = false;
             markDirty(line);
             editing = null;
@@ -3306,6 +3312,9 @@
             // and locked once the line is saved - the framework's own rule on the Lines tab
             // (06-Oct-2026: the Order Line reference stayed editable here after save).
             if (m.IsUpdateable === false && line && line.values && (+line.values.C_OrderLine_ID || 0) > 0) return true;
+            // VAS163 2026-12-29: the Contract box is open for a service product, saved or not. The
+            // dictionary logic reads values an unsaved line does not have, which locked it until save.
+            if (col === "IsContract" && isServiceLine(line)) return false;
             return !!(m.ReadOnlyLogic && evalLogic(line, m.ReadOnlyLogic));
         }
         /* The line's Contract box (IsContract) is ticked. A saved line's bag holds 'Y' /
@@ -3314,6 +3323,26 @@
             if (!line || !line.values) return false;
             var v = lineVal(line, "IsContract");
             return v === true || v === "Y" || v === "true";
+        }
+        /* The line holds a product of type Service (M_Product.ProductType = 'S'). */
+        function isServiceLine(line) {
+            return !!(line && line.values) && (+line.values.M_Product_ID || 0) > 0
+                && $.trim(line._productType || "").toUpperCase() === "S";
+        }
+        /* VAS163 2026-12-29: mandatory while Contract is ticked, as on the Lines tab. */
+        var CONTRACT_REQUIRED_COLS = ["C_Frequency_ID", "StartDate"];
+        /* The product is no longer a service: only a service line can be a contract, and its box
+           is locked from here on, so the contract values go with the old product (the Lines tab's
+           product callout clears them too). */
+        function clearContractValues(line) {
+            if (!isContractLine(line)) return;
+            if (!line._dynTouched) line._dynTouched = {};
+            var cols = ["IsContract", "C_Frequency_ID", "NoofCycle", "QtyPerCycle", "StartDate", "EndDate"];
+            for (var i = 0; i < cols.length; i++) {
+                if (!columnMeta[cols[i]]) continue;
+                setLineVal(line, cols[i], cols[i] === "IsContract" ? "N" : null);
+                line._dynTouched[cols[i]] = true;
+            }
         }
         var FIELD_COL = { product: "M_Product_ID", charge: "C_Charge_ID", uom: "C_UOM_ID", tax: "C_Tax_ID", quantity: "QtyEntered", price: "PriceEntered", description: "Description" };
         /* The server's IsBlanketPriceFixed (release document, blanket order PRC / PAQ),
@@ -3328,14 +3357,15 @@
             return col ? isColumnReadOnly(line, col) : false;
         }
         /* Dynamic mandatory evaluation for Additional-Info modal fields. Mirrors VAS_074.
-           VAS_304 has no conditional-mandatory columns today; extend this function if any
-           are added (e.g. an asset-related column whose mandatory state depends on line values). */
+           Conditional ones: the Blanket Order Line on a release, and Billing Frequency /
+           Start Date on a contract line. */
         function dynMandatory(line, m) {
             if (!m) return false;
             // A release line MUST name the blanket order line it releases: the product,
             // quantity and price all come from it, and the framework validates the
             // release against it on save. Mandatory here whatever the dictionary says.
             if (docIsReleaseOrder() && isBlanketLineCol(m.ColumnName)) return true;
+            if ($.inArray(m.ColumnName, CONTRACT_REQUIRED_COLS) >= 0 && docIsSalesOrder() && isContractLine(line)) return true;
             return !!m.IsMandatory;
         }
         /* The blanket-release link column, compared case-insensitively - a saved line's
@@ -3922,7 +3952,10 @@
                 $field.prepend($prep);
             }
             // Mirror VAS_074: mark mandatory fields so CSS can show the red asterisk indicator.
-            $field.toggleClass("vas-so304-dyn-mandatory", dynMandatory(line, m));
+            var required = dynMandatory(line, m);
+            $field.toggleClass("vas-so304-dyn-mandatory", required);
+            // VAS163 2026-12-29: the framework does not add the asterisk to a control built outside its window.
+            if (required && kind !== "yesno") $field.find(".vis-control-wrap > label").first().append(' <em class="vas-so304-req">*</em>');
             return $field.attr("data-col", m.ColumnName);
         }
 
@@ -4303,6 +4336,9 @@
             // DisplayLogic on this very flag, so ticking the box simply re-evaluates them
             // in place: they appear under the checkbox, and disappear when it is cleared.
             if (String(col).toLowerCase() === "iscontract") {
+                primeLineContext(line);
+                // Built while the box had its old value: rebuilt so they turn mandatory / optional with it.
+                for (var c = 0; c < CONTRACT_REQUIRED_COLS.length; c++) rebuildDynField(line, CONTRACT_REQUIRED_COLS[c]);
                 refreshMoreDialog(line);
                 render();   // the grid's Qty cell locks / unlocks with the box (isContractLine)
                 return;

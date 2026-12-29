@@ -1163,18 +1163,13 @@ namespace VASLogic.Models
         }
 
         /// <summary>
-        /// The contract this order references.
+        /// The contract master this order was raised against
+        /// (C_Order.VAS_ContractMaster_ID), the same link the Purchase Order
+        /// overview's Contract chip uses. A module column, so dictionary-guarded.
         ///
-        /// Two links are possible and both are read, header first:
-        ///   * C_Order.VAS_ContractMaster_ID — the contract master the order was
-        ///     raised against, the same link the Purchase Order overview's Contract
-        ///     chip uses (C_Order serves both sides, so the column is shared);
-        ///   * C_OrderLine.C_Contract_ID — the service contract tied to one of the
-        ///     order's lines, which is what the panel's own Contract column shows.
-        ///
-        /// Both are module columns, so each is dictionary-guarded and read in its
-        /// own statement. An order referencing neither reports no contract and the
-        /// strip falls through to its next origin.
+        /// VAS163 2026-12-29: the service contract on the lines
+        /// (C_OrderLine.C_Contract_ID) is not an origin - it is created FROM the
+        /// order - and is listed by LoadContractDocuments instead.
         /// </summary>
         private void LoadContractOrigin(int C_Order_ID, SalesOrderOverviewData d)
         {
@@ -1197,41 +1192,12 @@ namespace VASLogic.Models
                         d.ContractId    = Util.GetValueOfInt(r["ContractId"]);
                         d.ContractNo    = Util.GetValueOfString(r["ContractNo"]);
                         d.ContractTable = "VAS_ContractMaster";
-                        return;
                     }
                 }
                 catch (Exception ex)
                 {
                     _log.Severe("LoadContractOrigin/master (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
                 }
-            }
-
-            // ----- Else the service contract behind one of the lines -----
-            if (!ColumnExists("C_OrderLine", "C_Contract_ID")) return;
-            try
-            {
-                string sql = @"SELECT DISTINCT c.C_Contract_ID AS ContractId,
-                                               c.DocumentNo    AS ContractNo
-                                 FROM C_OrderLine ol
-                                INNER JOIN C_Contract c
-                                        ON (c.C_Contract_ID = ol.C_Contract_ID)
-                                WHERE ol.C_Order_ID = @C_Order_ID
-                                  AND ol.IsActive   = 'Y'
-                                ORDER BY c.DocumentNo";
-                DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
-                if (ds == null || ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0) return;
-
-                DataRow r = ds.Tables[0].Rows[0];
-                d.ContractId    = Util.GetValueOfInt(r["ContractId"]);
-                d.ContractNo    = Util.GetValueOfString(r["ContractNo"]);
-                d.ContractTable = "C_Contract";
-                // Several lines can carry different contracts; the first is named
-                // and the rest counted on the chip.
-                d.ContractCount = ds.Tables[0].Rows.Count;
-            }
-            catch (Exception ex)
-            {
-                _log.Severe("LoadContractOrigin/line (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
             }
         }
 
@@ -2041,6 +2007,7 @@ namespace VASLogic.Models
             }
 
             LoadReceiptDocuments(C_Order_ID, docs);
+            LoadContractDocuments(C_Order_ID, docs);
 
             // Newest first; entries with no document date sink to the bottom.
             docs.Sort((a, b) =>
@@ -2106,6 +2073,53 @@ namespace VASLogic.Models
             catch (Exception ex)
             {
                 _log.Severe("LoadReceiptDocuments (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// VAS163 2026-12-29: adds the service contracts created from this order's
+        /// lines (C_OrderLine.C_Contract_ID). DISTINCT, so a contract shared by
+        /// several lines is listed once. Dated by the contract's start date.
+        /// </summary>
+        /// <param name="C_Order_ID">Selected sales order id.</param>
+        /// <param name="list">Document list being built.</param>
+        private void LoadContractDocuments(int C_Order_ID, List<SalesOrderDocumentData> list)
+        {
+            if (!ColumnExists("C_OrderLine", "C_Contract_ID")) return;
+            try
+            {
+                string sql = @"SELECT DISTINCT c.C_Contract_ID,
+                                               c.DocumentNo,
+                                               c.DocStatus,
+                                               c.Processed,
+                                               c.StartDate,
+                                               COALESCE(c.GrandTotal, 0) AS GrandTotal
+                                 FROM C_OrderLine ol
+                                INNER JOIN C_Contract c ON (c.C_Contract_ID = ol.C_Contract_ID)
+                                WHERE ol.C_Order_ID = @C_Order_ID
+                                  AND ol.IsActive   = 'Y'
+                                  AND c.IsActive    = 'Y'";
+                DataSet ds = DB.ExecuteDataset(sql, OrderParam(C_Order_ID), null);
+                if (ds == null || ds.Tables.Count == 0) return;
+
+                foreach (DataRow r in ds.Tables[0].Rows)
+                {
+                    list.Add(new SalesOrderDocumentData
+                    {
+                        Type       = "contract",
+                        TableName  = "C_Contract",
+                        RecordId   = Util.GetValueOfInt(r["C_Contract_ID"]),
+                        DocumentNo = Util.GetValueOfString(r["DocumentNo"]),
+                        DocStatus  = Util.GetValueOfString(r["DocStatus"]),
+                        IsProcessed = Util.GetValueOfString(r["Processed"]) == "Y",
+                        DocDate    = Stamp(r["StartDate"]),
+                        Amount     = Util.GetValueOfDecimal(r["GrandTotal"])
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Severe("LoadContractDocuments (C_Order_ID=" + C_Order_ID + "): " + ex.Message);
             }
         }
 
@@ -3552,7 +3566,7 @@ namespace VASLogic.Models
         /// </summary>
         public class SalesOrderDocumentData
         {
-            public string    Type        { get; set; }   // delivery | invoice | receipt
+            public string    Type        { get; set; }   // delivery | invoice | receipt | contract
             public string    TableName   { get; set; }
             public int       RecordId    { get; set; }
             public string    DocumentNo  { get; set; }
@@ -3570,6 +3584,7 @@ namespace VASLogic.Models
             public decimal   DiscountAmt { get; set; }   // receipts
             public int       LineCount   { get; set; }   // shipments
             public bool      IsPaid      { get; set; }   // invoices
+            public bool      IsProcessed { get; set; }   // contracts: their DocStatus stays DR
             public string    Extra       { get; set; }   // shipment tracking no
         }
 
@@ -3775,13 +3790,10 @@ namespace VASLogic.Models
             public int       ProjectId      { get; set; }
             public string    ProjectNo      { get; set; }   // C_Project.Value
             public string    ProjectName    { get; set; }
-            // The contract the order references. ContractTable says WHICH table it
-            // is — the contract master on the header, or the service contract behind
-            // a line — so the panel opens the right record.
+            // The contract master the order was raised against (header link).
             public int       ContractId     { get; set; }
             public string    ContractNo     { get; set; }
-            public string    ContractTable  { get; set; }   // VAS_ContractMaster | C_Contract
-            public int       ContractCount  { get; set; }
+            public string    ContractTable  { get; set; }   // VAS_ContractMaster
 
             // Collections
             public List<SalesOrderLineData>   Lines            { get; set; }

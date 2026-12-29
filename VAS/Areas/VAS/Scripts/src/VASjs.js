@@ -185,6 +185,7 @@ import "../app/util/BrowserCultureFormatter.js";
 import "../app/util/AttributeControl.js";
 import "../app/util/VAS_PanelUtil.js";
 import "../app/util/VAS_ZoomUtil.js";
+import "../app/util/VAS_GRNLineAttribute.js";
 import "../app/util/VAS_TabNavUtil.js";
 import "../app/util/VAS_PanelShortcuts.js";
 import "../app/util/VAS_OverlayWatch.js";

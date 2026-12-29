@@ -537,6 +537,12 @@
  *                          it reached In Progress (and only once it has - IP, CO or
  *                          CL); N -> the date it reached Completed; drafted / none
  *                          -> Pending. Several delivery orders: the earliest date.
+ *   VAS163   2026-12-29  - A service contract is created FROM the sales order, so it
+ *                          left Created From and is listed under Documents. Only the
+ *                          contract master stays an origin.
+ *                        - Service contracts open on the VAS_ServiceContract window by
+ *                          name; the table's own zoom window is the old one, which is
+ *                          not usable on every (PostgreSQL) site.
  ***********************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -1227,27 +1233,15 @@
                 $chips.append($proj);
                 any = true;
             }
-            // The contract this order references: the contract master on the header
-            // (C_Order.VAS_ContractMaster_ID) or the service contract behind one of
-            // the lines (C_OrderLine.C_Contract_ID), whichever the order carries —
-            // ContractTable says which, so the chip opens the right record. An order
-            // raised against a contract reported no origin at all and the strip
-            // called it "Manual".
+            // The contract MASTER this order was raised against
+            // (C_Order.VAS_ContractMaster_ID). A service contract is not an origin: it
+            // is created from the order and listed under Documents.
             //
-            // No window is named: a contract's screen belongs to a module and cannot
-            // be hard-coded here, so openRecord falls through to asking the server
-            // which window the TABLE opens in.
+            // No window is named, so openRecord asks the server which window the
+            // TABLE opens in.
             if (data.ContractId > 0 && data.ContractTable) {
-                var contractNo = data.ContractNo || "";
-                var $con = originChip("fileText", getMsg("VAS_106_Contract", "Contract"),
-                    contractNo, null, "info", data.ContractTable, data.ContractId);
-                // Several lines can each carry their own contract; the chip names the
-                // first and its tooltip says how many there are.
-                if (data.ContractCount > 1) {
-                    $con.attr("title", contractNo + " +" + (data.ContractCount - 1) + " " +
-                        getMsg("VAS_106_MoreContracts", "more"));
-                }
-                $chips.append($con);
+                $chips.append(originChip("fileText", getMsg("VAS_106_Contract", "Contract"),
+                    data.ContractNo || "", null, "info", data.ContractTable, data.ContractId));
                 any = true;
             }
             // VAS163 2026-11-10: a manual order (no origin at all) no longer gets a
@@ -2393,8 +2387,11 @@
             var $txt = $('<span class="vas_106-docTxt"></span>');
             $txt.append($('<div class="vas_106-itName"></div>').text(d.DocumentNo || ""));
 
-            var sub;
-            if (d.Type === "delivery") {
+            var sub, subKey = "";
+            if (d.Type === "contract") {
+                subKey = "VAS_106_Contract";
+                sub = getMsg(subKey, "Contract");
+            } else if (d.Type === "delivery") {
                 sub = getMsg("VAS_106_Shipment", "Shipment");
                 if (d.LineCount) sub += " · " + d.LineCount + " " + getMsg("VAS_106_Items", "Items");
                 if (d.Extra) sub += " · " + d.Extra;
@@ -2408,14 +2405,26 @@
                 sub = getMsg("VAS_106_CustomerInvoice", "Customer Invoice");
                 if (d.IsPaid) sub += " · " + getMsg("VAS_106_PaidTag", "Paid");
             }
-            $txt.append($('<div class="vas_106-itSku"></div>').text(sub).attr("title", sub));
+            var $sub = $('<div class="vas_106-itSku"></div>').text(sub).attr("title", sub);
+            if (subKey) $sub.attr("data-msgkey", subKey);
+            $txt.append($sub);
 
             $item.append($txt);
             if (canOpen) $item.append(svgIcon("arrowUpRight"));
             $tr.append($item);
 
             $tr.append($('<span></span>').text(formatDate(d.DocDate) || ""));
-            $tr.append($('<span></span>').append(docStatusPill(d.DocStatus)));
+            // A service contract's DocStatus stays Drafted for good; its state is the
+            // Processed flag, shown as on the Service Contract panel (VAS_290).
+            var $status;
+            if (d.Type === "contract") {
+                var statusKey = d.IsProcessed ? "VAS_290_Processed" : "VAS_290_Drafted";
+                $status = tagPill(getMsg(statusKey, d.IsProcessed ? "Processed" : "Drafted"),
+                    d.IsProcessed ? "vas_106-approved" : "vas_106-draft").attr("data-msgkey", statusKey);
+            } else {
+                $status = docStatusPill(d.DocStatus);
+            }
+            $tr.append($('<span></span>').append($status));
 
             // A shipment has no total of its own, so the model values what it
             // DELIVERED and sends that (each shipped line at its share of the order
@@ -2902,7 +2911,8 @@
             "C_Payment":  "VAS_ARReceipt",
             "M_InOut":    "VAS_DeliveryOrder",
             "C_Order":    "VAS_SalesOrder",
-            "C_Project":  "VAS_Project"
+            "C_Project":  "VAS_Project",
+            "C_Contract": "VAS_ServiceContract"
         };
 
         // VAS163 2026-11-12: the panel's private name -> id lookup (GetWindow_ID) is
@@ -2911,7 +2921,8 @@
         var OLD_WINDOW_NAME = {
             "VAS_SalesOrder":     "Sales Order",
             "VAS_SalesQuotation": "Sales Quotation",
-            "VAS_DeliveryOrder":  "Shipment (Customer)"
+            "VAS_DeliveryOrder":  "Shipment (Customer)",
+            "VAS_ServiceContract": "Service Contract"
         };
 
         // "TableName|WindowName" -> AD_Window_ID the util resolved, reused on the
