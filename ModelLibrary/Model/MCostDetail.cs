@@ -162,7 +162,20 @@ namespace VAdvantage.Model
                 }
                 else if (WindowName == "Production Execution" || WindowName.Equals("PE-FinishGood"))
                 {
-                    cd.Set_Value("MovementDate", Util.GetValueOfDateTime(po.Get_Value("VAMFG_DateAcct")));
+                    DateTime? executionDateAcct = null;
+                    if (costingCheck != null && costingCheck.movementDate != null)
+                    {
+                        executionDateAcct = costingCheck.movementDate;
+                    }
+                    else
+                    {
+                        // Date not available on costing object, get Account Date from Production Execution header (line has no Account Date)
+                        SqlParameter[] param = new SqlParameter[1];
+                        param[0] = new SqlParameter("@VAMFG_M_WrkOdrTransaction_ID", Util.GetValueOfInt(po.Get_Value("VAMFG_M_WrkOdrTransaction_ID")));
+                        executionDateAcct = Util.GetValueOfDateTime(DB.ExecuteScalar(
+                            "SELECT VAMFG_DateAcct FROM VAMFG_M_WrkOdrTransaction WHERE VAMFG_M_WrkOdrTransaction_ID = @VAMFG_M_WrkOdrTransaction_ID", param, trxName));
+                    }
+                    cd.Set_Value("MovementDate", executionDateAcct);
                     cd.SetVAMFG_M_WrkOdrTrnsctionLine_ID(Util.GetValueOfInt(po.Get_Value("VAMFG_M_WrkOdrTrnsctionLine_ID")));
                     if (AD_Org_ID == 0)
                     {
@@ -252,7 +265,24 @@ namespace VAdvantage.Model
                 }
                 else if (WindowName.Equals("ProvisionalInvoice"))
                 {
-                    cd.Set_Value("MovementDate", Util.GetValueOfDateTime(po.Get_Value("VAMFG_DateAcct")));
+                    DateTime? provisionalDateAcct = null;
+                    if (costingCheck != null && costingCheck.movementDate != null)
+                    {
+                        provisionalDateAcct = costingCheck.movementDate;
+                    }
+                    else if (costingCheck != null && costingCheck.provisionalInvoice != null)
+                    {
+                        provisionalDateAcct = costingCheck.provisionalInvoice.GetDateAcct();
+                    }
+                    else
+                    {
+                        // Date not available on costing object, get Account Date from Provisional Invoice header
+                        SqlParameter[] param = new SqlParameter[1];
+                        param[0] = new SqlParameter("@C_ProvisionalInvoice_ID", Util.GetValueOfInt(po.Get_Value("C_ProvisionalInvoice_ID")));
+                        provisionalDateAcct = Util.GetValueOfDateTime(DB.ExecuteScalar(
+                            "SELECT DateAcct FROM C_ProvisionalInvoice WHERE C_ProvisionalInvoice_ID = @C_ProvisionalInvoice_ID", param, trxName));
+                    }
+                    cd.Set_Value("MovementDate", provisionalDateAcct);
                     cd.Set_Value("C_ProvisionalInvoiceLine_ID", po.Get_Value("C_ProvisionalInvoiceLine_ID"));
                     if (AD_Org_ID == 0)
                     {
