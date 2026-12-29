@@ -2515,6 +2515,7 @@ namespace VAdvantage.Process
                 {
                     sql.Append($@" AND M_AttributeSetInstance_ID = {M_AttributeSetInstance_ID} ");
                 }
+                countRecord = DB.ExecuteQuery(sql.ToString(), null, Get_Trx());
 
                 // Update Current Stock which is affected after the from date on Cost Queue
                 if (DateFrom != null)
