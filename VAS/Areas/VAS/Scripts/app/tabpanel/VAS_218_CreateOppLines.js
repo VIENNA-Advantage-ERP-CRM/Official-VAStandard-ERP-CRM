@@ -2897,8 +2897,8 @@
         /**
          * After an attribute instance is chosen (or cleared) re-prices the line on the server:
          * the price-list price defined for that attribute — and the price reference fields,
-         * UOM and amount that go with it — fill in automatically; with no attribute price the
-         * product's own price applies. _priceOverride is cleared first so a price typed earlier
+         * UOM and amount that go with it — fill in automatically; with no price for the attribute
+         * on the price list every price field becomes 0 (VAI154). _priceOverride is cleared first so a price typed earlier
          * does not block the lookup (the server skips PlannedPrice while it is set).
          * @param {object} line
          */

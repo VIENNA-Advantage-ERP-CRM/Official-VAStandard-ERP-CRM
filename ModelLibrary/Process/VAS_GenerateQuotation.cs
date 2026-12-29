@@ -152,9 +152,15 @@ namespace ModelLibrary.Process
                     }
                 }
 
-                String sql = "SELECT C_DocType_ID FROM C_DocType WHERE DocBaseType = 'SOO' AND DocSubTypeSO = 'ON' AND IsReturnTrx = 'N' AND IsActive = 'Y' AND AD_Client_ID = "
+                // VAI154: the quotation document type must be a Proposal (Sales Order base type, sub type
+                // Proposal) that is also marked as Sales Quotation; without one nothing is generated
+                String sql = "SELECT C_DocType_ID FROM C_DocType WHERE DocBaseType = 'SOO' AND DocSubTypeSO = 'ON' AND IsSalesQuotation = 'Y' AND IsReturnTrx = 'N' AND IsActive = 'Y' AND AD_Client_ID = "
                             + GetCtx().GetAD_Client_ID() + " AND AD_Org_ID IN (0, " + GetAD_Org_ID() + ") ORDER BY  AD_Org_ID DESC";
                 int Doctype_id = Util.GetValueOfInt(DB.ExecuteScalar(sql, null, Get_TrxName()));
+                if (Doctype_id <= 0)
+                {
+                    return Msg.GetMsg(GetCtx(), "VAS_QuotationDocTypeNotFound");
+                }
                 // VAS_Opportunity keeps only M_PriceList_Version_ID; derive the price list from it.
                 int MPriceList_id = fromOpportunity.GetM_PriceList_ID();
                 order.SetM_PriceList_ID(MPriceList_id);

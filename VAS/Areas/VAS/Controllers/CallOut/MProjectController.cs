@@ -58,6 +58,24 @@ namespace VIS.Controllers
             return Json(retJSON, JsonRequestBehavior.AllowGet);
         }
 
+        /// <summary>
+        /// Default unit of measure (Sales UOM, otherwise base UOM) of a product.
+        /// Author: VAI154
+        /// </summary>
+        /// <param name="fields">M_Product_ID</param>
+        /// <returns>C_UOM_ID</returns>
+        public JsonResult GetVASDefaultUOM(string fields)
+        {
+            string retJSON = "";
+            if (Session["ctx"] != null)
+            {
+                VAdvantage.Utility.Ctx ctx = Session["ctx"] as Ctx;
+                MProjectModel objProjectModel = new MProjectModel();
+                retJSON = JsonConvert.SerializeObject(objProjectModel.GetVASDefaultUOM(ctx, fields));
+            }
+            return Json(retJSON, JsonRequestBehavior.AllowGet);
+        }
+
         // Added by Bharat on 23 May 2017
         public JsonResult GetProjectPriceLimit(string fields)
         {
