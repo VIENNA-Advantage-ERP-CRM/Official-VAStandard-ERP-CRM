@@ -8,6 +8,9 @@
  * Styles         : VAS_097_ExpectedGRNWidget.css (vas-egrn-attr-*)
  * chronological  : Development
  *   VAS163   2026-12-28  Created.
+ *   VAS163   2026-12-29  OK pressed in the dialog without a change returns the id but no name: the PO line's
+ *                        own attribute text stays on the button. A failing dialog constructor no longer
+ *                        throws out of the click handler (same guard as VAS_090).
  *
  * line   = row of VAS_097_ExpectedGRNWidget/GetPurchaseOrderLines
  * picked = { id, name } chosen in the pop-up, or undefined when nothing was chosen yet
@@ -66,8 +69,15 @@
         return false;
     }
 
+    /* Text of the instance on the button: the picked name; when the dialog was closed with OK and no change it
+       returns the id but no name, so the PO line's own text stays; a different instance without a name shows none. */
+    function shownName(line, picked) {
+        if (picked && picked.name) { return cleanText(picked.name); }
+        return chosenId(line, picked) === (Number(line.attributeSetInstanceId) || 0) ? cleanText(line.attributeName) : '';
+    }
+
     function cellHtml(line, picked) {
-        var text = cleanText(picked ? picked.name : line.attributeName);
+        var text = shownName(line, picked);
         if (!line.hasAttributeSet) {
             return '<div class="vas-egrn-rcv-attr" title="' + esc(text) + '">' + esc(text || '-') + '</div>';
         }
@@ -110,17 +120,23 @@
             return;
         }
 
-        var dialog = new VIS.PAttributesForm(
-            chosenId(line, picked),              // 0 starts a new instance
-            Number(line.productId),
-            0,                                   // locator: the server uses the warehouse default
-            Number(line.bpartnerId || 0),
-            false,                               // transaction-line mode
-            INOUTLINE_ASI_COLUMN_ID,
-            -1                                   // no parent window / tab
-        );
+        var dialog = null;
+        try {
+            dialog = new VIS.PAttributesForm(
+                chosenId(line, picked),              // 0 starts a new instance
+                Number(line.productId),
+                0,                                   // locator: the server uses the warehouse default
+                Number(line.bpartnerId || 0),
+                false,                               // transaction-line mode
+                INOUTLINE_ASI_COLUMN_ID,
+                -1                                   // no parent window / tab
+            );
+        } catch (e) {
+            if (window.console && console.error) { console.error('VAS_GRNLineAttribute: failed to open the attribute dialog', e); }
+            return;
+        }
         // false when the dialog could not load; it shows its own message then.
-        if (!dialog.hasAttribute) { return; }
+        if (!dialog || !dialog.hasAttribute) { return; }
 
         dialog.onClose = function (id, name) {
             onPicked({ id: Number(id || 0), name: name ? String(name) : '' });
