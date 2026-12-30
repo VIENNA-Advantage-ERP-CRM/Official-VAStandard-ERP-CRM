@@ -63,6 +63,18 @@
         write();
     }
 
+    /* VAS163 2026-12-29: stand-in used only when util/VAS_GRNLineAttribute.js is not part of the loaded
+       VAS.all.min.js (stale or partial build). The pop-up then still lists and receives the lines, without
+       the Attribute column, instead of staying blank. */
+    var NO_ATTRIBUTE_HELPER = {
+        chosenId: function (line, picked) { return Number(picked ? picked.id : (line && line.attributeSetInstanceId)) || 0; },
+        isMissing: function () { return false; },
+        needsColumn: function () { return false; },
+        cellHtml: function () { return ''; },
+        missingMessage: function () { return ''; },
+        open: function () { }
+    };
+
     VAS.VAS_093_PendingGRNWidget = function () {
         this.frame;
         this.windowNo;
@@ -98,6 +110,23 @@
         var modalFitRaf = null;
         var currentOrder = null;
         var currentChildRecords = [];
+
+        /* VAS163 2026-12-29: the attribute helper (util/VAS_GRNLineAttribute.js) is looked up when the pop-up
+           is used, never assumed. A bundle without it used to throw "Cannot read properties of undefined
+           (reading 'needsColumn')" inside the GetPurchaseOrderLines callback and leave the pop-up blank.
+           Now the lines still show and can be received (no Attribute column) and the cause is logged. */
+        var attrHelperWarned = false;
+        function attrHelper() {
+            var helper = (window.VAS && window.VAS.GRNLineAttribute) || VAS.GRNLineAttribute;
+            if (helper) { return helper; }
+            if (!attrHelperWarned) {
+                attrHelperWarned = true;
+                if (window.console && console.error) {
+                    console.error('VAS: VAS.GRNLineAttribute (util/VAS_GRNLineAttribute.js) is not in the loaded VAS.all.min.js - rebuild and redeploy it. The Attribute column is switched off.');
+                }
+            }
+            return NO_ATTRIBUTE_HELPER;
+        }
 
         /* Resolves an AD_Message key; when the key is missing (getMsg returns the bare key or "[key]")
            the English fallback is shown instead of the raw key (QA sheet Pending GRN #105 / #100). */
@@ -392,7 +421,7 @@
             $dialogBody.on('click', '[data-attr-lineid]', function () {
                 var line = childLineById(Number($(this).data('attr-lineid')));
                 if (!line) { return; }
-                VAS.GRNLineAttribute.open(line, lineAttrById[line.poLineId], function (picked) {
+                attrHelper().open(line, lineAttrById[line.poLineId], function (picked) {
                     lineAttrById[line.poLineId] = picked;
                     renderOrderLines();
                 });
@@ -487,8 +516,8 @@
         function missingAttributeError() {
             for (var i = 0; i < selectedOrderLineIDs.length; i++) {
                 var line = childLineById(selectedOrderLineIDs[i]);
-                if (line && VAS.GRNLineAttribute.isMissing(line, lineAttrById[line.poLineId])) {
-                    return VAS.GRNLineAttribute.missingMessage(line);
+                if (line && attrHelper().isMissing(line, lineAttrById[line.poLineId])) {
+                    return attrHelper().missingMessage(line);
                 }
             }
             return '';
@@ -626,7 +655,7 @@
                line of the PO has a real attribute; empty, whitespace and dash-only ("---") instance
                descriptions do not count.
                VAS163 2026-12-28: also when a line's product has an attribute set, so one can be picked. */
-            var showAttr = VAS.GRNLineAttribute.needsColumn(childRecords);
+            var showAttr = attrHelper().needsColumn(childRecords);
             var lineCls = 'vas-egrn-rcv-line vas-pgrn-line' + (showAttr ? '' : ' vas-pgrn-noattr');
 
             var rows = '';
@@ -640,7 +669,7 @@
                     '<input type="checkbox" class="vas-pgrn-check" data-orderlineid="' + escapeHtml(line.poLineId) + '"' + checked + '/>' +
                     '<span>' + escapeHtml(line.itemName) + '</span>' +
                     '</label>' +
-                    (showAttr ? VAS.GRNLineAttribute.cellHtml(line, lineAttrById[line.poLineId]) : '') +
+                    (showAttr ? attrHelper().cellHtml(line, lineAttrById[line.poLineId]) : '') +
                     /* Editable received quantity, defaulting to the remaining qty. Text input restricted to the
                        UOM's standard precision while typing (QA sheet Pending GRN #61). */
                     '<input class="vas-egrn-rcv-in vas-pgrn-qty" type="text" inputmode="decimal" autocomplete="off" value="' + escapeHtml(qtyValue) + '" data-orderlineid="' + escapeHtml(line.poLineId) + '" aria-label="' + escapeHtml(lbl("VAS_093_RemainingQuantity", "Remaining Quantity")) + '"/>' +
@@ -728,7 +757,7 @@
                 lines.push({
                     poLineId: selectedOrderLineIDs[i],
                     receivedQty: qty,
-                    attributeSetInstanceId: VAS.GRNLineAttribute.chosenId(line, lineAttrById[line.poLineId])
+                    attributeSetInstanceId: attrHelper().chosenId(line, lineAttrById[line.poLineId])
                 });
             }
 
