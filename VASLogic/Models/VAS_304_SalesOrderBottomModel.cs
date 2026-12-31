@@ -24,6 +24,8 @@
  *                  changed..." instead of the bare "[PriceCantChange]".
  *   VAS163         08-Dec-2026 Order-line lookups (Blanket Order Line) list each line as the
  *                  window's dropdown does: "<order no> - <date ordered>_<product>_<line>".
+ *                  31-Dec-2026 RunColumnCallout returns the Description of the picked product
+ *                  for a sales line (SetProductDescription).
  ******************************************************/
 
 using System;
@@ -2305,7 +2307,32 @@ namespace VASLogic.Models.VAS_304
 
             res.Display["uomName"] = GetUomLabel(ctx, line.GetC_UOM_ID());
             res.Display["taxName"] = taxId > 0 ? MTax.Get(ctx, taxId).GetName() : "";
+            SetProductDescription(ctx, req, order, res);
             return res;
+        }
+
+        /// <summary>
+        /// Description of the picked product for a sales line (sales quotation, sales order), as the
+        /// CalloutOrder.Product callout does on the line tab: the panel runs this server calculation on a
+        /// product change, not the callout of the column.
+        /// </summary>
+        /// <param name="ctx">session context</param>
+        /// <param name="req">changed line</param>
+        /// <param name="order">order of the line</param>
+        /// <param name="res">gets the Description, or OldDescription when the new product / charge has none</param>
+        private static void SetProductDescription(Ctx ctx, OrderLineCalcRequest req, MOrder order, OrderCalloutResult res)
+        {
+            bool productPick = req.M_Product_ID > 0 && (req.TriggerColumn == "M_Product_ID" || req.TriggerColumn == "product");
+            bool chargePick = req.M_Product_ID <= 0 && req.C_Charge_ID > 0 && IsChargeTrigger(req.TriggerColumn);
+            if ((!productPick && !chargePick) || !order.IsSOTrx() || order.IsReturnTrx())
+                return;
+
+            MProductModel product = new MProductModel();
+            string description = productPick ? product.GetOrderLineDescription(ctx, req.M_Product_ID) : "";
+            if (description.Length > 0)
+                res.Values["Description"] = description;
+            else if (req.OldProduct_ID > 0 && req.OldProduct_ID != req.M_Product_ID)
+                res.OldDescription = product.GetOrderLineDescription(ctx, req.OldProduct_ID);
         }
 
         private string ReadColumnCallout(Ctx ctx, string tableName, string columnName)
@@ -3289,6 +3316,8 @@ namespace VASLogic.Models.VAS_304
         public bool PriceOverride { get; set; }
         public int C_Tax_ID { get; set; }
         public decimal Discount { get; set; }
+        /// <summary>Product of the line before this product / charge was picked, 0 when there was none.</summary>
+        public int OldProduct_ID { get; set; }
     }
 
     /// <summary>Recomputed values returned by the order-line callout.</summary>
@@ -3626,6 +3655,11 @@ namespace VASLogic.Models.VAS_304
         public string Callout { get; set; }
         public Dictionary<string, object> Values { get; set; }
         public Dictionary<string, string> Display { get; set; }
+        /// <summary>
+        /// Description of the product that was replaced, set when the new product (or charge) brings none: the client
+        /// clears the line's Description when it still shows this text.
+        /// </summary>
+        public string OldDescription { get; set; }
         public OrderCalloutResult()
         {
             Values = new Dictionary<string, object>();

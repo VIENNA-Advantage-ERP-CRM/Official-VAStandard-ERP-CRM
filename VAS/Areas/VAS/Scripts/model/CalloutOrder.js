@@ -1676,8 +1676,58 @@
     };
 
     /// <summary>
+    /// 31-Dec-2026: product description as text for the order line, cut to the length of the line's Description field.
+    /// </summary>
+    /// <param name="mTab">Grid Tab</param>
+    /// <param name="description">M_Product.Description</param>
+    /// <returns>text for the line, empty when the product has no description</returns>
+    function getLineDescription(mTab, description) {
+        var text = Util.getValueOfString(description);
+        if (text.trim() == "") {
+            return "";
+        }
+        var descField = mTab.getField("Description");
+        var maxLength = descField != null ? Util.getValueOfInt(descField.getFieldLength()) : 0;
+        return maxLength > 0 && text.length > maxLength ? text.substring(0, maxLength) : text;
+    };
+
+    /// <summary>
+    /// 31-Dec-2026: set the Description of a sales line (sales quotation, sales order) from the selected product.
+    /// A product without a description keeps the text the user typed, but not the description of the product that was
+    /// replaced (or removed, for example when a charge is selected).
+    /// </summary>
+    /// <param name="mTab">Grid Tab</param>
+    /// <param name="M_Product_ID">selected product, 0 when the product was removed</param>
+    /// <param name="description">description of the selected product</param>
+    /// <param name="oldValue">previous product, not reliable on a line that is not saved yet</param>
+    function setLineDescription(mTab, M_Product_ID, description, oldValue) {
+        if (mTab.findColumn("Description") < 0) {
+            return;
+        }
+        var text = getLineDescription(mTab, description);
+        if (text != "") {
+            mTab.setValue("Description", text);
+            mTab.vasProductDescription = text;
+            return;
+        }
+        var current = Util.getValueOfString(mTab.getValue("Description"));
+        if (current == "") {
+            return;
+        }
+        // The framework does not report the previous product of a new line, so the text filled in last is remembered
+        // on the tab; the previous product covers a line that was opened again
+        var oldProduct_ID = Util.getValueOfInt(oldValue);
+        if (current === mTab.vasProductDescription
+            || (oldProduct_ID > 0 && oldProduct_ID != M_Product_ID
+                && current === getLineDescription(mTab, VIS.dataContext.getJSONRecord("MProduct/GetProductDescription", oldProduct_ID.toString())))) {
+            mTab.setValue("Description", null);
+        }
+    };
+
+    /// <summary>
     /// Order Line - Product.
     /// - reset C_Charge_ID / M_AttributeSetInstance_ID
+    /// - Description of a sales line
     /// - PriceList, PriceStd, PriceLimit, C_Currency_ID, EnforcePriceLimit
     /// - UOM
     /// Calls Tax
@@ -1692,6 +1742,11 @@
 
         if (this.isCalloutActive() || value == null || value.toString() == "") {
             mTab.setValue("ProductType", null);
+            // 31-Dec-2026: product removed (also by the Charge callout), its description goes as well
+            if ((value == null || value.toString() == "") && ctx.getWindowContext(windowNo, "IsSOTrx", true) == "Y"
+                && ctx.getWindowContext(windowNo, "IsReturnTrx", true) != "Y") {
+                setLineDescription(mTab, 0, "", oldValue);
+            }
             return "";
         }
 
@@ -1737,6 +1792,11 @@
                 if (productInfo != null) {
                     //190 - Set Product description
                     mTab.setValue("PrintDescription", productInfo.DocumentNote);
+
+                    // 31-Dec-2026: sales lines take the description of the product
+                    if (isSOTrx) {
+                        setLineDescription(mTab, M_Product_ID, productInfo.Description, oldValue);
+                    }
 
                     // VIS_045: 07-Jan-2026, Set HSN Code From Product
                     if (mTab.findColumn("VAS_HSN_SACCode") > -1 && productInfo.hasOwnProperty("VAS_HSN_SACCode")) {

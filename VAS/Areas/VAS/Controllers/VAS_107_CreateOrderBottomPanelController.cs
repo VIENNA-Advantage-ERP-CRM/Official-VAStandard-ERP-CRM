@@ -219,7 +219,7 @@ namespace VAS.Controllers
         [AjaxSessionFilterAttribute]
         public JsonResult RunCallout(int C_Order_ID, string TriggerColumn, int M_Product_ID,
             int C_Charge_ID, int M_AttributeSetInstance_ID, decimal QtyOrdered, int C_UOM_ID,
-            decimal PriceEntered, bool PriceOverride, int C_Tax_ID, decimal Discount)
+            decimal PriceEntered, bool PriceOverride, int C_Tax_ID, decimal Discount, int OldProduct_ID = 0)
         {
             string retJSON = "";
             if (Session["ctx"] != null)
@@ -237,7 +237,8 @@ namespace VAS.Controllers
                     PriceEntered = PriceEntered,
                     PriceOverride = PriceOverride,
                     C_Tax_ID = C_Tax_ID,
-                    Discount = Discount
+                    Discount = Discount,
+                    OldProduct_ID = OldProduct_ID
                 };
                 VAS_107_CreateOrderBottomPanelModel model = new VAS_107_CreateOrderBottomPanelModel();
                 retJSON = JsonConvert.SerializeObject(model.RunColumnCallout(ctx, req));
