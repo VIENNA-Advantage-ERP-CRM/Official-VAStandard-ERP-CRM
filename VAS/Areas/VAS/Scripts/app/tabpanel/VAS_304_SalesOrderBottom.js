@@ -111,6 +111,9 @@
  *                        VAS_304_PriceZeroNotOnList, VAS_304_HeaderNotSaved,
  *                        VAS_304_HeaderNotConfirmed, VAS_304_LinesChangedOnServer,
  *                        VAS_304_LinesChangedOnServerKept.
+ *            2026-12-31  Picking a product fills the line's Description from the product
+ *                        (setItemDescription). data-msgkey added on elements that show
+ *                        AD_Message text, as in VAS_107.
  *   VAS163   2026-12-07  Additional Info: the Blanket Order Line caption floats above the
  *                        picked value (it lay over it), and the field has the same text size,
  *                        inset and underline as the other fields.
@@ -333,6 +336,23 @@
             return key;   // VAI154: text only from AD_Message / AD_Element, no text of our own
         }
 
+        /* The message key(s) an element shows, comma-separated and without duplicates; null when
+           there is none (jQuery .attr("data-msgkey", null) removes the attribute). */
+        function msgKeys() {
+            var keys = [];
+            for (var i = 0; i < arguments.length; i++) {
+                if (!arguments[i]) continue;
+                var parts = String(arguments[i]).split(", ");
+                for (var j = 0; j < parts.length; j++) if (keys.indexOf(parts[j]) < 0) keys.push(parts[j]);
+            }
+            return keys.length ? keys.join(", ") : null;
+        }
+        /* data-msgkey attribute for the message key(s) an element shows (comma-separated). */
+        function msgKeyAttr() {
+            var keys = msgKeys.apply(null, arguments);
+            return keys ? ' data-msgkey="' + keys + '"' : '';
+        }
+
         function precision() { return (parent && parent.StdPrecision >= 0) ? parent.StdPrecision : 2; }
 
         function fmtMoney(n) {
@@ -448,7 +468,7 @@
             $root = $('<div class="vas-so304-root"></div>');
             $body = $('<div class="vas-so304-body"></div>');
             $emptyState = $('<div class="vas-so304-empty" style="display:none;"></div>');
-            $emptyState.text(lbl("VAS_107_NoOrder", "Select a record to add lines"));
+            $emptyState.text(lbl("VAS_107_NoOrder", "Select a record to add lines")).attr("data-msgkey", "VAS_107_NoOrder");
             $root.append($body).append($emptyState);
             createBusyIndicator();
             buildShell();
@@ -683,8 +703,8 @@
             }
             function next(i) {
                 if (i >= todo.length) {
-                    if (zero.length) showToast(lbl("VAS_304_PriceZeroNotOnList", "No price on the selected price list (other currency) - price set to 0 for:") + " " + zero.join(", "));
-                    if (kept.length) showToast(lbl("VAS_304_PriceKeptNotOnList", "No price on the selected price list - previous price kept for:") + " " + kept.join(", "));
+                    if (zero.length) showToast(lbl("VAS_304_PriceZeroNotOnList", "No price on the selected price list (other currency) - price set to 0 for:") + " " + zero.join(", "), "VAS_304_PriceZeroNotOnList");
+                    if (kept.length) showToast(lbl("VAS_304_PriceKeptNotOnList", "No price on the selected price list - previous price kept for:") + " " + kept.join(", "), "VAS_304_PriceKeptNotOnList");
                     if (done) done();
                     return;
                 }
@@ -734,7 +754,7 @@
                 if ($body)       $body.hide();
                 if ($emptyState) $emptyState.hide();
             } else {
-                if ($emptyState) $emptyState.text(lbl("VAS_107_NoOrder", "Select a record to add lines"));
+                if ($emptyState) $emptyState.text(lbl("VAS_107_NoOrder", "Select a record to add lines")).attr("data-msgkey", "VAS_107_NoOrder");
                 // parent is already null here, so this reverts the heading to the neutral
                 // wording — the panel must not keep naming the document it has let go of.
                 updateDocTypeLabels();
@@ -915,11 +935,11 @@
             lines = newKeep.concat(merged, strays);
             if (carriedLines.length) {
                 showToast(lbl("VAS_304_LinesChangedOnServerKept",
-                    "Some edited lines were changed on the server - your changes were applied to the server version"));
+                    "Some edited lines were changed on the server - your changes were applied to the server version"), "VAS_304_LinesChangedOnServerKept");
             }
             if (removed) {
                 showToast(lbl("VAS_304_LinesChangedOnServer",
-                    "Some edited lines were changed or removed on the server - the server version is shown for them"));
+                    "Some edited lines were changed or removed on the server - the server version is shown for them"), "VAS_304_LinesChangedOnServer");
             }
             return carriedLines;
         }
@@ -1020,6 +1040,17 @@
             return String(lbl(key, def)).replace(/\{0\}/g, docNoun());
         }
 
+        /* The key(s) behind docMsg(key, def): the document name's own key joins when the text takes it. */
+        function docMsgKeys(key, def) {
+            var noun = String(lbl(key, def)).indexOf("{0}") >= 0 ? (parent ? docKind().key : "VAS_107_DocOrder") : null;
+            return msgKeys(key, noun);
+        }
+        function docTitleKeys() {
+            return docIsQuotation()
+                ? docMsgKeys("VAS_107_QuotationLinesSummary", "Quotation Lines & Summary")
+                : docMsgKeys("VAS_107_LinesSummaryFor", "{0} Lines & Summary");
+        }
+
         /* The panel heading and the section's accessible name, e.g. "Purchase Order
            Lines & Summary". Both come from ONE message so a translation can put the
            document name wherever its language needs it.
@@ -1042,8 +1073,9 @@
         function updateDocTypeLabels() {
             if (!$body) return;
             var title = docTitle();
-            $body.find(".vas-so304-panel__title").text(title);
-            $body.find(".vas-so304-panel").attr("aria-label", title);
+            var keys = docTitleKeys();
+            $body.find(".vas-so304-panel__title").text(title).attr("data-msgkey", keys);
+            $body.find(".vas-so304-panel").attr({ "aria-label": title, "data-msgkey": keys });
             // The empty state is deliberately NOT document-flavoured: render() shows it
             // precisely when there is no record selected, so there is no kind to name.
         }
@@ -1051,10 +1083,10 @@
         /* ---------- shell ---------- */
         function buildShell() {
             $body.empty();
-            var $panel = $('<section class="vas-so304-panel" aria-label="' + esc(docTitle()) + '"></section>');
+            var $panel = $('<section class="vas-so304-panel"' + msgKeyAttr(docTitleKeys()) + ' aria-label="' + esc(docTitle()) + '"></section>');
 
             var $header = $('<header class="vas-so304-panel__header"></header>');
-            var $title = $('<div class="vas-so304-panel__titlewrap"><h2 class="vas-so304-panel__title">' + esc(docTitle()) + '</h2></div>');
+            var $title = $('<div class="vas-so304-panel__titlewrap"><h2 class="vas-so304-panel__title"' + msgKeyAttr(docTitleKeys()) + '>' + esc(docTitle()) + '</h2></div>');
             // VAI154: history icon, only there when the order has deleted lines
             $deletedBtn = $('<button type="button" class="vas-so304-delbtn vas-so304-is-hidden" data-action="toggle-deleted">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -1065,15 +1097,15 @@
             var $actions = $('<div class="vas-so304-panel__actions"></div>');
             // Scan hidden for now (handler/markup kept so it can be re-enabled by
             // dropping the vas-so304-is-hidden class).
-            var $scanBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline vas-so304-is-hidden" data-action="open-scan">' + icon("scan-line", "▭") +
-                "<span>" + esc(lbl("VAS_107_Scan", "Scan")) + "</span></button>");
-            $addBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline" data-action="add-line" title="' + esc(lbl("VAS_107_AddLine", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") +
-                "<span>" + esc(lbl("VAS_107_AddLine", "Add line")) + "</span></button>");
-            $saveBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--primary vas-so304-is-disabled" data-action="save-rows" title="' + esc(lbl("VAS_107_SaveRow", "Save row")) + ' (Ctrl+Alt+S)"></button>');
-            $deleteBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--danger vas-so304-is-disabled" data-action="delete-selected" title="' + esc(lbl("VAS_107_DeleteRecord", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' +
-                icon("trash", "🗑") + "<span>" + esc(lbl("VAS_107_DeleteRecord", "Delete record")) + ' <span class="vas-so304-sel-count"></span></span></button>');
-            $refreshBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline" data-action="refresh" title="' + esc(lbl("VAS_107_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' +
-                icon("refresh-cw", "↺") + "<span>" + esc(lbl("VAS_107_Refresh", "Refresh")) + "</span></button>");
+            var $scanBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline vas-so304-is-hidden" data-action="open-scan" data-msgkey="VAS_107_Scan">' + icon("scan-line", "▭") +
+                '<span data-msgkey="VAS_107_Scan">' + esc(lbl("VAS_107_Scan", "Scan")) + "</span></button>");
+            $addBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline" data-action="add-line" data-msgkey="VAS_107_AddLine" title="' + esc(lbl("VAS_107_AddLine", "Add line")) + ' (Ctrl+Alt+N)">' + icon("plus", "+") +
+                '<span data-msgkey="VAS_107_AddLine">' + esc(lbl("VAS_107_AddLine", "Add line")) + "</span></button>");
+            $saveBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--primary vas-so304-is-disabled" data-action="save-rows" data-msgkey="VAS_107_SaveRow" title="' + esc(lbl("VAS_107_SaveRow", "Save row")) + ' (Ctrl+Alt+S)"></button>');
+            $deleteBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--danger vas-so304-is-disabled" data-action="delete-selected" data-msgkey="VAS_107_DeleteRecord" title="' + esc(lbl("VAS_107_DeleteRecord", "Delete record")) + ' (Ctrl+Alt+D)" disabled>' +
+                icon("trash", "🗑") + '<span data-msgkey="VAS_107_DeleteRecord">' + esc(lbl("VAS_107_DeleteRecord", "Delete record")) + ' <span class="vas-so304-sel-count"></span></span></button>');
+            $refreshBtn = $('<button type="button" class="vas-so304-btn vas-so304-btn--outline" data-action="refresh" data-msgkey="VAS_107_Refresh" title="' + esc(lbl("VAS_107_Refresh", "Refresh")) + ' (Ctrl+Alt+Q)">' +
+                icon("refresh-cw", "↺") + '<span data-msgkey="VAS_107_Refresh">' + esc(lbl("VAS_107_Refresh", "Refresh")) + "</span></button>");
             $actions.append($scanBtn, $addBtn, $saveBtn, $deleteBtn, $refreshBtn);
             $header.append($actions);
             $panel.append($header);
@@ -1112,7 +1144,7 @@
 
         function buildHeadRow() {
             var $row = $('<div class="vas-so304-row vas-so304-row--head" role="row"></div>');
-            $selectAll = $('<input type="checkbox" aria-label="' + esc(lbl("VAS_107_SelectAll", "Select all lines")) + '" />');
+            $selectAll = $('<input type="checkbox" data-msgkey="VAS_107_SelectAll" aria-label="' + esc(lbl("VAS_107_SelectAll", "Select all lines")) + '" />');
             $row.append($('<div class="vas-so304-cell vas-so304-cell--check" role="columnheader"></div>').append($selectAll));
             $selectAll.on("change", function () {
                 if (selectedCount() === lines.length) clearSelection();
@@ -1120,18 +1152,18 @@
                 render();
             });
             // VAS163 2026-12-15: no line-number column (Sales Order and Sales Quotation).
-            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="M_Product_ID,C_Charge_ID" data-msg="VAS_107_ProductCharge">' + esc(headName("M_Product_ID,C_Charge_ID", "VAS_107_ProductCharge")) + "</div>");
-            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="Description" data-msg="VAS_107_Description">' + esc(headName("Description", "VAS_107_Description")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="QtyEntered,C_UOM_ID" data-msg="VAS_107_QtyUom">' + esc(headName("QtyEntered,C_UOM_ID", "VAS_107_QtyUom")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right vas-so304-hdr-price" role="columnheader">' + priceHeaderHtml() + "</div>");
+            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="M_Product_ID,C_Charge_ID" data-msg="VAS_107_ProductCharge"' + msgKeyAttr(headKey("M_Product_ID,C_Charge_ID", "VAS_107_ProductCharge")) + '>' + esc(headName("M_Product_ID,C_Charge_ID", "VAS_107_ProductCharge")) + "</div>");
+            $row.append('<div class="vas-so304-cell" role="columnheader" data-cols="Description" data-msg="VAS_107_Description"' + msgKeyAttr(headKey("Description", "VAS_107_Description")) + '>' + esc(headName("Description", "VAS_107_Description")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="QtyEntered,C_UOM_ID" data-msg="VAS_107_QtyUom"' + msgKeyAttr(headKey("QtyEntered,C_UOM_ID", "VAS_107_QtyUom")) + '>' + esc(headName("QtyEntered,C_UOM_ID", "VAS_107_QtyUom")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right vas-so304-hdr-price" role="columnheader"' + msgKeyAttr(headKey("PriceEntered", "VAS_107_Price")) + '>' + priceHeaderHtml() + "</div>");
             // Tax is right-aligned like the three figure columns around it. Left-aligned, its
             // heading sat one 0.75em gap from the RIGHT edge of the right-aligned Price
             // heading, so "Price" and "Tax" collided into what read as a single "Price Tax"
             // label. Right-aligning it puts a whole (empty) track between the two words and
             // makes Quantity / Price / Tax / Taxable Amount one tidy right-hand cluster.
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="C_Tax_ID" data-msg="VAS_107_Tax">' + esc(headName("C_Tax_ID", "VAS_107_Tax")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="TaxableAmt" data-msg="VAS_107_TaxableAmt">' + esc(headName("TaxableAmt", "VAS_107_TaxableAmt")) + "</div>");
-            $row.append('<div class="vas-so304-cell vas-so304-cell--more" role="columnheader" aria-label="' + esc(lbl("VAS_107_More", "More")) + '"></div>');
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="C_Tax_ID" data-msg="VAS_107_Tax"' + msgKeyAttr(headKey("C_Tax_ID", "VAS_107_Tax")) + '>' + esc(headName("C_Tax_ID", "VAS_107_Tax")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--right" role="columnheader" data-cols="TaxableAmt" data-msg="VAS_107_TaxableAmt"' + msgKeyAttr(headKey("TaxableAmt", "VAS_107_TaxableAmt")) + '>' + esc(headName("TaxableAmt", "VAS_107_TaxableAmt")) + "</div>");
+            $row.append('<div class="vas-so304-cell vas-so304-cell--more" role="columnheader" data-msgkey="VAS_107_More" aria-label="' + esc(lbl("VAS_107_More", "More")) + '"></div>');
             return $row;
         }
 
@@ -1140,7 +1172,7 @@
         function priceHeaderHtml() {
             var main = esc(headName("PriceEntered", "VAS_107_Price"));
             if (parent && parent.IsTaxIncluded)
-                main += '<span class="vas-so304-hdr-price-sub">' + esc(lbl("VAS_107_InclTax", "(Incl. Tax)")) + "</span>";
+                main += '<span class="vas-so304-hdr-price-sub" data-msgkey="VAS_107_InclTax">' + esc(lbl("VAS_107_InclTax", "(Incl. Tax)")) + "</span>";
             return main;
         }
 
@@ -1154,9 +1186,16 @@
             return names.length ? names.join(" / ") : (key ? lbl(key) : "");
         }
 
+        /* The message key headName() falls back to, or null while the dictionary names the heading. */
+        function headKey(cols, key) {
+            var list = cols.split(",");
+            for (var i = 0; i < list.length; i++) { var m = columnMeta[list[i]]; if (m && m.Name) return null; }
+            return key || null;
+        }
+
         function updatePriceHeader() {
-            if ($body) $body.find("[data-cols]").each(function () { var h = $(this); h.text(headName(h.attr("data-cols"), h.attr("data-msg"))); });
-            if ($body) $body.find(".vas-so304-hdr-price").html(priceHeaderHtml());
+            if ($body) $body.find("[data-cols]").each(function () { var h = $(this); h.text(headName(h.attr("data-cols"), h.attr("data-msg"))).attr("data-msgkey", headKey(h.attr("data-cols"), h.attr("data-msg"))); });
+            if ($body) $body.find(".vas-so304-hdr-price").html(priceHeaderHtml()).attr("data-msgkey", headKey("PriceEntered", "VAS_107_Price"));
         }
 
         /* ---------- render ---------- */
@@ -1193,7 +1232,7 @@
 
             $linesBody.empty();
             if (!lines.length) {
-                $linesBody.append('<div class="vas-so304-emptyrow">' + esc(lbl("VAS_107_NoLines", "No lines yet - use Add line")) + "</div>");
+                $linesBody.append('<div class="vas-so304-emptyrow" data-msgkey="VAS_107_NoLines">' + esc(lbl("VAS_107_NoLines", "No lines yet - use Add line")) + "</div>");
             } else {
                 for (var i = 0; i < lines.length; i++) $linesBody.append(renderRow(lines[i]));
             }
@@ -1226,7 +1265,7 @@
             if (!$deletedBtn || !$deletedBody) return;
             var title = lbl("Deleted") + " (" + deletedLines.length + ")";
             $deletedBtn.toggleClass("vas-so304-is-hidden", !deletedLines.length).toggleClass("is-open", showDeleted)
-                .attr({ title: title, "aria-label": title, "aria-pressed": showDeleted ? "true" : "false" });
+                .attr({ title: title, "aria-label": title, "aria-pressed": showDeleted ? "true" : "false", "data-msgkey": "Deleted" });
             $deletedBody.empty();
             if (!showDeleted) return;
             var culture = window.navigator.language;
@@ -1243,8 +1282,8 @@
                 var name = (d.ProductValue ? d.ProductValue + " · " : "") + (d.Name || "");
                 $deletedBody.append('<div class="vas-so304-row vas-so304-row--deleted" role="row">' +
                     cell("") +
-                    cell(text(name) + '<span class="vas-so304-deltag">' + esc(lbl("Deleted")) + '</span>' +
-                        '<span class="vas-so304-deldate">' + esc(lbl("Updated") + ": " + changed(d.ChangedOn)) + '</span>') +
+                    cell(text(name) + '<span class="vas-so304-deltag" data-msgkey="Deleted">' + esc(lbl("Deleted")) + '</span>' +
+                        '<span class="vas-so304-deldate" data-msgkey="Updated">' + esc(lbl("Updated") + ": " + changed(d.ChangedOn)) + '</span>') +
                     cell(text(d.Description || "")) +
                     cell(text(quantity(d.QtyEntered, d.UOMPrecision) + " " + (d.UOMName || "")), true) +
                     cell(text(money(d.Price)), true) +
@@ -1267,13 +1306,13 @@
             var showing = lbl("VAS_107_Showing", "Showing") + " " + start + "–" + end + " " + lbl("VAS_107_Of", "of") + " " + total;
             var pageInfo = (linePage + 1) + " " + lbl("VAS_107_Of", "of") + " " + pageCount;
             $pager.html(
-                '<span class="vas-so304-linepager__showing">' + esc(showing) + "</span>" +
+                '<span class="vas-so304-linepager__showing" data-msgkey="VAS_107_Showing, VAS_107_Of">' + esc(showing) + "</span>" +
                 '<div class="vas-so304-linepager__nav">' +
                 '<button type="button" class="vas-so304-attr-pagebtn" data-act="lp-prev"' + (linePage <= 0 ? " disabled" : "") +
-                ' aria-label="' + esc(lbl("VAS_107_Prev", "Previous")) + '">' + icon("chevron-left", "‹") + "</button>" +
-                '<span class="vas-so304-linepager__info">' + esc(pageInfo) + "</span>" +
+                ' data-msgkey="VAS_107_Prev" aria-label="' + esc(lbl("VAS_107_Prev", "Previous")) + '">' + icon("chevron-left", "‹") + "</button>" +
+                '<span class="vas-so304-linepager__info" data-msgkey="VAS_107_Of">' + esc(pageInfo) + "</span>" +
                 '<button type="button" class="vas-so304-attr-pagebtn" data-act="lp-next"' + (linePage >= pageCount - 1 ? " disabled" : "") +
-                ' aria-label="' + esc(lbl("VAS_107_Next", "Next")) + '">' + icon("chevron-right", "›") + "</button>" +
+                ' data-msgkey="VAS_107_Next" aria-label="' + esc(lbl("VAS_107_Next", "Next")) + '">' + icon("chevron-right", "›") + "</button>" +
                 "</div>"
             ).show();
         }
@@ -1296,7 +1335,7 @@
             var pageCount = Math.max(1, Math.ceil((linesTotal || 0) / (linePageSize || 20)));
             if (p < 0) p = 0; if (p > pageCount - 1) p = pageCount - 1;
             if (p === linePage) return;
-            if (unsavedLines().length) { showToast(lbl("VAS_107_SavePageFirst", "Save or discard your changes before changing page")); return; }
+            if (unsavedLines().length) { showToast(lbl("VAS_107_SavePageFirst", "Save or discard your changes before changing page"), "VAS_107_SavePageFirst"); return; }
             $self.fetchData(parent.C_Order_ID, p);
         }
 
@@ -1308,9 +1347,9 @@
             // document. Sub Total, Tax and Grand Total are shown as 0 instead.
             if (docStatusNow() === "VO") {
                 var fmtV = function (n) { return VAS.formatAmountByBrowser(+n || 0, (parent && parent.CurISO) || "", precision(), { symbol: (parent && parent.CurSymbol) || "" }); };
-                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtV(0), false));
-                $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmtV(0), false));
-                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmtV(0), true));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtV(0), false, "VAS_107_Subtotal"));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmtV(0), false, "VAS_107_Tax"));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmtV(0), true, "VAS_107_Total"));
                 return;
             }
             // Primary path: server-computed breakdown from C_OrderTax covers ALL saved lines
@@ -1320,7 +1359,7 @@
                 var prec = (h.StdPrecision != null && h.StdPrecision >= 0) ? h.StdPrecision : precision();
                 // VAI154: the shared VAS formatter places the sign as the browser culture does
                 function fmtP(n) { return VAS.formatAmountByBrowser(+n || 0, h.CurISO || (parent && parent.CurISO) || "", prec, { symbol: h.CurSymbol || "" }); }
-                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtP(h.TotalLines), false));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmtP(h.TotalLines), false, "VAS_107_Subtotal"));
                 var taxTotal = 0;
                 for (var i = 0; i < taxSummary.length; i++) {
                     taxTotal += +taxSummary[i].TaxAmt || 0;
@@ -1332,7 +1371,7 @@
                 // already has its own C_OrderTax row listed above under its tax name (e.g. "Tax 2%"), so
                 // h.TotalSurcharge (the same money summed off C_OrderLine.SurchargeAmt) showed it twice.
                 // if (+h.TotalSurcharge) $totalsRow.append(totalsRow(lbl("VAS_107_Surcharge", "Surcharge") + ":", fmtP(h.TotalSurcharge), false));
-                if (+h.TCSAmount) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmtP(h.TCSAmount), false));
+                if (+h.TCSAmount) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmtP(h.TCSAmount), false, "VA106_TaxCollectedAtSource"));
                 // Grand Total = the rows above it, NOT C_Order.GrandTotal (18-Sep-2026).
                 // The framework's two halves read two different Prices-Include-Tax
                 // flags: MOrderLine / MOrderTax judge the line amounts, TaxAmt and
@@ -1350,7 +1389,7 @@
                 // so TotalSurcharge - the same money read off the lines - is not added
                 // again).
                 var grand = (+h.TotalLines || 0) + taxTotal + (+h.TCSAmount || 0);
-                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmtP(grand), true));
+                $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmtP(grand), true, "VAS_107_Total"));
                 return;
             }
             // Fallback: C_OrderTax server breakdown not yet available (new/unsaved order, or
@@ -1370,17 +1409,17 @@
                 tcs += lineTcs(lines[i]);
             }
             function fmt(n) { return VAS.formatAmountByBrowser(+n || 0, (parent && parent.CurISO) || "", precision(), { symbol: (parent && parent.CurSymbol) || "" }); }   // VAI154
-            $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmt(sub), false));
-            $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmt(tax), false));
-            if (tcs) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmt(tcs), false));
-            $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmt(sub + tax + tcs), true));
+            $totalsRow.append(totalsRow(lbl("VAS_107_Subtotal", "Sub Total") + ":", fmt(sub), false, "VAS_107_Subtotal"));
+            $totalsRow.append(totalsRow(lbl("VAS_107_Tax", "Tax") + ":", fmt(tax), false, "VAS_107_Tax"));
+            if (tcs) $totalsRow.append(totalsRow(lbl("VA106_TaxCollectedAtSource", "TCS") + ":", fmt(tcs), false, "VA106_TaxCollectedAtSource"));
+            $totalsRow.append(totalsRow(lbl("VAS_107_Total", "Grand Total") + ":", fmt(sub + tax + tcs), true, "VAS_107_Total"));
         }
         /* Per-line TCS amount (VA106_TCSAmount) - 0 when the module isn't installed or
            the column isn't set; read case-insensitively (PG lowercases the key). */
         function lineTcs(line) { return +lineVal(line, "VA106_TCSAmount") || 0; }
-        function totalsRow(label, value, grand) {
+        function totalsRow(label, value, grand, key) {
             return '<div class="vas-so304-totals-row' + (grand ? " vas-so304-totals-row--grand" : "") + '">' +
-                '<span class="vas-so304-totals-row__label">' + label + '</span>' +
+                '<span class="vas-so304-totals-row__label"' + msgKeyAttr(key) + '>' + label + '</span>' +
                 '<span class="vas-so304-totals-row__value">' + esc(value) + '</span></div>';
         }
         /* Fetches the per-tax breakdown for the whole order from C_OrderTax (all pages,
@@ -1608,11 +1647,13 @@
         function showLockNotice() {
             if (parent && parent.IsAwaitingApproval) {
                 showToast(docMsg("VAS_107_DocAwaitingApproval",
-                    "This {0} is awaiting approval - only the line Description can be changed until it is approved."));
+                    "This {0} is awaiting approval - only the line Description can be changed until it is approved."),
+                    docMsgKeys("VAS_107_DocAwaitingApproval", "This {0} is awaiting approval - only the line Description can be changed until it is approved."));
                 return;
             }
             showToast(docMsg("VAS_107_DocLockedNow",
-                "This {0} is no longer editable- the lines are now read only."));
+                "This {0} is no longer editable- the lines are now read only."),
+                docMsgKeys("VAS_107_DocLockedNow", "This {0} is no longer editable- the lines are now read only."));
         }
 
         /* C_Order.Processing is not on the tab, so on a data-status event (refresh,
@@ -1742,7 +1783,7 @@
                     if (!ok || tabHasUnsavedChanges()) {
                         showBusy(false);
                         // The framework shows the header's own save error on the tab.
-                        showToast(lbl("VAS_304_HeaderNotSaved", "The header could not be saved - the lines were not saved"));
+                        showToast(lbl("VAS_304_HeaderNotSaved", "The header could not be saved - the lines were not saved"), "VAS_304_HeaderNotSaved");
                         cb(false);
                         return;
                     }
@@ -1765,7 +1806,7 @@
                 VIS.ADialog.confirm("SaveChanges?", true, warning, "Confirm", function (result) {
                     if (!result) {
                         // Declined: nothing is saved - say so, the user clicked Save on the lines
-                        showToast(lbl("VAS_304_HeaderNotConfirmed", "The header change was not confirmed - the lines were not saved"));
+                        showToast(lbl("VAS_304_HeaderNotConfirmed", "The header change was not confirmed - the lines were not saved"), "VAS_304_HeaderNotConfirmed");
                         cb(false);
                         return;
                     }
@@ -1800,7 +1841,9 @@
             // Save glyph: the framework icon font (vis vis-save), the SAME mark the invoice
             // line panel (VAS_074) uses, so Save reads identically across the document
             // panels instead of this one carrying its own hard-drive SVG.
-            $saveBtn.html('<i class="vis vis-save vas-so304-icon" aria-hidden="true"></i><span>' + esc(lbl("VAS_107_SaveRow", "Save row")) + plural + countTxt + "</span>");
+            var saveKeys = msgKeys("VAS_107_SaveRow", n > 1 ? "VAS_107_PluralS" : null);
+            $saveBtn.html('<i class="vis vis-save vas-so304-icon" aria-hidden="true"></i><span' + msgKeyAttr(saveKeys) + '>' + esc(lbl("VAS_107_SaveRow", "Save row")) + plural + countTxt + "</span>")
+                .attr("data-msgkey", saveKeys);
             var sc = selectedCount();
             $deleteBtn.find(".vas-so304-sel-count").text(sc > 0 ? "(" + sc + ")" : "");
             if ($selectAll) $selectAll.prop("checked", lines.length > 0 && sc === lines.length).prop("disabled", locked);
@@ -1850,7 +1893,7 @@
 
             // VAS163 2026-12-15: the line-number cell is removed (the Line value is still kept and saved).
             $row.append(renderPrimaryCell(line));
-            $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_107_AddDescription", "Add description…"), { maxLength: colFieldLength("Description") }));
+            $row.append(renderEditableCell(line, "description", v.Description, lbl("VAS_107_AddDescription", "Add description…"), { maxLength: colFieldLength("Description"), msgKey: "VAS_107_AddDescription" }));
             $row.append(renderQtyUomCell(line));
             $row.append(renderEditableCell(line, "price", v.PriceEntered, "0" + decSep + "00", { align: "right", amount: true, maxLength: colFieldLength("PriceEntered") }));
             $row.append(renderTaxCell(line));
@@ -1866,12 +1909,13 @@
             // in a multi-row save is flagged in place.
             if (line._error) {
                 $row.addClass("is-invalid")
-                    .append('<div class="vas-so304-row-error" role="alert">' + esc(line._error) + "</div>");
+                    .append('<div class="vas-so304-row-error" role="alert"' + msgKeyAttr(line._errorKey) + '>' + esc(line._error) + "</div>");
             }
             // Re-apply the per-row spinner after a re-render so an in-flight save (or
             // callout) keeps its indicator even if render() rebuilds the rows (e.g. the
             // user added a new line while this row was still saving).
-            if (line._busy || line._saving) $row.addClass("is-busy").append(rowSpinHtml(line._saving ? lbl("VAS_107_Saving", "Saving…") : lbl("VAS_107_Calculating", "Calculating…")));
+            if (line._busy || line._saving) $row.addClass("is-busy").append(rowSpinHtml(line._saving ? lbl("VAS_107_Saving", "Saving…") : lbl("VAS_107_Calculating", "Calculating…"),
+                line._saving ? "VAS_107_Saving" : "VAS_107_Calculating"));
             return $row;
         }
 
@@ -1890,6 +1934,7 @@
             var $i = $('<input type="text" readonly tabindex="-1" draggable="false" class="vas-so304-cell-edit__input vas-so304-cell-disp" />');
             $i.val(text || "");
             if (opts.placeholder) $i.attr("placeholder", opts.placeholder);
+            if (opts.msgKey) $i.attr("data-msgkey", opts.msgKey);
             if (opts.align === "right") $i.css("text-align", "right");
             if (opts.cls) $i.addClass(opts.cls);
             $i.attr("title", text || "");
@@ -1921,6 +1966,7 @@
                 var $inp = $('<input type="text" class="vas-so304-cell-edit__input" />');
                 $inp.val(editing.field === "product" ? line.display.productName : line.display.chargeName);
                 $inp.attr("placeholder", editing.field === "product" ? lbl("VAS_107_SearchProduct", "Search product…") : lbl("VAS_107_SearchCharge", "Search charge…"));
+                $inp.attr("data-msgkey", editing.field === "product" ? "VAS_107_SearchProduct" : "VAS_107_SearchCharge");
                 $inp.on("input", function () { scheduleCatalog($(this).val(), inner, line, $inp); });
                 $inp.on("blur", function (e) {
                     if (e.relatedTarget && $(e.relatedTarget).attr("data-catalog-item") === "true") return;
@@ -1950,6 +1996,7 @@
                 // colour (30-Sep-2026); the --primary class also pins the colour in CSS.
                 var $pi = dispInput(line, pField, pv, {
                     placeholder: lbl("VAS_107_AddProductCharge", "Add product / charge…"),
+                    msgKey: "VAS_107_AddProductCharge",
                     readOnly: editable && primaryRO,
                     cls: "vas-so304-cell-disp--primary"
                 });
@@ -1967,6 +2014,10 @@
                         : ((line.status === "new" || line.dirty) ? lbl("VAS_107_SetAttributeLabel", "Set Attribute") : "---");
                     var $attr = $('<span class="vas-so304-attr-link"></span>').text(attrTxt)
                         .attr("title", hasAttr ? attrTxt : lbl("VAS_107_SetAttribute", "Set attribute…"));
+                    var attrMsg = line.display.attrMsg;   // Lot / Serial No captions inside a panel-built description
+                    $attr.attr("data-msgkey", hasAttr
+                        ? msgKeys(attrMsg && attrMsg.text === attrTxt ? attrMsg.keys : null)
+                        : msgKeys(line.status === "new" || line.dirty ? "VAS_107_SetAttributeLabel" : null, "VAS_107_SetAttribute"));
                     if (!hasAttr) $attr.addClass("vas-so304-attr-link--empty");
                     // Clickable only when the order is editable AND the product actually
                     // carries an attribute set (M_AttributeSet_ID > 0). On a read-only order,
@@ -2045,6 +2096,7 @@
                     : $('<input type="text" class="vas-so304-cell-edit__input" />');
                 $inp.val(opts.amount ? fmtAmtInput(value, field === "quantity" ? qtyPrec(line) : precision()) : (value || ""));
                 $inp.attr("placeholder", placeholder || "");
+                if (opts.msgKey) $inp.attr("data-msgkey", opts.msgKey);
                 if (opts.maxLength > 0) $inp.attr("maxlength", opts.maxLength);   // AD_Column.FieldLength cap
                 if (opts.align === "right") $inp.css("text-align", "right");
                 if (opts.amount) bindAmountInput($inp, field === "quantity" ? qtyPrec(line) : precision());
@@ -2075,8 +2127,8 @@
                 var $disp = field === "description" ? dispWrapText(line, field, disp, placeholder)
                     : dispInput(line, field, disp, { align: opts.align, placeholder: placeholder, readOnly: priceLocked });
                 if (priceLocked) {
-                    $disp.attr("title", lbl("VAS_107_BlanketPriceLocked", "Price is fixed by the blanket order"));
-                    cell.attr("title", $disp.attr("title"));   // a disabled input shows no tooltip of its own
+                    $disp.attr("title", lbl("VAS_107_BlanketPriceLocked", "Price is fixed by the blanket order")).attr("data-msgkey", "VAS_107_BlanketPriceLocked");
+                    cell.attr("title", $disp.attr("title")).attr("data-msgkey", "VAS_107_BlanketPriceLocked");   // a disabled input shows no tooltip of its own
                 }
                 wrap.append($disp);
             }
@@ -2112,7 +2164,7 @@
             } else {
                 var hasQ = v.QtyEntered !== undefined && v.QtyEntered !== "" && +v.QtyEntered !== 0;
                 wrap.append(dispInput(line, "quantity", hasQ ? fmtAmtInput(v.QtyEntered, qtyPrec(line)) : "",
-                    { align: "right", placeholder: lbl("VAS_107_Qty", "Qty"), cls: "vas-so304-qtyval", readOnly: isColumnReadOnly(line, "QtyEntered") }));
+                    { align: "right", placeholder: lbl("VAS_107_Qty", "Qty"), msgKey: "VAS_107_Qty", cls: "vas-so304-qtyval", readOnly: isColumnReadOnly(line, "QtyEntered") }));
             }
 
             // UOM (bottom) — real editable C_UOM dropdown, options filtered to this
@@ -2145,7 +2197,8 @@
                 var $u = $('<div class="vas-so304-uomtext"></div>')
                     .text(uomTxt || lbl("VAS_107_Uom", "UOM"))
                     .toggleClass("vas-so304-uomtext--empty", !uomTxt)
-                    .attr("title", uomTxt);
+                    .attr("title", uomTxt)
+                    .attr("data-msgkey", uomTxt ? null : "VAS_107_Uom");
                 if (panelEditable() && !uomRO) $u.on("click", function () { startEdit(line, "uom"); });
                 else $u.addClass("vas-so304-uomtext--ro");
                 wrap.append($u);
@@ -2202,7 +2255,7 @@
             var canDiscardNew = line.status === "new";
             if (editable && !line._saving && (canUndoEdits || canDiscardNew)) {
                 var undoTitle = (canDiscardNew ? lbl("VAS_107_UndoNewLine", "Undo (remove line)") : lbl("VAS_107_UndoChanges", "Undo changes")) + " (Ctrl+Alt+Z)";
-                var $undo = $('<button type="button" class="vas-so304-undo-btn" title="' + esc(undoTitle) + '">' + icon("rotate-ccw", "↺") + "</button>");
+                var $undo = $('<button type="button" class="vas-so304-undo-btn"' + msgKeyAttr(canDiscardNew ? "VAS_107_UndoNewLine" : "VAS_107_UndoChanges") + ' title="' + esc(undoTitle) + '">' + icon("rotate-ccw", "↺") + "</button>");
                 var undoAct = canDiscardNew ? discardNewLine : undoLine;
                 // Act on mousedown + preventDefault (like Save): a single click while a
                 // cell editor is focused would otherwise blur->commit->re-render and
@@ -2219,7 +2272,7 @@
             var _btnTitle = _hasVisible
                 ? esc(lbl("VAS_107_More", "More"))
                 : esc(lbl("VAS_107_NoAdditionalInfo", "No additional info for this line"));
-            var $btn = $('<button type="button" class="vas-so304-more-btn" title="' + _btnTitle + '">' + icon("more-horizontal", "⋯") + "</button>");
+            var $btn = $('<button type="button" class="vas-so304-more-btn"' + msgKeyAttr(_hasVisible ? "VAS_107_More" : "VAS_107_NoAdditionalInfo") + ' title="' + _btnTitle + '">' + icon("more-horizontal", "⋯") + "</button>");
             if (morePopoverFor === line.rowId) $btn.addClass("is-open");
             if (hasAdditionalValues(line, _addlCols)) $btn.addClass("has-values");
             // Disable only when no additional-info field is visible for this line.
@@ -2263,7 +2316,8 @@
                 display:       $.extend(true, {}, line.display),
                 dirty:         line.dirty,
                 _priceOverride: line._priceOverride,
-                _error:        line._error
+                _error:        line._error,
+                _errorKey:     line._errorKey
             };
             var primaryName = line.display.productName || line.display.chargeName ||
                 (lbl("VAS_107_Line", "Line") + " " + line.values.Line);
@@ -2272,16 +2326,16 @@
             var $dialog   = $('<div class="vas-so304-dialog"></div>');
             // X = Cancel (discard; a plain close when view-only), Done = commit (a plain
             // close when view-only). One footer button in both modes.
-            var footerBtn = '<button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="close-more">' + esc(lbl("VAS_107_Done", "Done")) + "</button>";
+            var footerBtn = '<button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="close-more" data-msgkey="VAS_107_Done">' + esc(lbl("VAS_107_Done", "Done")) + "</button>";
             // The "View only" note at the bottom shows on a Completed / Closed order only (23-Oct-2026).
             var lockSt = docStatusNow();
             var lockNote = (isRO && (lockSt === "CO" || lockSt === "CL"))
-                ? '<div class="vas-so304-more-note" role="status">' + esc(lbl("VAS_107_DocViewOnly", "View only - this document is no longer editable")) + "</div>"
+                ? '<div class="vas-so304-more-note" role="status" data-msgkey="VAS_107_DocViewOnly">' + esc(lbl("VAS_107_DocViewOnly", "View only - this document is no longer editable")) + "</div>"
                 : "";
             $dialog.html(
                 '<header class="vas-so304-dialog__header"><div class="vas-so304-dialog__header-row">' +
-                '<h3 class="vas-so304-dialog__title">' + esc(primaryName) + " - " + esc(lbl("VAS_107_AdditionalInfo", "Additional Info")) + "</h3>" +
-                '<button type="button" class="vas-so304-dialog__close" data-act="cancel-more" aria-label="' + esc(lbl("VAS_107_Close", "Close")) + '" title="' + esc(lbl("VAS_107_Close", "Close")) + '">' + icon("x", "✕") + "</button>" +
+                '<h3 class="vas-so304-dialog__title"' + msgKeyAttr(line.display.productName || line.display.chargeName ? null : "VAS_107_Line", "VAS_107_AdditionalInfo") + '>' + esc(primaryName) + " - " + esc(lbl("VAS_107_AdditionalInfo", "Additional Info")) + "</h3>" +
+                '<button type="button" class="vas-so304-dialog__close" data-act="cancel-more" data-msgkey="VAS_107_Close" aria-label="' + esc(lbl("VAS_107_Close", "Close")) + '" title="' + esc(lbl("VAS_107_Close", "Close")) + '">' + icon("x", "✕") + "</button>" +
                 "</div></header>" +
                 '<div class="vas-so304-dialog__body vas-so304-more-body vas-so304-more-grid' + (isRO ? " vas-so304-more-body--ro" : "") + '" id="vasSo304MoreBody"></div>' +
                 lockNote +
@@ -2312,6 +2366,7 @@
                         l.dirty         = moreSnapshot.dirty;
                         l._priceOverride = moreSnapshot._priceOverride;
                         l._error        = moreSnapshot._error;
+                        l._errorKey     = moreSnapshot._errorKey;
                     }
                 }
                 closeDialogs(); render(); focusMoreBtn(line);
@@ -2340,7 +2395,7 @@
             // + lookup synchronously). Paint a spinner first, then build on the next
             // tick so the user sees a busy indicator rather than a frozen panel.
             $body.removeClass("vas-so304-more-grid").addClass("vas-so304-dialog__body--loading")
-                .html('<div class="vas-so304-dialog-loading"><span class="vas-so304-dialog-spin" aria-label="' +
+                .html('<div class="vas-so304-dialog-loading"><span class="vas-so304-dialog-spin" data-msgkey="VAS_107_Loading" aria-label="' +
                       esc(lbl("VAS_107_Loading", "Loading…")) + '"></span></div>');
             setTimeout(function () {
                 if (morePopoverFor !== line.rowId || !$body.parent().length) return;
@@ -2349,7 +2404,7 @@
                 appendDynFields(line, $body, isRO);
                 applyFieldGroups($body);
                 if (!$body.children("[data-col]:not(.vas-so304-dyn-hidden)").length)
-                    $body.append('<p class="vas-so304-empty-message">' +
+                    $body.append('<p class="vas-so304-empty-message" data-msgkey="VAS_107_NoAdditionalInfo">' +
                                  esc(lbl("VAS_107_NoAdditionalInfo", "No additional info for this line")) + "</p>");
                 // In read-only mode there is nothing to focus for editing.
                 if (!isRO) $body.find("[data-col]:not(.vas-so304-dyn-hidden)").find("input,select,textarea").first().focus();
@@ -2368,7 +2423,7 @@
             render();
         }
 
-        function markDirty(line) { line.dirty = true; line._error = ""; }   // editing the row clears its inline error
+        function markDirty(line) { line.dirty = true; line._error = ""; line._errorKey = null; }   // editing the row clears its inline error
 
         /* Loose value compare so re-committing the same value (e.g. clicking into a
            cell and tabbing out without typing) does NOT flag the line dirty - the
@@ -2485,6 +2540,7 @@
             if (purchase && !found) {
                 $sel.prepend($("<option></option>").attr("value", v.C_Tax_ID > 0 ? v.C_Tax_ID : 0)
                     .text(v.C_Tax_ID > 0 ? (line.display.taxName || "") : lbl("VAS_107_SelectTax", "Select tax…"))
+                    .attr("data-msgkey", v.C_Tax_ID > 0 ? null : "VAS_107_SelectTax")
                     .prop("disabled", !(v.C_Tax_ID > 0)).prop("selected", true));
             }
         }
@@ -2574,7 +2630,7 @@
 
         /* ---------- line operations ---------- */
         function addLine() {
-            if (!panelEditable()) { showToast(docMsg("VAS_107_OrderNotEditable", "This {0} cannot take new lines")); return; }
+            if (!panelEditable()) { showToast(docMsg("VAS_107_OrderNotEditable", "This {0} cannot take new lines"), docMsgKeys("VAS_107_OrderNotEditable", "This {0} cannot take new lines")); return; }
             // An unsaved header edit no longer blocks: the header is saved before the lines (saveHeaderThen).
             var maxLine = 0;
             for (var i = 0; i < lines.length; i++) maxLine = Math.max(maxLine, lines[i].values.Line || 0);
@@ -2654,7 +2710,7 @@
             // Fire the server search immediately, even for an empty term: the server uses
             // LIKE '%' which returns all products and charges so the user sees the full list
             // on first click without having to type anything.
-            catalog.$pop.html('<div class="vas-so304-catalog__hint">' + esc(lbl("VAS_107_Loading", "Loading…")) + "</div>");
+            catalog.$pop.html('<div class="vas-so304-catalog__hint" data-msgkey="VAS_107_Loading">' + esc(lbl("VAS_107_Loading", "Loading…")) + "</div>");
             loadCatalogPage(inner, line, $inp, true);
         }
 
@@ -2778,7 +2834,8 @@
                 var hint = (docIsReleaseOrder() && !catalog.term)
                     ? lbl("VAS_107_NoBlanketItems", "No products or charges on the blanket order of this release")
                     : lbl("VAS_107_NoMatches", "No matches");
-                catalog.$pop.html('<div class="vas-so304-catalog__hint">' + esc(hint) + "</div>");
+                var hintKey = (docIsReleaseOrder() && !catalog.term) ? "VAS_107_NoBlanketItems" : "VAS_107_NoMatches";
+                catalog.$pop.html('<div class="vas-so304-catalog__hint"' + msgKeyAttr(hintKey) + '>' + esc(hint) + "</div>");
                 positionCatalog();
                 return;
             }
@@ -2799,7 +2856,7 @@
             return '<button type="button" class="vas-so304-catalog-popover__item" data-catalog-item="true" data-idx="' + idx +
                 '" title="' + esc(it.DisplayName + (it.SearchKey ? " (" + it.SearchKey + ")" : "")) + '">' +
                 '<span class="vas-so304-catalog-popover__name">' + esc(it.DisplayName) + "</span>" +
-                '<span class="vas-so304-badge vas-so304-badge--' + badge + '">' + esc(blabel) + "</span></button>";
+                '<span class="vas-so304-badge vas-so304-badge--' + badge + '"' + msgKeyAttr(it.Kind === "C" ? "VAS_107_Charge" : "VAS_107_Product") + '>' + esc(blabel) + "</span></button>";
         }
 
         /* Move the highlight by class only (no rebuild) and keep it in view. */
@@ -2816,6 +2873,7 @@
 
         function commitCatalogItem(line, item) {
             var v = line.values, d = line.display;
+            line._oldProductId = v.M_Product_ID || 0;   // for the Description, see setItemDescription
             // A DIFFERENT product / charge brings its own default unit (08-Oct-2026): the
             // server callout keeps any C_UOM_ID it is sent, so switching a Litre product
             // for an Each one used to leave the line in Litre. Clear the unit (and the old
@@ -2993,16 +3051,16 @@
             });
         }
 
-        function rowSpinHtml(label) { return '<span class="vas-so304-row-spin" aria-label="' + esc(label || "") + '"></span>'; }
+        function rowSpinHtml(label, key) { return '<span class="vas-so304-row-spin"' + msgKeyAttr(key) + ' aria-label="' + esc(label || "") + '"></span>'; }
 
         /* Toggle a per-row spinner immediately (no full re-render, so it paints before a
            synchronous callout blocks the thread). Used for both callouts and per-row save. */
-        function setRowBusy(line, on, label) {
+        function setRowBusy(line, on, label, labelKey) {
             line._busy = on;
             var $r = $linesBody.find('[data-rowid="' + line.rowId + '"]');
             $r.toggleClass("is-busy", on);
             $r.find(".vas-so304-row-spin").remove();
-            if (on) $r.append(rowSpinHtml(label || lbl("VAS_107_Calculating", "Calculating…")));
+            if (on) $r.append(rowSpinHtml(label || lbl("VAS_107_Calculating", "Calculating…"), label ? labelKey : "VAS_107_Calculating"));
         }
 
         /* Resolve a single namespace path + class name to a constructor.
@@ -3202,6 +3260,11 @@
             // C_Tax_ID it is sent, so changing the product of a saved line used to re-price
             // it but leave the previous product's tax. Send none so the server re-determines it.
             var newItem = trigger === "M_Product_ID" || trigger === "C_Charge_ID";
+            var oldProductId = line._oldProductId || 0;
+            // Picking the same product again keeps a Description the user has changed.
+            var keepDescription = !!line._keepDescription ||
+                (!!v.Description && v.M_Product_ID > 0 && sameVal(oldProductId, v.M_Product_ID));
+            if (newItem) line._oldProductId = null;
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_304_SalesOrderBottom/RunCallout",
                 type: "GET", dataType: "json",
@@ -3214,15 +3277,28 @@
                     // Discount 0 (06-Oct-2026): the line's Discount is the list-price
                     // discount already inside the price (see lineGross); sending it made
                     // the server's ApplyDiscount take it off PriceActual a second time.
-                    C_Tax_ID: newItem ? 0 : (v.C_Tax_ID || 0), Discount: 0
+                    C_Tax_ID: newItem ? 0 : (v.C_Tax_ID || 0), Discount: 0,
+                    OldProduct_ID: newItem ? oldProductId : 0
                 },
                 success: function (raw) {
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    if (res && newItem) setItemDescription(line, res, keepDescription);
                     if (res) applyPatch(line, res);
                     render(); if (done) done();
                 },
                 error: function (err) { console.log(err); render(); if (done) done(); }
             });
+        }
+
+        /* 31-Dec-2026: a picked product brings its description into the line (sales quotation and
+           sales order; the server sends it for sales lines only). A product without one keeps the
+           text the user typed, but not the description of the product it replaces. */
+        function setItemDescription(line, res, keep) {
+            var vals = res.Values || {}, v = line.values;
+            if (keep) { delete vals.Description; return; }
+            if (vals.Description || !res.OldDescription) return;   // applyPatch writes the new one
+            var plain = function (s) { return String(s || "").replace(/\r\n/g, "\n"); };   // the cell editor drops the \r
+            if (plain(v.Description) === plain(res.OldDescription)) v.Description = "";
         }
 
         function applyPatch(line, res) {
@@ -3659,9 +3735,9 @@
                 var collapsed = (grp.id in moreGroupCollapsed) ? moreGroupCollapsed[grp.id] : !!grp.collapsed;
                 $anchor.before(
                     '<div class="vas-so304-fldgrp" data-grp="' + grp.id + '"' + (collapsed ? ' data-collapsed="1"' : "") + '>' +
-                    '<span class="vas-so304-fldgrp-name">' + esc(lbl(grp.key, grp.def)) + "</span>" +
+                    '<span class="vas-so304-fldgrp-name"' + msgKeyAttr(grp.key) + '>' + esc(lbl(grp.key, grp.def)) + "</span>" +
                     '<button type="button" class="vas-so304-fldgrp-toggle" data-act="fldgrp-toggle">' +
-                    '<span class="vas-so304-fldgrp-txt">' + esc(collapsed ? lbl("VAS_107_ShowMore", "Show More") : lbl("VAS_107_ShowLess", "Show Less")) + "</span>" +
+                    '<span class="vas-so304-fldgrp-txt"' + msgKeyAttr(collapsed ? "VAS_107_ShowMore" : "VAS_107_ShowLess") + '>' + esc(collapsed ? lbl("VAS_107_ShowMore", "Show More") : lbl("VAS_107_ShowLess", "Show Less")) + "</span>" +
                     '<svg class="vas-so304-fldgrp-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 15 12 9 18 15"/></svg>' +
                     "</button></div>");
             }
@@ -3693,7 +3769,8 @@
             var collapsed = $hdr.attr("data-collapsed") !== "1";
             $hdr.attr("data-collapsed", collapsed ? "1" : "0");
             moreGroupCollapsed[$hdr.attr("data-grp")] = collapsed;
-            $hdr.find(".vas-so304-fldgrp-txt").text(collapsed ? lbl("VAS_107_ShowMore", "Show More") : lbl("VAS_107_ShowLess", "Show Less"));
+            $hdr.find(".vas-so304-fldgrp-txt").text(collapsed ? lbl("VAS_107_ShowMore", "Show More") : lbl("VAS_107_ShowLess", "Show Less"))
+                .attr("data-msgkey", collapsed ? "VAS_107_ShowMore" : "VAS_107_ShowLess");
             applyGroupCollapse($hdr.closest(".vas-so304-more-grid"));
         }
 
@@ -4268,7 +4345,7 @@
             }
             if (kind === "list") {
                 var $l = $('<select></select>');
-                $l.append($('<option value=""></option>').text(lbl("VAS_107_SelectOption", "Select")));
+                $l.append($('<option value="" data-msgkey="VAS_107_SelectOption"></option>').text(lbl("VAS_107_SelectOption", "Select")));
                 for (var i = 0; i < m.RefListValues.length; i++) {
                     var rv = m.RefListValues[i];
                     var $o = $("<option></option>").attr("value", rv.Value).text(rv.Name || rv.Value);
@@ -4405,7 +4482,7 @@
                     var b = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     if (!b || !(b.C_OrderLine_ID > 0) || lineById(line.rowId) !== line) {
                         line._busy = false; render(); calloutSettled();
-                        if (b && !(b.C_OrderLine_ID > 0)) showToast(lbl("VAS_107_BlanketLineNotFound", "The blanket order line could not be read"));
+                        if (b && !(b.C_OrderLine_ID > 0)) showToast(lbl("VAS_107_BlanketLineNotFound", "The blanket order line could not be read"), "VAS_107_BlanketLineNotFound");
                         return;
                     }
                     applyBlanketData(line, b, false);
@@ -4414,7 +4491,7 @@
                 error: function (err) {
                     console.log(err);
                     line._busy = false; render(); calloutSettled();
-                    showToast(lbl("VAS_107_BlanketLineNotFound", "The blanket order line could not be read"));
+                    showToast(lbl("VAS_107_BlanketLineNotFound", "The blanket order line could not be read"), "VAS_107_BlanketLineNotFound");
                 }
             });
         }
@@ -4425,6 +4502,11 @@
            otherwise the line takes the quantity still open on the blanket line. */
         function applyBlanketData(line, b, keepQty) {
                     var v = line.values, d = line.display;
+                    // Is the product new on the line (picked in the cell, or brought by this blanket
+                    // line)? Then it brings its description. A changed quantity runs through here too
+                    // and leaves the Description as it is.
+                    if (line._oldProductId == null && !sameVal(v.M_Product_ID || 0, b.M_Product_ID || 0)) line._oldProductId = v.M_Product_ID || 0;
+                    var newProduct = line._oldProductId != null && !sameVal(line._oldProductId, b.M_Product_ID || 0);
                     // The modal's other fields as they were, so the ones the blanket line
                     // changes (Trx Organization, ...) can be rebuilt afterwards.
                     var before = snapshotDynValues(line);
@@ -4461,7 +4543,9 @@
                     setLineVal(line, "QtyBlanket", +b.QtyBlanket || 0);
                     if (b.AD_OrgTrx_ID > 0) setLineVal(line, "AD_OrgTrx_ID", b.AD_OrgTrx_ID);
                     if (b.VAS_ContractLine_ID > 0 && columnMeta["VAS_ContractLine_ID"]) setLineVal(line, "VAS_ContractLine_ID", b.VAS_ContractLine_ID);
-                    if (!v.Description && b.Description) v.Description = b.Description;
+                    // The blanket line's own text comes before the description of the product.
+                    if (b.Description && (newProduct || !v.Description)) v.Description = b.Description;
+                    line._keepDescription = !newProduct || !!b.Description;
                     // These landed through the panel, not the modal's own controls: mark
                     // them touched so the save persists them exactly (ApplyExtraColumns).
                     if (!line._dynTouched) line._dynTouched = {};
@@ -4477,6 +4561,7 @@
                         syncMoreDialogValues(line, before, BLANKET_LINE_COL);
                         renderTotals();
                     });
+                    line._keepDescription = false;   // read by runCalloutServer
         }
 
         /* B1 (23-Sep-2026) - a release SALES or PURCHASE order, never a quotation: the
@@ -4499,7 +4584,7 @@
                     if (lineById(line.rowId) !== line) { calloutSettled(); return; }
                     if (!b || !(b.C_OrderLine_ID > 0)) {
                         line._busy = false; render(); calloutSettled();
-                        showToast(lbl("VAS_107_NoOpenBlanketLine", "This product / charge has no line on the blanket order"));
+                        showToast(lbl("VAS_107_NoOpenBlanketLine", "This product / charge has no line on the blanket order"), "VAS_107_NoOpenBlanketLine");
                         if (done) done(false);
                         return;
                     }
@@ -4603,7 +4688,7 @@
             applyFieldGroups($b);
             $b.children(".vas-so304-empty-message").remove();
             if (!visible)
-                $b.append('<p class="vas-so304-empty-message">' + esc(lbl("VAS_107_NoAdditionalInfo", "No additional info for this line")) + "</p>");
+                $b.append('<p class="vas-so304-empty-message" data-msgkey="VAS_107_NoAdditionalInfo">' + esc(lbl("VAS_107_NoAdditionalInfo", "No additional info for this line")) + "</p>");
         }
 
         /* Resolve and cache an FK value's display label (existing value caption). */
@@ -4664,7 +4749,7 @@
             if (fk.$pop) fk.$pop.remove();
             fk.$pop = $('<div class="vas-so304-catalog-popover vas-so304-fk-popover"></div>');
             if (!rows.length) {
-                fk.$pop.html('<div class="vas-so304-catalog__hint">' + esc(lbl("VAS_107_NoMatches", "No matches")) + "</div>");
+                fk.$pop.html('<div class="vas-so304-catalog__hint" data-msgkey="VAS_107_NoMatches">' + esc(lbl("VAS_107_NoMatches", "No matches")) + "</div>");
             } else {
                 for (var i = 0; i < rows.length; i++) {
                     fk.$pop.append($('<button type="button" class="vas-so304-catalog-popover__item" data-fk-item="true"></button>')
@@ -4693,7 +4778,7 @@
         function validateLine(line) {
             var v = line.values;
             if (v.M_Product_ID <= 0 && v.C_Charge_ID <= 0)
-                return { col: "M_Product_ID", msg: productRequiredMsg() };
+                return { col: "M_Product_ID", msg: productRequiredMsg(), key: "VAS_107_AddProductChargeMsg" };
 
             // Each message names the FIELD as the screen labels it ("Required: Tax"), not
             // the column ("Required: C_Tax_ID").
@@ -4704,10 +4789,10 @@
                 { col: "C_Tax_ID",     msg: requiredMsg("C_Tax_ID"),     check: function (vv) { return isMandatory("C_Tax_ID")     && !(vv.C_Tax_ID > 0); } },
                 { col: "Description",  msg: requiredMsg("Description"),  check: function (vv) { return isMandatory("Description")  && !(vv.Description && String(vv.Description).trim()); } }
             ]);
-            if (err) return err;
+            if (err) { err.key = "VAS_107_FieldRequired"; return err; }
 
             if (!(v.QtyEntered > 0))
-                return { col: "QtyEntered", msg: lbl("VAS_107_QtyRequired", "Quantity must be greater than zero") };
+                return { col: "QtyEntered", msg: lbl("VAS_107_QtyRequired", "Quantity must be greater than zero"), key: "VAS_107_QtyRequired" };
 
             var dyn = additionalInfoColumns(line);
             var dynRules = [];
@@ -4732,7 +4817,9 @@
                     });
                 })(dyn[d]);
             }
-            return VAS.PanelUtil.validateFields(v, dynRules);
+            var dynErr = VAS.PanelUtil.validateFields(v, dynRules);
+            if (dynErr) dynErr.key = "VAS_107_FieldRequired";
+            return dynErr;
         }
 
         /* Validate the supplied batch (or all unsaved lines when batch is omitted) and record
@@ -4747,6 +4834,7 @@
             for (var i = 0; i < dirty.length; i++) {
                 var err = validateLine(dirty[i]);
                 dirty[i]._error = err ? err.msg : "";   // clear on now-valid rows too
+                dirty[i]._errorKey = err ? err.key : null;
                 if (err) anyBad = true;
             }
             render();   // paint each row's inline error (and clear the ones that passed)
@@ -4798,6 +4886,7 @@
                     guaranteeDate: lbl("VAS_107_GuaranteeDate", "Guarantee Date"),
                     qtyOnHand: lbl("VAS_107_QtyOnHand", "On Hand")
                 },
+                gridLabelKeys: { code: "VAS_107_Code", guaranteeDate: "VAS_107_GuaranteeDate", qtyOnHand: "VAS_107_QtyOnHand" },
                 lbl: lbl, esc: esc, icon: icon,
                 showBusy: showBusy, showToast: showToast,
                 dateStr: dateStr, fmtMoney: fmtMoney, parseNum: parseNum,
@@ -4899,28 +4988,28 @@
             var dialog = $('<div class="vas-so304-dialog vas-so304-dialog--wide"></div>');
             dialog.html(
                 '<header class="vas-so304-dialog__header">' +
-                '<div class="vas-so304-dialog__header-row"><h3 class="vas-so304-dialog__title" id="vasSo304AttrTitle">' + esc(lbl("VAS_107_SelectAttribute", "Select attribute")) + "</h3>" +
-                '<button type="button" class="vas-so304-btn vas-so304-btn--outline-pill vas-so304-is-hidden" data-act="attr-back">' + icon("arrow-left", "←") + "<span>" + esc(lbl("VAS_107_Back", "Back")) + "</span></button>" +
+                '<div class="vas-so304-dialog__header-row"><h3 class="vas-so304-dialog__title" id="vasSo304AttrTitle" data-msgkey="VAS_107_SelectAttribute">' + esc(lbl("VAS_107_SelectAttribute", "Select attribute")) + "</h3>" +
+                '<button type="button" class="vas-so304-btn vas-so304-btn--outline-pill vas-so304-is-hidden" data-act="attr-back" data-msgkey="VAS_107_Back">' + icon("arrow-left", "←") + '<span data-msgkey="VAS_107_Back">' + esc(lbl("VAS_107_Back", "Back")) + "</span></button>" +
                 (attrState.info && attrState.info.IsCanCreate ?
-                    '<button type="button" class="vas-so304-btn vas-so304-btn--outline-pill" data-act="attr-create">' + icon("plus", "+") + "<span>" + esc(lbl("VAS_107_NewAttribute", "New attribute")) + "</span></button>" : "") + "</div>" +
-                '<div class="vas-so304-dialog__type"><span class="vas-so304-badge vas-so304-badge--product">' + esc(lbl("VAS_107_Product", "Product")) + '</span><p class="vas-so304-dialog__primary-name">' + esc(attrState.product) + "</p></div>" +
-                '<div class="vas-so304-search-input" id="vasSo304AttrSearchRow">' + icon("search", "🔍") + '<input type="text" id="vasSo304AttrSearch" placeholder="' + esc(lbl("VAS_107_AttrSearch", "Search attribute values")) + '" /></div>' +
+                    '<button type="button" class="vas-so304-btn vas-so304-btn--outline-pill" data-act="attr-create" data-msgkey="VAS_107_NewAttribute">' + icon("plus", "+") + '<span data-msgkey="VAS_107_NewAttribute">' + esc(lbl("VAS_107_NewAttribute", "New attribute")) + "</span></button>" : "") + "</div>" +
+                '<div class="vas-so304-dialog__type"><span class="vas-so304-badge vas-so304-badge--product" data-msgkey="VAS_107_Product">' + esc(lbl("VAS_107_Product", "Product")) + '</span><p class="vas-so304-dialog__primary-name">' + esc(attrState.product) + "</p></div>" +
+                '<div class="vas-so304-search-input" id="vasSo304AttrSearchRow">' + icon("search", "🔍") + '<input type="text" id="vasSo304AttrSearch" data-msgkey="VAS_107_AttrSearch" placeholder="' + esc(lbl("VAS_107_AttrSearch", "Search attribute values")) + '" /></div>' +
                 "</header>" +
                 '<div class="vas-so304-dialog__body vas-so304-dialog__body--fixed">' +
-                '<div id="vasSo304AttrList"' + (attrState.info && attrState.info.IsCanEdit ? ' class="vas-so304-attr-grid--editable"' : "") + '><div class="vas-so304-attr-grid__head"><div></div><div>' + esc(lbl("Lot", "Lot No")) + "</div><div>" + esc(lbl("VAS_107_Description", "Description")) +
-                "</div><div>" + esc(lbl("GuaranteeDate", "Guarantee Date")) + "</div><div>" + esc(lbl("M_Locator_ID", "Locator")) + '</div><div class="vas-so304-attr-h-right">' + esc(lbl("QtyOnHand", "On Hand")) + "</div>" +
-                (attrState.info && attrState.info.IsCanEdit ? "<div>" + esc(lbl("VAS_107_Edit", "Edit")) + "</div>" : "") +
+                '<div id="vasSo304AttrList"' + (attrState.info && attrState.info.IsCanEdit ? ' class="vas-so304-attr-grid--editable"' : "") + '><div class="vas-so304-attr-grid__head"><div></div><div data-msgkey="Lot">' + esc(lbl("Lot", "Lot No")) + '</div><div data-msgkey="VAS_107_Description">' + esc(lbl("VAS_107_Description", "Description")) +
+                '</div><div data-msgkey="GuaranteeDate">' + esc(lbl("GuaranteeDate", "Guarantee Date")) + '</div><div data-msgkey="M_Locator_ID">' + esc(lbl("M_Locator_ID", "Locator")) + '</div><div class="vas-so304-attr-h-right" data-msgkey="QtyOnHand">' + esc(lbl("QtyOnHand", "On Hand")) + "</div>" +
+                (attrState.info && attrState.info.IsCanEdit ? '<div data-msgkey="VAS_107_Edit">' + esc(lbl("VAS_107_Edit", "Edit")) + "</div>" : "") +
                 '</div><div class="vas-so304-attr-grid__body" id="vasSo304AttrRows"></div></div>' +
                 '<div id="vasSo304AttrCreate" class="vas-so304-is-hidden">' + attrCreateForm() + "</div>" +
                 "</div>" +
                 '<footer class="vas-so304-dialog__footer vas-so304-dialog__footer--end">' +
                 '<div id="vasSo304AttrListFoot">' +
-                '<div class="vas-so304-attr-pager"><button type="button" class="vas-so304-attr-pagebtn" data-act="attr-prev" aria-label="' + esc(lbl("VAS_107_Prev", "Previous")) + '">' + icon("chevron-left", "‹") + '</button>' +
+                '<div class="vas-so304-attr-pager"><button type="button" class="vas-so304-attr-pagebtn" data-act="attr-prev" data-msgkey="VAS_107_Prev" aria-label="' + esc(lbl("VAS_107_Prev", "Previous")) + '">' + icon("chevron-left", "‹") + '</button>' +
                 '<span class="vas-so304-attr-pageinfo" id="vasSo304AttrPageInfo"></span>' +
-                '<button type="button" class="vas-so304-attr-pagebtn" data-act="attr-next" aria-label="' + esc(lbl("VAS_107_Next", "Next")) + '">' + icon("chevron-right", "›") + "</button></div>" +
-                '<button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="attr-ok">' + esc(lbl("VAS_107_OK", "OK")) + "</button></div>" +
-                '<div id="vasSo304AttrCreateFoot" class="vas-so304-is-hidden"><button type="button" class="vas-so304-btn vas-so304-btn--ghost" data-act="attr-cancel">' + esc(lbl("VAS_107_Cancel", "Cancel")) +
-                '</button><button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="attr-submit" disabled>' + esc(lbl("VAS_107_AddAttribute", "Add attribute")) + "</button></div></footer>");
+                '<button type="button" class="vas-so304-attr-pagebtn" data-act="attr-next" data-msgkey="VAS_107_Next" aria-label="' + esc(lbl("VAS_107_Next", "Next")) + '">' + icon("chevron-right", "›") + "</button></div>" +
+                '<button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="attr-ok" data-msgkey="VAS_107_OK">' + esc(lbl("VAS_107_OK", "OK")) + "</button></div>" +
+                '<div id="vasSo304AttrCreateFoot" class="vas-so304-is-hidden"><button type="button" class="vas-so304-btn vas-so304-btn--ghost" data-act="attr-cancel" data-msgkey="VAS_107_Cancel">' + esc(lbl("VAS_107_Cancel", "Cancel")) +
+                '</button><button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="attr-submit" data-msgkey="VAS_107_AddAttribute" disabled>' + esc(lbl("VAS_107_AddAttribute", "Add attribute")) + "</button></div></footer>");
             backdrop.append(dialog);
             $("body").append(backdrop);
 
@@ -4977,11 +5066,11 @@
                 }
                 html += attrField(ctrl, a.Name, null, a.IsMandatory);
             }
-            if (info.IsLot) { any = true; html += attrField(attrTextInput("vasSo304AttrLot", true), lbl("VAS_107_Lot", "Lot"), attrFieldBtn("attr-newlot", lbl("VAS_107_NewLot", "New")), false); }
-            if (info.IsSerNo) { any = true; html += attrField(attrTextInput("vasSo304AttrSerNo", true), lbl("VAS_107_SerialNo", "Serial No"), attrFieldBtn("attr-genserno", lbl("VAS_107_Generate", "Generate")), false); }
-            if (info.IsGuaranteeDate) { any = true; html += attrField('<input type="date" id="vasSo304AttrGuarantee" placeholder=" " data-placeholder="" />', lbl("VAS_107_GuaranteeDate", "Guarantee Date"), null, false); }
+            if (info.IsLot) { any = true; html += attrField(attrTextInput("vasSo304AttrLot", true), lbl("VAS_107_Lot", "Lot"), attrFieldBtn("attr-newlot", lbl("VAS_107_NewLot", "New"), "VAS_107_NewLot"), false, "VAS_107_Lot"); }
+            if (info.IsSerNo) { any = true; html += attrField(attrTextInput("vasSo304AttrSerNo", true), lbl("VAS_107_SerialNo", "Serial No"), attrFieldBtn("attr-genserno", lbl("VAS_107_Generate", "Generate"), "VAS_107_Generate"), false, "VAS_107_SerialNo"); }
+            if (info.IsGuaranteeDate) { any = true; html += attrField('<input type="date" id="vasSo304AttrGuarantee" placeholder=" " data-placeholder="" />', lbl("VAS_107_GuaranteeDate", "Guarantee Date"), null, false, "VAS_107_GuaranteeDate"); }
             html += "</div>";
-            if (!any) html = '<p class="vas-so304-empty-message">' + esc(lbl("VAS_107_NoInstanceAttr", "No instance attributes to capture")) + "</p>";
+            if (!any) html = '<p class="vas-so304-empty-message" data-msgkey="VAS_107_NoInstanceAttr">' + esc(lbl("VAS_107_NoInstanceAttr", "No instance attributes to capture")) + "</p>";
             return html + '<p class="vas-so304-form-error vas-so304-is-hidden" id="vasSo304AttrCreateError"></p>';
         }
 
@@ -4990,9 +5079,9 @@
            .input-group-append (the control then carries data-hasbtn so vis-input-wrap
            reserves room for it). The framework CSS renders the floating <label>; the
            mandatory asterisk is added manually for these non-dictionary controls. */
-        function attrField(ctrlHtml, caption, btnHtml, mandatory) {
+        function attrField(ctrlHtml, caption, btnHtml, mandatory, key) {
             var cap = esc(caption) + (mandatory ? ' <em class="vas-so304-req">*</em>' : "");
-            var inner = '<div class="vis-control-wrap">' + ctrlHtml + "<label>" + cap + "</label></div>";
+            var inner = '<div class="vis-control-wrap">' + ctrlHtml + "<label" + msgKeyAttr(key) + ">" + cap + "</label></div>";
             if (btnHtml) return '<div class="input-group vis-input-wrap">' + inner + '<div class="input-group-append">' + btnHtml + "</div></div>";
             return '<div class="input-group vis-input-wrap">' + inner + "</div>";
         }
@@ -5001,8 +5090,8 @@
         }
         // Trailing utility action button (Lot + New, Serial No + Generate) - primary-blue
         // text action per design.md's Right Utility Icons / action-link guidance.
-        function attrFieldBtn(act, label) {
-            return '<button type="button" class="vas-so304-attr-fieldbtn" data-act="' + act + '">' + esc(label) + "</button>";
+        function attrFieldBtn(act, label, key) {
+            return '<button type="button" class="vas-so304-attr-fieldbtn" data-act="' + act + '"' + msgKeyAttr(key) + '>' + esc(label) + "</button>";
         }
 
         /* Create a new lot for the product via the framework PAttributes/CreateLot
@@ -5021,9 +5110,9 @@
                     showBusy(false);
                     var r = (res && typeof res.result !== "undefined") ? res.result : res;
                     if (r && r.Name != null) { $("#vasSo304AttrLot").val(r.Name); attrState.newLotId = r.Key; }
-                    else showToast(lbl("VAS_107_LotFailed", "Could not create lot"));
+                    else showToast(lbl("VAS_107_LotFailed", "Could not create lot"), "VAS_107_LotFailed");
                 },
-                error: function (e) { console.log(e); showBusy(false); showToast(lbl("VAS_107_LotFailed", "Could not create lot")); }
+                error: function (e) { console.log(e); showBusy(false); showToast(lbl("VAS_107_LotFailed", "Could not create lot"), "VAS_107_LotFailed"); }
             });
         }
         /* Generate the next serial number for the product via the framework
@@ -5042,9 +5131,9 @@
                     showBusy(false);
                     var r = (res && typeof res.result !== "undefined") ? res.result : res;
                     if (r != null && String(r).length) $("#vasSo304AttrSerNo").val(r);
-                    else showToast(lbl("VAS_107_SerNoFailed", "Could not generate serial number"));
+                    else showToast(lbl("VAS_107_SerNoFailed", "Could not generate serial number"), "VAS_107_SerNoFailed");
                 },
-                error: function (e) { console.log(e); showBusy(false); showToast(lbl("VAS_107_SerNoFailed", "Could not generate serial number")); }
+                error: function (e) { console.log(e); showBusy(false); showToast(lbl("VAS_107_SerNoFailed", "Could not generate serial number"), "VAS_107_SerNoFailed"); }
             });
         }
 
@@ -5061,7 +5150,8 @@
             d.find("#vasSo304AttrCreateFoot").toggleClass("vas-so304-is-hidden", !isCreate);
             if (isCreate) {
                 // Submit button reflects edit (update existing) vs add (new) mode.
-                d.find("[data-act=attr-submit]").text(attrState.editAsi ? lbl("VAS_107_UpdateAttribute", "Update attribute") : lbl("VAS_107_AddAttribute", "Add attribute"));
+                d.find("[data-act=attr-submit]").text(attrState.editAsi ? lbl("VAS_107_UpdateAttribute", "Update attribute") : lbl("VAS_107_AddAttribute", "Add attribute"))
+                    .attr("data-msgkey", attrState.editAsi ? "VAS_107_UpdateAttribute" : "VAS_107_AddAttribute");
                 updateAttrError(); updateAttrSubmit();
                 setTimeout(function () { d.find("#vasSo304AttrCreate").find("input, select").first().focus(); }, 0);
             }
@@ -5084,7 +5174,7 @@
             var start = attrState.page * ATTR_PAGE_SIZE;
             var visible = matched.slice(start, start + ATTR_PAGE_SIZE);
             renderAttrPager(matched.length, pageCount, start, visible.length);
-            if (!matched.length) { body.append('<p class="vas-so304-empty-message">' + esc(lbl("VAS_107_NoMatches", "No matches")) + "</p>"); return; }
+            if (!matched.length) { body.append('<p class="vas-so304-empty-message" data-msgkey="VAS_107_NoMatches">' + esc(lbl("VAS_107_NoMatches", "No matches")) + "</p>"); return; }
             // Row is a div (not a <button>) so the per-row Edit button can nest legally.
             visible.forEach(function (o) {
                 var $row = $('<div class="vas-so304-attr-grid__row" role="button" tabindex="0"></div>');
@@ -5092,7 +5182,7 @@
                 if (key === attrState.selected) $row.addClass("is-selected");
                 var editCell = (canEdit && o.M_AttributeSetInstance_ID > 0) ?
                     '<span class="vas-so304-attr-edit"><button type="button" class="vas-so304-attr-editbtn" data-act="attr-edit" data-key="' + esc(key) +
-                    '" title="' + esc(lbl("VAS_107_Edit", "Edit")) + '">' + icon("pencil", "✎") + "</button></span>" : (canEdit ? "<span></span>" : "");
+                    '" data-msgkey="VAS_107_Edit" title="' + esc(lbl("VAS_107_Edit", "Edit")) + '">' + icon("pencil", "✎") + "</button></span>" : (canEdit ? "<span></span>" : "");
                 $row.html('<span class="vas-so304-attr-radio">' + (key === attrState.selected ? '<span class="vas-so304-attr-radio__dot"></span>' : "") + "</span>" +
                     '<span class="vas-so304-attr-code">' + esc(o.code) + '</span><span class="vas-so304-attr-label">' + esc(o.label) + "</span>" +
                     '<span class="vas-so304-attr-spec">' + esc(o.spec) + '</span><span class="vas-so304-attr-delta">' + esc(o.locator || "—") + "</span>" +
@@ -5109,8 +5199,8 @@
         function renderAttrPager(total, pageCount, start, shown) {
             var info = $("#vasSo304AttrPageInfo");
             if (!info.length) return;
-            if (!total) { info.text(lbl("VAS_107_NoRecords", "No records")); }
-            else { info.text((start + 1) + "-" + (start + shown) + " " + lbl("VAS_107_Of", "of") + " " + total); }
+            if (!total) { info.text(lbl("VAS_107_NoRecords", "No records")).attr("data-msgkey", "VAS_107_NoRecords"); }
+            else { info.text((start + 1) + "-" + (start + shown) + " " + lbl("VAS_107_Of", "of") + " " + total).attr("data-msgkey", "VAS_107_Of"); }
             $("#vasSo304Attr [data-act=attr-prev]").prop("disabled", attrState.page <= 0);
             $("#vasSo304Attr [data-act=attr-next]").prop("disabled", attrState.page >= pageCount - 1);
         }
@@ -5167,11 +5257,12 @@
 
         function updateAttrError() {
             var el = $("#vasSo304AttrCreateError");
-            el.text(attrState.error).toggleClass("vas-so304-is-hidden", !attrState.error);
+            el.text(attrState.error).toggleClass("vas-so304-is-hidden", !attrState.error)
+                .attr("data-msgkey", attrState.error ? msgKeys(attrState.errorKey) : null);
         }
         // The dynamic form validates on submit, so the button stays enabled.
         function updateAttrSubmit() { $("#vasSo304Attr [data-act=attr-submit]").prop("disabled", false); }
-        function attrErr(name) { attrState.error = lbl("VAS_107_FieldRequired", "Required") + ": " + name; updateAttrError(); }
+        function attrErr(name) { attrState.errorKey = "VAS_107_FieldRequired"; attrState.error = lbl("VAS_107_FieldRequired", "Required") + ": " + name; updateAttrError(); }
 
         function commitAttribute() {
             var sel = attrState.options.filter(function (o) { return optionKey(o) === attrState.selected; })[0];
@@ -5199,7 +5290,7 @@
             if (!sel.M_AttributeValue_ID) {
                 line.display.attrName = sel.code; markDirty(line);
                 closeDialogs(); editing = { rowId: line.rowId, field: "description" }; render();
-                showToast(lbl("VAS_107_AttrNotPersisted", "New attribute is display-only until it exists in the product attribute set"));
+                showToast(lbl("VAS_107_AttrNotPersisted", "New attribute is display-only until it exists in the product attribute set"), "VAS_107_AttrNotPersisted");
                 return;
             }
             showBusy(true);
@@ -5216,9 +5307,9 @@
                         line.display.attrName = sel.code; markDirty(line);
                         closeDialogs(); editing = { rowId: line.rowId, field: "description" };
                         runCallout(line, "M_AttributeSetInstance_ID");
-                    } else { showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute")); }
+                    } else { showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute"), "VAS_107_AttrSaveFailed"); }
                 },
-                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute")); }
+                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute"), "VAS_107_AttrSaveFailed"); }
             });
         }
 
@@ -5259,6 +5350,7 @@
             if (lot) labelParts.push(lbl("VAS_107_Lot", "Lot") + ": " + lot);
             if (serno) labelParts.push(lbl("VAS_107_SerialNo", "Serial No") + ": " + serno);
             if (!values.length && !lot && !serno && !guarantee) {
+                attrState.errorKey = "VAS_107_NothingEntered";
                 attrState.error = lbl("VAS_107_NothingEntered", "Enter at least one attribute value"); updateAttrError(); return;
             }
 
@@ -5276,11 +5368,13 @@
                     if (res && res.M_AttributeSetInstance_ID > 0) {
                         line.values.M_AttributeSetInstance_ID = res.M_AttributeSetInstance_ID;
                         line.display.attrName = res.Description || labelParts.join(", "); markDirty(line);
+                        line.display.attrMsg = res.Description ? null
+                            : { text: line.display.attrName, keys: msgKeys(lot ? "VAS_107_Lot" : null, serno ? "VAS_107_SerialNo" : null) };
                         closeDialogs(); editing = { rowId: line.rowId, field: "description" };
                         runCallout(line, "M_AttributeSetInstance_ID");
-                    } else { showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute")); }
+                    } else { showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute"), "VAS_107_AttrSaveFailed"); }
                 },
-                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute")); }
+                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_AttrSaveFailed", "Could not save attribute"), "VAS_107_AttrSaveFailed"); }
             });
         }
 
@@ -5293,20 +5387,20 @@
             var dialog = $('<div class="vas-so304-dialog vas-so304-dialog--wide"></div>');
             dialog.html(
                 '<header class="vas-so304-dialog__header">' +
-                '<div class="vas-so304-dialog__header-row"><div class="vas-so304-dialog__title-block">' + icon("scan-line", "▭") + '<h3 class="vas-so304-dialog__title">' + esc(lbl("VAS_107_QuickAddBarcode", "Quick add by barcode")) + "</h3></div>" +
-                '<p class="vas-so304-dialog__hint">' + esc(lbl("VAS_107_ScanToReviewSubmit", "Scan to add · review · submit")) + "</p></div>" +
-                '<p class="vas-so304-dialog__sub">' + esc(lbl("VAS_107_ScanHint", "Scan a product barcode; items collect below. Duplicate scans increase quantity.")) + "</p>" +
-                '<div class="vas-so304-scan-input"><button type="button" class="vas-so304-scan-input__icon" data-act="sim-scan" title="' + esc(lbl("VAS_107_SimulateScan", "Simulate scan")) + '">' + icon("scan-line", "▭") + "</button>" +
-                '<input type="text" id="vasSo304ScanInput" placeholder="' + esc(lbl("VAS_107_ListeningScans", "Listening for scans… (type a code + Enter)")) + '" autocomplete="off" /></div>' +
+                '<div class="vas-so304-dialog__header-row"><div class="vas-so304-dialog__title-block">' + icon("scan-line", "▭") + '<h3 class="vas-so304-dialog__title" data-msgkey="VAS_107_QuickAddBarcode">' + esc(lbl("VAS_107_QuickAddBarcode", "Quick add by barcode")) + "</h3></div>" +
+                '<p class="vas-so304-dialog__hint" data-msgkey="VAS_107_ScanToReviewSubmit">' + esc(lbl("VAS_107_ScanToReviewSubmit", "Scan to add · review · submit")) + "</p></div>" +
+                '<p class="vas-so304-dialog__sub" data-msgkey="VAS_107_ScanHint">' + esc(lbl("VAS_107_ScanHint", "Scan a product barcode; items collect below. Duplicate scans increase quantity.")) + "</p>" +
+                '<div class="vas-so304-scan-input"><button type="button" class="vas-so304-scan-input__icon" data-act="sim-scan" data-msgkey="VAS_107_SimulateScan" title="' + esc(lbl("VAS_107_SimulateScan", "Simulate scan")) + '">' + icon("scan-line", "▭") + "</button>" +
+                '<input type="text" id="vasSo304ScanInput" data-msgkey="VAS_107_ListeningScans" placeholder="' + esc(lbl("VAS_107_ListeningScans", "Listening for scans… (type a code + Enter)")) + '" autocomplete="off" /></div>' +
                 '<p class="vas-so304-dialog__error vas-so304-is-hidden" id="vasSo304ScanError"></p></header>' +
                 '<div class="vas-so304-dialog__body vas-so304-dialog__body--fixed">' +
                 '<div class="vas-so304-scan-empty" id="vasSo304ScanEmpty"><div class="vas-so304-scan-empty__badge">' + icon("scan-line", "▭") + "</div>" +
-                '<p class="vas-so304-scan-empty__title">' + esc(lbl("VAS_107_ScanToBegin", "Scan a barcode to begin")) + '</p><p class="vas-so304-scan-empty__hint">e.g. PRD-BLW-001 · CHG-INS-001</p></div>' +
-                '<div class="vas-so304-scan-grid vas-so304-is-hidden" id="vasSo304ScanGrid"><div class="vas-so304-scan-grid__head"><div>' + esc(lbl("VAS_107_Code", "Code")) + "</div><div>" + esc(lbl("VAS_107_ProductCharge", "Product / Charge")) +
-                "</div><div>" + esc(lbl("VAS_107_Status", "Status")) + "</div><div>" + esc(lbl("VAS_107_Qty", "Qty")) + '</div><div></div></div><div class="vas-so304-scan-grid__body" id="vasSo304ScanRows"></div></div></div>' +
-                '<footer class="vas-so304-dialog__footer"><p class="vas-so304-dialog__summary" id="vasSo304ScanSummary">' + esc(lbl("VAS_107_NoScans", "No scans yet")) + "</p>" +
-                '<div class="vas-so304-dialog__actions"><button type="button" class="vas-so304-btn vas-so304-btn--ghost" data-act="close-scan">' + esc(lbl("VAS_107_Cancel", "Cancel")) +
-                '</button><button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="submit-scan" disabled>' + esc(lbl("VAS_107_AddLines", "Add lines")) + "</button></div></footer>");
+                '<p class="vas-so304-scan-empty__title" data-msgkey="VAS_107_ScanToBegin">' + esc(lbl("VAS_107_ScanToBegin", "Scan a barcode to begin")) + '</p><p class="vas-so304-scan-empty__hint">e.g. PRD-BLW-001 · CHG-INS-001</p></div>' +
+                '<div class="vas-so304-scan-grid vas-so304-is-hidden" id="vasSo304ScanGrid"><div class="vas-so304-scan-grid__head"><div data-msgkey="VAS_107_Code">' + esc(lbl("VAS_107_Code", "Code")) + '</div><div data-msgkey="VAS_107_ProductCharge">' + esc(lbl("VAS_107_ProductCharge", "Product / Charge")) +
+                '</div><div data-msgkey="VAS_107_Status">' + esc(lbl("VAS_107_Status", "Status")) + '</div><div data-msgkey="VAS_107_Qty">' + esc(lbl("VAS_107_Qty", "Qty")) + '</div><div></div></div><div class="vas-so304-scan-grid__body" id="vasSo304ScanRows"></div></div></div>' +
+                '<footer class="vas-so304-dialog__footer"><p class="vas-so304-dialog__summary" id="vasSo304ScanSummary" data-msgkey="VAS_107_NoScans">' + esc(lbl("VAS_107_NoScans", "No scans yet")) + "</p>" +
+                '<div class="vas-so304-dialog__actions"><button type="button" class="vas-so304-btn vas-so304-btn--ghost" data-act="close-scan" data-msgkey="VAS_107_Cancel">' + esc(lbl("VAS_107_Cancel", "Cancel")) +
+                '</button><button type="button" class="vas-so304-btn vas-so304-btn--primary" data-act="submit-scan" data-msgkey="VAS_107_AddLines" disabled>' + esc(lbl("VAS_107_AddLines", "Add lines")) + "</button></div></footer>");
             backdrop.append(dialog);
             $("body").append(backdrop);
 
@@ -5335,6 +5429,7 @@
                 success: function (raw) {
                     var it = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     scanState.rows.push({ id: "s" + (++rowCounter), code: code, item: (it && it.RecordId > 0) ? it : null, qty: "1" });
+                    scanState.errorKey = "VAS_107_NoMatchFor";
                     scanState.error = (it && it.RecordId > 0) ? "" : lbl("VAS_107_NoMatchFor", "No catalog match for") + ' "' + code + '"';
                     renderScanRows();
                 },
@@ -5345,7 +5440,8 @@
         function renderScanRows() {
             var d = $("#vasSo304Scan"); if (!d.length) return;
             var err = d.find("#vasSo304ScanError");
-            err.toggleClass("vas-so304-is-hidden", !scanState.error).text(scanState.error);
+            err.toggleClass("vas-so304-is-hidden", !scanState.error).text(scanState.error)
+                .attr("data-msgkey", scanState.error ? msgKeys(scanState.errorKey) : null);
             var empty = d.find("#vasSo304ScanEmpty"), grid = d.find("#vasSo304ScanGrid");
             if (!scanState.rows.length) { empty.removeClass("vas-so304-is-hidden"); grid.addClass("vas-so304-is-hidden"); }
             else {
@@ -5357,7 +5453,7 @@
                     var blabel = matched ? (r.item.Kind === "C" ? lbl("VAS_107_Charge", "Charge") : lbl("VAS_107_Product", "Product")) : lbl("VAS_107_Unknown", "Unknown");
                     var row = $('<div class="vas-so304-scan-grid__row' + (matched ? "" : " is-unknown") + '"></div>');
                     row.html('<span class="vas-so304-scan-grid__code">' + esc(r.code) + '</span><span class="vas-so304-scan-grid__name">' + esc(matched ? r.item.DisplayName : "—") +
-                        '</span><span class="vas-so304-badge vas-so304-badge--' + badge + '">' + esc(blabel) + "</span>" +
+                        '</span><span class="vas-so304-badge vas-so304-badge--' + badge + '"' + msgKeyAttr(matched ? (r.item.Kind === "C" ? "VAS_107_Charge" : "VAS_107_Product") : "VAS_107_Unknown") + '>' + esc(blabel) + "</span>" +
                         '<div class="vas-so304-qty-stepper"><button type="button" data-qminus="' + r.id + '" ' + (!matched || parseInt(r.qty, 10) <= 1 ? "disabled" : "") + ">−</button>" +
                         '<input type="text" inputmode="numeric" data-qinput="' + r.id + '" value="' + esc(r.qty) + '" ' + (matched ? "" : "disabled") + ' />' +
                         '<button type="button" data-qplus="' + r.id + '" ' + (matched ? "" : "disabled") + ">+</button></div>" +
@@ -5369,7 +5465,8 @@
             var units = matched.reduce(function (a, r) { return a + (parseInt(r.qty || "0", 10) || 0); }, 0);
             var unknown = scanState.rows.length - matched.length;
             d.find("#vasSo304ScanSummary").text(!scanState.rows.length ? lbl("VAS_107_NoScans", "No scans yet")
-                : matched.length + " " + lbl("VAS_107_Matched", "matched") + " · " + units + " " + lbl("VAS_107_Units", "unit(s)") + (unknown > 0 ? " · " + unknown + " " + lbl("VAS_107_Unknown", "unknown") : ""));
+                : matched.length + " " + lbl("VAS_107_Matched", "matched") + " · " + units + " " + lbl("VAS_107_Units", "unit(s)") + (unknown > 0 ? " · " + unknown + " " + lbl("VAS_107_Unknown", "unknown") : ""))
+                .attr("data-msgkey", !scanState.rows.length ? "VAS_107_NoScans" : msgKeys("VAS_107_Matched", "VAS_107_Units", unknown > 0 ? "VAS_107_Unknown" : null));
             d.find("[data-act=submit-scan]").prop("disabled", matched.length === 0).text(lbl("VAS_107_AddLines", "Add lines") + (matched.length ? " (" + matched.length + ")" : ""));
         }
 
@@ -5398,7 +5495,7 @@
            auto-created - the user adds the next line manually via the Add button. A
            blank/invalid row blocks with the same message the Save button shows. */
         function saveThenAddLine() {
-            if (!panelEditable()) { showToast(docMsg("VAS_107_OrderNotEditable", "This {0} cannot take new lines")); return; }
+            if (!panelEditable()) { showToast(docMsg("VAS_107_OrderNotEditable", "This {0} cannot take new lines"), docMsgKeys("VAS_107_OrderNotEditable", "This {0} cannot take new lines")); return; }
             if (unsavedLines().length) afterCallouts(function () { saveRows(); });   // wait for in-flight callout first
             editing = null; render();
         }
@@ -5511,7 +5608,7 @@
             // every existing one, so from a later page they move to the FIRST page and leave
             // this one (07-Oct-2026).
             // Lock + show a per-row spinner on each saving row.
-            batch.forEach(function (l) { l._saving = true; setRowBusy(l, true, lbl("VAS_107_Saving", "Saving…")); });
+            batch.forEach(function (l) { l._saving = true; setRowBusy(l, true, lbl("VAS_107_Saving", "Saving…"), "VAS_107_Saving"); });
             renderHeaderButtons();   // the batch no longer counts as "unsaved" -> Save mutes
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_304_SalesOrderBottom/SaveLines",
@@ -5520,7 +5617,7 @@
                     batch.forEach(function (l) { l._saving = false; });
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
                     saveInFlight = false;
-                    if (res && res.Success) { applyLinePaging(res); mergeSavedLines(batch, res.Lines); showToast(lbl("VAS_107_LinesSaved", "Lines saved")); refreshSummary(); refreshHeaderRecord(); if (done) done(true); }
+                    if (res && res.Success) { applyLinePaging(res); mergeSavedLines(batch, res.Lines); showToast(lbl("VAS_107_LinesSaved", "Lines saved"), "VAS_107_LinesSaved"); refreshSummary(); refreshHeaderRecord(); if (done) done(true); }
                     else { batch.forEach(function (l) { setRowBusy(l, false); }); showServerSaveErrors(batch, res); if (done) done(false); }
                     flushPendingSave();
                 },
@@ -5551,7 +5648,11 @@
             var mapped = 0;
             for (var i = 0; i < errs.length; i++) {
                 var l = findBatchLine(batch, errs[i]);
-                if (l) { l._error = saveErrorText(errs[i].Message); mapped++; }
+                if (l) {
+                    l._error = saveErrorText(errs[i].Message);
+                    l._errorKey = !errs[i].Message ? "VAS_107_SaveFailed" : (errs[i].Message === "VAS_304_PriceCantbeChanged" ? errs[i].Message : null);
+                    mapped++;
+                }
             }
             if (!mapped) {
                 // No per-line info (e.g. a batch-level exception) - still show it in place on
@@ -5559,7 +5660,8 @@
                 var detail = (res && res.ErrorDetail) ? res.ErrorDetail : "";
                 // VAS163 2026-12-03: docMsg - server keys such as VAS_107_DocAwaitingApproval carry {0}.
                 var msg = docMsg((res && res.ErrorKey) || "VAS_107_SaveFailed", "Save failed") + (detail ? " - " + detail : "");
-                if (batch.length) batch[0]._error = msg; else showToast(msg);
+                var msgKey = (res && res.ErrorKey) || "VAS_107_SaveFailed";
+                if (batch.length) { batch[0]._error = msg; batch[0]._errorKey = msgKey; } else showToast(msg, msgKey);
             }
             render();
             var $first = $linesBody.find(".vas-so304-row--line.is-invalid").first();
@@ -5664,10 +5766,10 @@
                 success: function (raw) {
                     showBusy(false);
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
-                    if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_107_LinesDeleted", "Lines deleted")); if (linesTotal === 0) { taxSummary = null; renderTotals(); } refreshSummary(); refreshHeaderRecord(); }
-                    else showToast(docMsg((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
+                    if (res && res.Success) { applyLinePaging(res); reloadLinesKeepingUnsaved(res.Lines); showToast(lbl("VAS_107_LinesDeleted", "Lines deleted"), "VAS_107_LinesDeleted"); if (linesTotal === 0) { taxSummary = null; renderTotals(); } refreshSummary(); refreshHeaderRecord(); }
+                    else showToast(docMsg((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"), docMsgKeys((res && res.ErrorKey) || "VAS_107_DeleteFailed", "Delete failed"));   // VAS163 2026-12-03: {0} in server keys
                 },
-                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_DeleteFailed", "Delete failed")); }
+                error: function (err) { console.log(err); showBusy(false); showToast(lbl("VAS_107_DeleteFailed", "Delete failed"), "VAS_107_DeleteFailed"); }
             });
         }
 
@@ -5687,14 +5789,14 @@
 
         /* Show a message long enough to read: 5 s, plus 60 ms per character over ~20, at most
            12 s. The timer pauses while the pointer is on the toast; a click closes it. */
-        function showToast(msg) {
+        function showToast(msg, keys) {
             if (window.VIS && VIS.ADD && typeof VIS.ADD.Notification === "function") {
                 VIS.ADD.Notification(msg);
                 return;
             }
             var text = String(msg == null ? "" : msg);
             var duration = Math.min(12000, Math.max(5000, 3800 + text.length * 60));
-            var $t = $('<div class="vas-so304-toast" role="status" aria-live="polite"></div>').text(text);
+            var $t = $('<div class="vas-so304-toast" role="status" aria-live="polite"></div>').text(text).attr("data-msgkey", msgKeys(keys));
             $t[0].style.cursor = "pointer";
             $("body").append($t);
             activeToasts.push($t);
@@ -5761,7 +5863,7 @@
         function refreshPanel() {
             if (!parent || !parent.C_Order_ID) return;
             var cur = editing ? lineById(editing.rowId) : null;
-            if (unsavedLines().length || activeEditPending(cur)) { showToast(lbl("VAS_107_SaveBeforeRefresh", "Save or discard your changes before refreshing")); return; }
+            if (unsavedLines().length || activeEditPending(cur)) { showToast(lbl("VAS_107_SaveBeforeRefresh", "Save or discard your changes before refreshing"), "VAS_107_SaveBeforeRefresh"); return; }
             $self.fetchData(parent.C_Order_ID, linePage);
         }
 
@@ -5803,7 +5905,7 @@
              */
             onDelete: function () {
                 if (!selectedCount()) {
-                    showToast(lbl("VAS_107_SelectRowToDelete", "Select a row to delete"));
+                    showToast(lbl("VAS_107_SelectRowToDelete", "Select a row to delete"), "VAS_107_SelectRowToDelete");
                     return;
                 }
                 deleteSelected();
@@ -5849,7 +5951,7 @@
                     // Only a press nobody has answered is "nothing to undo". An echo of a
                     // press that has just reverted something stays silent (25-Sep-2026).
                     if (Date.now() - (LAST_UNDO_BY_WINDOW[wKey] || 0) < UNDO_ECHO_MS) return;
-                    showToast(lbl("VAS_107_NothingToUndo", "Nothing to undo"));
+                    showToast(lbl("VAS_107_NothingToUndo", "Nothing to undo"), "VAS_107_NothingToUndo");
                     return;
                 }
                 if (target.status === "new") { discardNewLine(target); } else { undoLine(target); }

@@ -93,6 +93,22 @@ namespace VIS.Models
             return Util.GetValueOfString(DB.ExecuteScalar(sql, param, null));
         }
         /// <summary>
+        /// Description of a product for an order line: M_Product.Description (500 characters) cut to the length of
+        /// C_OrderLine.Description (255). Used by the sales line panels (VAS_107, VAS_304).
+        /// </summary>
+        /// <param name="ctx">Context</param>
+        /// <param name="M_Product_ID">Product</param>
+        /// <returns>Description for the line, empty string when the product has none or is not accessible</returns>
+        public string GetOrderLineDescription(Ctx ctx, int M_Product_ID)
+        {
+            string description = GetProductDescription(ctx, M_Product_ID.ToString());
+            if (string.IsNullOrWhiteSpace(description))
+            {
+                return "";
+            }
+            return description.Length > 255 ? description.Substring(0, 255) : description;
+        }
+        /// <summary>
         /// Get UPM Precision
         /// </summary>
         /// <param name="ctx"></param>

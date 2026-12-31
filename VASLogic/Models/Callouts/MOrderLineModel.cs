@@ -1895,7 +1895,7 @@ namespace VIS.Models
             retDic["purchasingUom"] = Util.GetValueOfInt(DB.ExecuteScalar(sql.ToString(), null, null));
             //VAI050-Get Purchase and Sales UOM from Product
             sql.Clear();
-            sql.Append(@"SELECT ProductType, C_UOM_ID, IsDropShip, DocumentNote,VAS_PurchaseUOM_ID,VAS_SalesUOM_ID, VAS_HSN_SACCode FROM M_Product WHERE
+            sql.Append(@"SELECT ProductType, C_UOM_ID, IsDropShip, DocumentNote,VAS_PurchaseUOM_ID,VAS_SalesUOM_ID, VAS_HSN_SACCode, Description FROM M_Product WHERE
                     IsActive = 'Y' AND M_Product_ID = " + _m_Product_Id);
 
             dsProductInfo = DB.ExecuteDataset(sql.ToString());
@@ -1908,6 +1908,8 @@ namespace VIS.Models
                 retDic["IsDropShip"] = Util.GetValueOfString(dsProductInfo.Tables[0].Rows[0]["IsDropShip"]);
                 retDic["DocumentNote"] = Util.GetValueOfString(dsProductInfo.Tables[0].Rows[0]["DocumentNote"]);
                 retDic["VAS_HSN_SACCode"] = Util.GetValueOfString(dsProductInfo.Tables[0].Rows[0]["VAS_HSN_SACCode"]);
+                // 31-Dec-2026: for the Description of a sales line
+                retDic["Description"] = Util.GetValueOfString(dsProductInfo.Tables[0].Rows[0]["Description"]);
             }
 
             if (Util.GetValueOfInt(retDic["purchasingUom"]) > 0 && !isSOTrx)

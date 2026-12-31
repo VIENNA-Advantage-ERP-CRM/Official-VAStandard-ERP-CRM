@@ -85,6 +85,8 @@
  *                        voided quotation shows Sub Total, Tax and Grand Total as 0 (its
  *                        C_OrderTax rows keep the old tax after the void).
  *   VAI052   2026-12-16  data-msgkey added on elements that show AD_Message text.
+ *            2026-12-31  Picking a product fills the line's Description from the product
+ *                        (setItemDescription).
  ************************************************************/
 ; VAS = window.VAS || {};
 ; (function (VAS, $) {
@@ -2866,6 +2868,7 @@
 
         function commitCatalogItem(line, item) {
             var v = line.values, d = line.display;
+            line._oldProductId = v.M_Product_ID || 0;   // for the Description, see setItemDescription
             if (item.Kind === "C") {
                 v.C_Charge_ID = item.RecordId; v.M_Product_ID = 0; v.M_AttributeSetInstance_ID = 0;
                 d.chargeName = item.DisplayName; d.productName = ""; d.hasAttributeSet = false; d.attrName = "";
@@ -3233,6 +3236,11 @@
             // re-determines it (the unit is re-determined server side on a product pick).
             // Nor the previous line's Discount, which would be applied to the new price.
             var newItem = trigger === "M_Product_ID" || trigger === "C_Charge_ID";
+            var oldProductId = line._oldProductId || 0;
+            // Picking the same product again keeps a Description the user has changed.
+            var keepDescription = !!line._keepDescription ||
+                (!!v.Description && v.M_Product_ID > 0 && sameVal(oldProductId, v.M_Product_ID));
+            if (newItem) line._oldProductId = null;
             $.ajax({
                 url: VIS.Application.contextUrl + "VAS_107_CreateOrderBottomPanel/RunCallout",
                 type: "GET", dataType: "json",
@@ -3242,15 +3250,28 @@
                     M_AttributeSetInstance_ID: v.M_AttributeSetInstance_ID || 0,
                     QtyEntered: v.QtyEntered || 0, QtyOrdered: v.QtyOrdered || 0, C_UOM_ID: v.C_UOM_ID || 0,
                     PriceEntered: v.PriceEntered || 0, PriceOverride: !!line._priceOverride,
-                    C_Tax_ID: newItem ? 0 : (v.C_Tax_ID || 0), Discount: newItem ? 0 : (v.Discount || 0)
+                    C_Tax_ID: newItem ? 0 : (v.C_Tax_ID || 0), Discount: newItem ? 0 : (v.Discount || 0),
+                    OldProduct_ID: newItem ? oldProductId : 0
                 },
                 success: function (raw) {
                     var res = (typeof raw === "string") ? jQuery.parseJSON(raw) : raw;
+                    if (res && newItem) setItemDescription(line, res, keepDescription);
                     if (res) applyPatch(line, res);
                     render(); if (done) done();
                 },
                 error: function (err) { console.log(err); render(); if (done) done(); }
             });
+        }
+
+        /* 31-Dec-2026: a picked product brings its description into the line (sales quotation and
+           sales order; the server sends it for sales lines only). A product without one keeps the
+           text the user typed, but not the description of the product it replaces. */
+        function setItemDescription(line, res, keep) {
+            var vals = res.Values || {}, v = line.values;
+            if (keep) { delete vals.Description; return; }
+            if (vals.Description || !res.OldDescription) return;   // applyPatch writes the new one
+            var plain = function (s) { return String(s || "").replace(/\r\n/g, "\n"); };   // the cell editor drops the \r
+            if (plain(v.Description) === plain(res.OldDescription)) v.Description = "";
         }
 
         function applyPatch(line, res) {
@@ -4370,6 +4391,11 @@
            otherwise the line takes the quantity still open on the blanket line. */
         function applyBlanketData(line, b, keepQty) {
                     var v = line.values, d = line.display;
+                    // Is the product new on the line (picked in the cell, or brought by this blanket
+                    // line)? Then it brings its description. A changed quantity runs through here too
+                    // and leaves the Description as it is.
+                    if (line._oldProductId == null && !sameVal(v.M_Product_ID || 0, b.M_Product_ID || 0)) line._oldProductId = v.M_Product_ID || 0;
+                    var newProduct = line._oldProductId != null && !sameVal(line._oldProductId, b.M_Product_ID || 0);
                     // The modal's other fields as they were, so the ones the blanket line
                     // changes (Trx Organization, ...) can be rebuilt afterwards.
                     var before = snapshotDynValues(line);
@@ -4406,7 +4432,9 @@
                     setLineVal(line, "QtyBlanket", +b.QtyBlanket || 0);
                     if (b.AD_OrgTrx_ID > 0) setLineVal(line, "AD_OrgTrx_ID", b.AD_OrgTrx_ID);
                     if (b.VAS_ContractLine_ID > 0 && columnMeta["VAS_ContractLine_ID"]) setLineVal(line, "VAS_ContractLine_ID", b.VAS_ContractLine_ID);
-                    if (!v.Description && b.Description) v.Description = b.Description;
+                    // The blanket line's own text comes before the description of the product.
+                    if (b.Description && (newProduct || !v.Description)) v.Description = b.Description;
+                    line._keepDescription = !newProduct || !!b.Description;
                     // These landed through the panel, not the modal's own controls: mark
                     // them touched so the save persists them exactly (ApplyExtraColumns).
                     if (!line._dynTouched) line._dynTouched = {};
@@ -4422,6 +4450,7 @@
                         syncMoreDialogValues(line, before, BLANKET_LINE_COL);
                         renderTotals();
                     });
+                    line._keepDescription = false;   // read by runCalloutServer
         }
 
         /* B1 (23-Sep-2026) - a release SALES or PURCHASE order, never a quotation: the
